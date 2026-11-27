@@ -1,0 +1,47 @@
+/* Admin panel uslublari */
+.tab[hidden] { display: none; }
+
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 12px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { all: unset; cursor: pointer; white-space: nowrap; padding: 8px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 600; }
+.chip.on { background: linear-gradient(135deg, var(--gold), #c4951a); color: #1b1400; border-color: transparent; }
+
+.toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.row-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.row-card > div:first-child { min-width: 0; display: flex; flex-direction: column; }
+.row-card b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-card.off { opacity: .5; }
+.row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.row-actions.wrap { flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
+
+.icon-btn.sm { width: 34px; height: 34px; font-size: 15px; border-radius: 10px; }
+.btn.danger { background: linear-gradient(135deg, #ff6b6b, #c0392b); color: #fff; }
+
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.table-wrap .table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table-wrap th { text-align: left; color: var(--gold); padding: 10px 8px; border-bottom: 1px solid var(--line); font-weight: 700; }
+.table-wrap td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.table-wrap td small { display: block; color: var(--muted); }
+.table-wrap tr.off td { opacity: .45; }
+
+.admin-form { display: flex; flex-direction: column; gap: 10px; }
+.admin-form.inline { flex-direction: row; flex-wrap: wrap; align-items: flex-end; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.admin-form.inline .field { flex: 1; min-width: 120px; }
+.admin-form .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.admin-form .row .field { min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.field input, .field select, .field textarea { background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 9px 10px; font-size: 14px; font-family: inherit; width: 100%; }
+.field select option { background: #0b2414; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+
+.search { display: flex; gap: 8px; margin-bottom: 12px; }
+.search input { flex: 1; min-width: 0; background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+
+.pl-list { display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow-y: auto; padding-right: 4px; }
+.pl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(0,0,0,.25); border-radius: 10px; padding: 6px 8px; }
+.pl-row .check { font-size: 13px; }
+.pl-row input.w { width: 80px; background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px; font-size: 13px; }
+
+.danger-zone { background: rgba(255,80,80,.08); border: 1px solid rgba(255,107,107,.4); border-radius: 16px; padding: 16px; }
+.danger-zone p { margin: 6px 0 12px; }

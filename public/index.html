@@ -6,6 +6,7 @@
   <title>Futbol Klub</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="admin.css" />
 </head>
 <body>
   <main id="view" class="view"></main>
@@ -15,11 +16,13 @@
     <button class="tab" data-tab="club"><span class="ico">🛡️</span><span>Klub</span></button>
     <button class="tab" data-tab="market"><span class="ico">💰</span><span>Sotuv</span></button>
     <button class="tab" data-tab="rankings"><span class="ico">🏆</span><span>Reyting</span></button>
+    <button class="tab" data-tab="admin" hidden><span class="ico">⚙️</span><span>Admin</span></button>
   </nav>
 
   <div id="sheet" class="sheet-root" hidden></div>
   <div id="fx"></div>
 
   <script src="app.js"></script>
+  <script src="admin.js"></script>
 </body>
 </html>

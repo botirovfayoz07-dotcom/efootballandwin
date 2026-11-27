@@ -1,0 +1,200 @@
+const express = require('express');
+const Player = require('../models/Player');
+const Pack = require('../models/Pack');
+const User = require('../models/User');
+const MarketListing = require('../models/MarketListing');
+const News = require('../models/News');
+const OwnedPlayer = require('../models/OwnedPlayer');
+const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
+const { asyncHandler } = require('../utils/asyncHandler');
+const { AppError } = require('../errors');
+const admin = require('../services/adminService');
+const { serializePlayer } = require('../services/serializers');
+
+const router = express.Router();
+router.use(requireAuth, requireAdmin);
+
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
+const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'points', 'mood', 'category', 'isActive'];
+
+/* ----- O'yinchilar katalogi ----- */
+router.get('/players', asyncHandler(async (req, res) => {
+  const q = req.query.category ? { category: req.query.category } : {};
+  const players = await Player.find(q).sort({ code: 1 }).lean();
+  res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
+}));
+
+router.post('/players', asyncHandler(async (req, res) => {
+  const code = await admin.nextPlayerCode();
+  const player = await Player.create({ ...pick(req.body, PLAYER_FIELDS), code });
+  res.status(201).json(serializePlayer(player));
+}));
+
+router.put('/players/:id', asyncHandler(async (req, res) => {
+  const player = await Player.findById(req.params.id);
+  if (!player) throw new AppError(404, "O'yinchi topilmadi");
+  Object.assign(player, pick(req.body, PLAYER_FIELDS));
+  await player.save();
+  res.json(serializePlayer(player));
+}));
+
+// O'chirish = deaktivatsiya (egalari va tarixi saqlanadi)
+router.delete('/players/:id', asyncHandler(async (req, res) => {
+  const player = await Player.findByIdAndUpdate(req.params.id, { $set: { isActive: false } });
+  if (!player) throw new AppError(404, "O'yinchi topilmadi");
+  res.json({ deactivated: true });
+}));
+
+/* ----- Packlar ----- */
+router.get('/packs', asyncHandler(async (req, res) => {
+  const packs = await Pack.find().sort({ createdAt: -1 }).lean();
+  res.json(packs.map((p) => ({ ...p, id: String(p._id), entries: p.entries.map((e) => ({ playerId: String(e.player), weight: e.weight })) })));
+}));
+
+function normalizeEntries(entries) {
+  if (!Array.isArray(entries)) return [];
+  return entries.map((e) => ({ player: e.playerId, weight: e.weight ?? null }));
+}
+
+router.post('/packs', asyncHandler(async (req, res) => {
+  const pack = await Pack.create({
+    ...pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']),
+    entries: normalizeEntries(req.body.entries),
+  });
+  res.status(201).json({ id: String(pack._id) });
+}));
+
+router.put('/packs/:id', asyncHandler(async (req, res) => {
+  const pack = await Pack.findById(req.params.id);
+  if (!pack) throw new AppError(404, 'Pack topilmadi');
+  Object.assign(pack, pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']));
+  if (req.body.entries) pack.entries = normalizeEntries(req.body.entries);
+  await pack.save();
+  res.json({ id: String(pack._id) });
+}));
+
+router.delete('/packs/:id', asyncHandler(async (req, res) => {
+  await Pack.findByIdAndDelete(req.params.id);
+  res.json({ deleted: true });
+}));
+
+// Bonus pack berish — body: { userId, quantity }
+router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
+  res.json(await admin.grantBonusPack({
+    actorId: req.user._id,
+    targetId: req.body.userId,
+    packId: req.params.id,
+    quantity: Math.max(1, Math.min(100, Number(req.body.quantity) || 1)),
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+/* ----- Foydalanuvchilar ----- */
+router.get('/users', asyncHandler(async (req, res) => {
+  const q = req.query.q ? { $or: [{ username: new RegExp(req.query.q, 'i') }, { firstName: new RegExp(req.query.q, 'i') }] } : {};
+  const users = await User.find(q).sort({ points: -1 }).limit(200).lean();
+  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, points: u.points })));
+}));
+
+// Balans o'zgartirish — body: { coinsDelta?, pointsDelta? }
+router.patch('/users/:id/balance', asyncHandler(async (req, res) => {
+  res.json(await admin.adjustBalance({
+    actorId: req.user._id,
+    targetId: req.params.id,
+    coinsDelta: Number(req.body.coinsDelta) || 0,
+    pointsDelta: Number(req.body.pointsDelta) || 0,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+// O'yinchi berish — body: { playerId }
+router.post('/users/:id/players', asyncHandler(async (req, res) => {
+  res.json(await admin.grantPlayer({
+    actorId: req.user._id,
+    targetId: req.params.id,
+    playerId: req.body.playerId,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+router.delete('/users/:id/players/:ownedId', asyncHandler(async (req, res) => {
+  res.json(await admin.revokePlayer({
+    actorId: req.user._id,
+    targetId: req.params.id,
+    ownedId: req.params.ownedId,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+router.post('/users/:id/reset', asyncHandler(async (req, res) => {
+  res.json(await admin.resetUserCollection({
+    actorId: req.user._id,
+    targetId: req.params.id,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+// Hammasini tozalash — body: { confirm: "RESET" }
+router.post('/reset-all', asyncHandler(async (req, res) => {
+  if (req.body?.confirm !== 'RESET') throw new AppError(400, "Tasdiqlash uchun confirm: \"RESET\" yuboring");
+  res.json(await admin.resetAllCollections({ actorId: req.user._id, idempotencyKey: idempotencyKey(req) }));
+}));
+
+// Foydalanuvchining barcha o'yinchilari (kolleksiya ko'rish uchun)
+router.get('/users/:id/players', asyncHandler(async (req, res) => {
+  const owned = await OwnedPlayer.find({ owner: req.params.id })
+    .sort({ createdAt: -1 })
+    .populate('player')
+    .lean();
+  res.json(
+    owned
+      .filter((o) => o.player)
+      .map((o) => ({ ownedId: String(o._id), source: o.source, player: serializePlayer(o.player) }))
+  );
+}));
+
+/* ----- Market ----- */
+router.get('/market', asyncHandler(async (req, res) => {
+  const listings = await MarketListing.find().sort({ createdAt: -1 }).limit(200).populate('player').lean();
+  res.json(listings.filter((l) => l.player).map((l) => ({ id: String(l._id), status: l.status, price: l.price, player: serializePlayer(l.player) })));
+}));
+
+router.post('/market', asyncHandler(async (req, res) => {
+  res.json(await admin.createListing({
+    actorId: req.user._id,
+    playerId: req.body.playerId,
+    price: Number(req.body.price),
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+router.delete('/market/:id', asyncHandler(async (req, res) => {
+  res.json(await admin.cancelListing({ actorId: req.user._id, listingId: req.params.id, idempotencyKey: idempotencyKey(req) }));
+}));
+
+/* ----- Yangiliklar ----- */
+router.get('/news', asyncHandler(async (req, res) => {
+  res.json(await News.find().sort({ createdAt: -1 }).lean());
+}));
+
+router.post('/news', asyncHandler(async (req, res) => {
+  const item = await News.create({ ...pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']), publishedAt: req.body.isPublished ? new Date() : null });
+  res.status(201).json(item);
+}));
+
+router.put('/news/:id', asyncHandler(async (req, res) => {
+  const item = await News.findById(req.params.id);
+  if (!item) throw new AppError(404, 'Yangilik topilmadi');
+  const wasPublished = item.isPublished;
+  Object.assign(item, pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']));
+  if (item.isPublished && !wasPublished) item.publishedAt = new Date();
+  await item.save();
+  res.json(item);
+}));
+
+router.delete('/news/:id', asyncHandler(async (req, res) => {
+  await News.findByIdAndDelete(req.params.id);
+  res.json({ deleted: true });
+}));
+
+module.exports = router;

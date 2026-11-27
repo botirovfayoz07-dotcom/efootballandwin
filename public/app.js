@@ -364,6 +364,7 @@ const RENDER = {
   club: renderClub,
   market: renderMarket,
   rankings: renderRankings,
+  admin: () => renderAdmin(),
 };
 
 async function go(tab) {
@@ -405,6 +406,12 @@ document.addEventListener('click', async (e) => {
 });
 
 /* ---------- Ishga tushirish ---------- */
+refreshMe()
+  .then((me) => {
+    if (me.role === 'admin') document.querySelector('.tab[data-tab="admin"]').hidden = false;
+  })
+  .catch(() => {});
+
 go('profile').catch(() => {
   view.innerHTML = '<div class="empty">🔒 Ruxsat yo\'q<br><small>Ilovani Telegram ichidan oching</small></div>';
 });
