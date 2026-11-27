@@ -1,200 +1,434 @@
-const express = require('express');
-const Player = require('../models/Player');
-const Pack = require('../models/Pack');
-const User = require('../models/User');
-const MarketListing = require('../models/MarketListing');
-const News = require('../models/News');
-const OwnedPlayer = require('../models/OwnedPlayer');
-const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
-const { asyncHandler } = require('../utils/asyncHandler');
-const { AppError } = require('../errors');
-const admin = require('../services/adminService');
-const { serializePlayer } = require('../services/serializers');
+// Admin panel — faqat role === 'admin' bo'lganlarga ko'rinadi.
+// Barcha amallar serverda ham requireAdmin bilan himoyalangan.
 
-const router = express.Router();
-router.use(requireAuth, requireAdmin);
+const ADMIN = { section: 'players', data: {} };
+const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+const MOODS = ['Great', 'Good', 'Normal', 'Poor', 'Terrible'];
+const SECTIONS = {
+  players: "O'yinchilar",
+  packs: 'Packlar',
+  users: 'Foydalanuvchilar',
+  market: 'Sotuv',
+  news: 'Yangiliklar',
+  reset: 'Reset',
+};
 
-const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
-const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'points', 'mood', 'category', 'isActive'];
+const adminBody = () => document.getElementById('adminBody');
+const reload = () => renderAdmin();
+const val = (v) => esc(v ?? '');
+const findUser = (id) => ADMIN.data.users?.find((u) => u.id === id);
 
-/* ----- O'yinchilar katalogi ----- */
-router.get('/players', asyncHandler(async (req, res) => {
-  const q = req.query.category ? { category: req.query.category } : {};
-  const players = await Player.find(q).sort({ code: 1 }).lean();
-  res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
-}));
-
-router.post('/players', asyncHandler(async (req, res) => {
-  const code = await admin.nextPlayerCode();
-  const player = await Player.create({ ...pick(req.body, PLAYER_FIELDS), code });
-  res.status(201).json(serializePlayer(player));
-}));
-
-router.put('/players/:id', asyncHandler(async (req, res) => {
-  const player = await Player.findById(req.params.id);
-  if (!player) throw new AppError(404, "O'yinchi topilmadi");
-  Object.assign(player, pick(req.body, PLAYER_FIELDS));
-  await player.save();
-  res.json(serializePlayer(player));
-}));
-
-// O'chirish = deaktivatsiya (egalari va tarixi saqlanadi)
-router.delete('/players/:id', asyncHandler(async (req, res) => {
-  const player = await Player.findByIdAndUpdate(req.params.id, { $set: { isActive: false } });
-  if (!player) throw new AppError(404, "O'yinchi topilmadi");
-  res.json({ deactivated: true });
-}));
-
-/* ----- Packlar ----- */
-router.get('/packs', asyncHandler(async (req, res) => {
-  const packs = await Pack.find().sort({ createdAt: -1 }).lean();
-  res.json(packs.map((p) => ({ ...p, id: String(p._id), entries: p.entries.map((e) => ({ playerId: String(e.player), weight: e.weight })) })));
-}));
-
-function normalizeEntries(entries) {
-  if (!Array.isArray(entries)) return [];
-  return entries.map((e) => ({ player: e.playerId, weight: e.weight ?? null }));
+/* ---------- Form yasovchilar ---------- */
+function field(name, label, value = '', type = 'text') {
+  return `<label class="field"><span>${label}</span>
+    <input name="${name}" type="${type}" value="${val(value)}" ${type === 'number' ? 'step="any"' : ''}></label>`;
 }
 
-router.post('/packs', asyncHandler(async (req, res) => {
-  const pack = await Pack.create({
-    ...pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']),
-    entries: normalizeEntries(req.body.entries),
-  });
-  res.status(201).json({ id: String(pack._id) });
-}));
+function textArea(name, label, value = '') {
+  return `<label class="field"><span>${label}</span><textarea name="${name}" rows="4">${val(value)}</textarea></label>`;
+}
 
-router.put('/packs/:id', asyncHandler(async (req, res) => {
-  const pack = await Pack.findById(req.params.id);
-  if (!pack) throw new AppError(404, 'Pack topilmadi');
-  Object.assign(pack, pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']));
-  if (req.body.entries) pack.entries = normalizeEntries(req.body.entries);
-  await pack.save();
-  res.json({ id: String(pack._id) });
-}));
+function select(name, label, options, current) {
+  return `<label class="field"><span>${label}</span>
+    <select name="${name}">${options.map((o) => `<option value="${o}" ${o === current ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
+}
 
-router.delete('/packs/:id', asyncHandler(async (req, res) => {
-  await Pack.findByIdAndDelete(req.params.id);
-  res.json({ deleted: true });
-}));
+function check(name, label, on) {
+  return `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
+}
 
-// Bonus pack berish — body: { userId, quantity }
-router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
-  res.json(await admin.grantBonusPack({
-    actorId: req.user._id,
-    targetId: req.body.userId,
-    packId: req.params.id,
-    quantity: Math.max(1, Math.min(100, Number(req.body.quantity) || 1)),
-    idempotencyKey: idempotencyKey(req),
-  }));
-}));
+function userSelect(users) {
+  return `<label class="field"><span>Foydalanuvchi</span><select name="userId">
+    ${users.map((u) => `<option value="${u.id}">${esc(u.firstName)} ${u.username ? '@' + esc(u.username) : ''}</option>`).join('')}
+  </select></label>`;
+}
 
-/* ----- Foydalanuvchilar ----- */
-router.get('/users', asyncHandler(async (req, res) => {
-  const q = req.query.q ? { $or: [{ username: new RegExp(req.query.q, 'i') }, { firstName: new RegExp(req.query.q, 'i') }] } : {};
-  const users = await User.find(q).sort({ points: -1 }).limit(200).lean();
-  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, points: u.points })));
-}));
+// Formadagi qiymatlarni obyektga aylantiradi
+function readForm(form) {
+  const out = {};
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') out[el.name] = el.checked;
+    else if (el.type === 'number') out[el.name] = el.value === '' ? null : Number(el.value);
+    else out[el.name] = el.value;
+  }
+  return out;
+}
 
-// Balans o'zgartirish — body: { coinsDelta?, pointsDelta? }
-router.patch('/users/:id/balance', asyncHandler(async (req, res) => {
-  res.json(await admin.adjustBalance({
-    actorId: req.user._id,
-    targetId: req.params.id,
-    coinsDelta: Number(req.body.coinsDelta) || 0,
-    pointsDelta: Number(req.body.pointsDelta) || 0,
-    idempotencyKey: idempotencyKey(req),
-  }));
-}));
+/* ---------- Asosiy ko'rinish ---------- */
+function renderAdmin() {
+  setView(`
+    <header class="page-head"><h2>Admin</h2></header>
+    <nav class="chips">
+      ${Object.entries(SECTIONS).map(([k, label]) =>
+        `<button class="chip ${ADMIN.section === k ? 'on' : ''}" data-admin="section" data-id="${k}">${label}</button>`).join('')}
+    </nav>
+    <div id="adminBody"></div>`);
+  return SECTION_RENDER[ADMIN.section]();
+}
 
-// O'yinchi berish — body: { playerId }
-router.post('/users/:id/players', asyncHandler(async (req, res) => {
-  res.json(await admin.grantPlayer({
-    actorId: req.user._id,
-    targetId: req.params.id,
-    playerId: req.body.playerId,
-    idempotencyKey: idempotencyKey(req),
-  }));
-}));
+const SECTION_RENDER = {
+  players: secPlayers,
+  packs: secPacks,
+  users: () => secUsers(''),
+  market: secMarket,
+  news: secNews,
+  reset: secReset,
+};
 
-router.delete('/users/:id/players/:ownedId', asyncHandler(async (req, res) => {
-  res.json(await admin.revokePlayer({
-    actorId: req.user._id,
-    targetId: req.params.id,
-    ownedId: req.params.ownedId,
-    idempotencyKey: idempotencyKey(req),
-  }));
-}));
+/* ---------- O'yinchilar ---------- */
+async function secPlayers() {
+  const list = await api('/admin/players');
+  ADMIN.data.players = list;
+  adminBody().innerHTML = `
+    <div class="toolbar"><button class="btn small" data-admin="playerNew">+ Yangi o'yinchi</button></div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>#</th><th>O'yinchi</th><th>Reyting</th><th>Narx</th><th>Tur</th><th></th></tr></thead>
+      <tbody>${list.map((p) => `
+        <tr class="${p.isActive ? '' : 'off'}">
+          <td>#${p.code}</td>
+          <td>${esc(p.name)}<small>${esc(p.club)} · ${esc(p.position)}</small></td>
+          <td>${p.rating}</td><td>${p.price}</td><td>${p.category}</td>
+          <td><button class="icon-btn sm" data-admin="playerEdit" data-id="${p.id}">✏️</button></td>
+        </tr>`).join('') || '<tr><td colspan="6">Bo\'sh</td></tr>'}
+      </tbody>
+    </table></div>`;
+}
 
-router.post('/users/:id/reset', asyncHandler(async (req, res) => {
-  res.json(await admin.resetUserCollection({
-    actorId: req.user._id,
-    targetId: req.params.id,
-    idempotencyKey: idempotencyKey(req),
-  }));
-}));
+function playerForm(p = {}) {
+  openSheet(`
+    <h3>${p.id ? "O'yinchini tahrirlash" : "Yangi o'yinchi"}</h3>
+    <form class="admin-form" data-admin-form="player" data-id="${p.id || ''}">
+      ${field('name', 'Ism', p.name)}
+      ${field('club', 'Klub', p.club)}
+      ${field('country', 'Davlat', p.country)}
+      <div class="row">
+        ${select('position', 'Pozitsiya', POSITIONS, p.position || 'ST')}
+        ${select('category', 'Turi', ['box', 'icon'], p.category || 'box')}
+        ${select('mood', 'Mood', MOODS, p.mood || 'Normal')}
+      </div>
+      <div class="row">
+        ${field('rating', 'Reyting', p.rating ?? 80, 'number')}
+        ${field('price', 'Narx', p.price ?? 1000, 'number')}
+        ${field('points', 'Ball', p.points ?? 0, 'number')}
+      </div>
+      ${field('photoUrl', 'Rasm URL', p.photoUrl)}
+      ${check('isActive', 'Faol', p.id ? p.isActive : true)}
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>`);
+}
 
-// Hammasini tozalash — body: { confirm: "RESET" }
-router.post('/reset-all', asyncHandler(async (req, res) => {
-  if (req.body?.confirm !== 'RESET') throw new AppError(400, "Tasdiqlash uchun confirm: \"RESET\" yuboring");
-  res.json(await admin.resetAllCollections({ actorId: req.user._id, idempotencyKey: idempotencyKey(req) }));
-}));
+/* ---------- Packlar ---------- */
+async function secPacks() {
+  const [packs, players] = await Promise.all([api('/admin/packs'), api('/admin/players')]);
+  ADMIN.data.packs = packs;
+  ADMIN.data.players = players;
+  adminBody().innerHTML = `
+    <div class="toolbar"><button class="btn small" data-admin="packNew">+ Yangi pack</button></div>
+    <div class="list">${packs.map((p) => `
+      <div class="row-card ${p.isActive ? '' : 'off'}">
+        <div><b>${esc(p.name)}</b><small>${p.category} · ${p.entries.length} o'yinchi · 🪙 ${p.price}</small></div>
+        <div class="row-actions">
+          <button class="icon-btn sm" data-admin="packEdit" data-id="${p.id}">✏️</button>
+          <button class="icon-btn sm" data-admin="packGrant" data-id="${p.id}" title="Bonus berish">🎁</button>
+        </div>
+      </div>`).join('') || '<div class="empty">Pack yo\'q</div>'}</div>`;
+}
 
-// Foydalanuvchining barcha o'yinchilari (kolleksiya ko'rish uchun)
-router.get('/users/:id/players', asyncHandler(async (req, res) => {
-  const owned = await OwnedPlayer.find({ owner: req.params.id })
-    .sort({ createdAt: -1 })
-    .populate('player')
-    .lean();
-  res.json(
-    owned
-      .filter((o) => o.player)
-      .map((o) => ({ ownedId: String(o._id), source: o.source, player: serializePlayer(o.player) }))
-  );
-}));
+function packForm(pack = {}) {
+  const current = new Map((pack.entries || []).map((e) => [e.playerId, e.weight]));
+  const players = (ADMIN.data.players || []).filter((p) => p.isActive);
+  openSheet(`
+    <h3>${pack.id ? 'Packni tahrirlash' : 'Yangi pack'}</h3>
+    <form class="admin-form" data-admin-form="pack" data-id="${pack.id || ''}">
+      ${field('name', 'Nomi', pack.name)}
+      <div class="row">
+        ${select('category', 'Turi', ['box', 'icon'], pack.category || 'box')}
+        ${field('price', 'Narx (coin)', pack.price ?? 500, 'number')}
+      </div>
+      ${textArea('description', 'Tavsif', pack.description)}
+      ${check('isActive', "Faol (faol packda 6–20 o'yinchi bo'lishi kerak)", pack.id ? pack.isActive : true)}
+      <h4>O'yinchilar — ehtimolni qo'lda berish ixtiyoriy (bo'sh = avtomatik)</h4>
+      <div class="pl-list">
+        ${players.map((p) => `
+          <div class="pl-row">
+            <label class="check"><input type="checkbox" name="pl" value="${p.id}" ${current.has(p.id) ? 'checked' : ''}> #${p.code} ${esc(p.name)} · ${p.rating}</label>
+            <input class="w" type="number" min="1" name="w_${p.id}" placeholder="auto" value="${current.get(p.id) ?? ''}">
+          </div>`).join('')}
+      </div>
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>`);
+}
 
-/* ----- Market ----- */
-router.get('/market', asyncHandler(async (req, res) => {
-  const listings = await MarketListing.find().sort({ createdAt: -1 }).limit(200).populate('player').lean();
-  res.json(listings.filter((l) => l.player).map((l) => ({ id: String(l._id), status: l.status, price: l.price, player: serializePlayer(l.player) })));
-}));
+async function grantForm(packId) {
+  const users = await api('/admin/users');
+  ADMIN.data.users = users;
+  openSheet(`
+    <h3>Bonus pack berish</h3>
+    <form class="admin-form" data-admin-form="grant" data-id="${packId}">
+      ${userSelect(users)}
+      ${field('quantity', 'Soni', 1, 'number')}
+      <button class="btn full" type="submit">Berish</button>
+    </form>`);
+}
 
-router.post('/market', asyncHandler(async (req, res) => {
-  res.json(await admin.createListing({
-    actorId: req.user._id,
-    playerId: req.body.playerId,
-    price: Number(req.body.price),
-    idempotencyKey: idempotencyKey(req),
-  }));
-}));
+/* ---------- Foydalanuvchilar ---------- */
+async function secUsers(q = '') {
+  const users = await api('/admin/users' + (q ? `?q=${encodeURIComponent(q)}` : ''));
+  ADMIN.data.users = users;
+  adminBody().innerHTML = `
+    <form class="search" data-admin-form="search">
+      <input name="q" value="${val(q)}" placeholder="Ism yoki @username">
+      <button class="btn small" type="submit">Qidirish</button>
+    </form>
+    <div class="list">${users.map((u) => `
+      <div class="row-card">
+        <div><b>${esc(u.firstName)} ${u.role === 'admin' ? '👑' : ''}</b>
+          <small>${u.username ? '@' + esc(u.username) : '—'} · 🪙 ${u.coins} · 🏆 ${u.points}</small></div>
+        <div class="row-actions wrap">
+          <button class="icon-btn sm" data-admin="balance" data-id="${u.id}" title="Balans">💰</button>
+          <button class="icon-btn sm" data-admin="givePlayer" data-id="${u.id}" title="O'yinchi berish">➕</button>
+          <button class="icon-btn sm" data-admin="collection" data-id="${u.id}" title="Kolleksiya">🗂️</button>
+          <button class="icon-btn sm" data-admin="resetUser" data-id="${u.id}" title="Tozalash">♻️</button>
+        </div>
+      </div>`).join('') || '<div class="empty">Topilmadi</div>'}</div>`;
+}
 
-router.delete('/market/:id', asyncHandler(async (req, res) => {
-  res.json(await admin.cancelListing({ actorId: req.user._id, listingId: req.params.id, idempotencyKey: idempotencyKey(req) }));
-}));
+function balanceForm(u) {
+  openSheet(`
+    <h3>${esc(u.firstName)} · balans</h3>
+    <p class="muted">Joriy: 🪙 ${u.coins} · 🏆 ${u.points}. Manfiy qiymat ayiradi.</p>
+    <form class="admin-form" data-admin-form="balance" data-id="${u.id}">
+      ${field('coinsDelta', 'Coin (+/−)', 0, 'number')}
+      ${field('pointsDelta', 'Ball (+/−)', 0, 'number')}
+      <button class="btn full" type="submit">Qo'llash</button>
+    </form>`);
+}
 
-/* ----- Yangiliklar ----- */
-router.get('/news', asyncHandler(async (req, res) => {
-  res.json(await News.find().sort({ createdAt: -1 }).lean());
-}));
+async function givePlayerForm(u) {
+  const players = (ADMIN.data.players || (await api('/admin/players'))).filter((p) => p.isActive);
+  openSheet(`
+    <h3>${esc(u.firstName)}ga o'yinchi berish</h3>
+    <form class="admin-form" data-admin-form="givePlayer" data-id="${u.id}">
+      <label class="field"><span>O'yinchi</span><select name="playerId">
+        ${players.map((p) => `<option value="${p.id}">#${p.code} ${esc(p.name)} (${p.rating})</option>`).join('')}
+      </select></label>
+      <button class="btn full" type="submit">Berish</button>
+    </form>`);
+}
 
-router.post('/news', asyncHandler(async (req, res) => {
-  const item = await News.create({ ...pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']), publishedAt: req.body.isPublished ? new Date() : null });
-  res.status(201).json(item);
-}));
+async function collectionSheet(u) {
+  const owned = await api(`/admin/users/${u.id}/players`);
+  openSheet(`
+    <h3>${esc(u.firstName)} · kolleksiya (${owned.length})</h3>
+    <div class="list">${owned.map((o) => `
+      <div class="row-card">
+        <div><b>${esc(o.player.name)}</b><small>#${o.player.code} · ${o.player.rating} · ${o.source}</small></div>
+        <button class="btn small danger" data-admin="revoke" data-id="${u.id}" data-owned="${o.ownedId}">Olib tashlash</button>
+      </div>`).join('') || '<div class="empty">Bo\'sh</div>'}</div>`);
+}
 
-router.put('/news/:id', asyncHandler(async (req, res) => {
-  const item = await News.findById(req.params.id);
-  if (!item) throw new AppError(404, 'Yangilik topilmadi');
-  const wasPublished = item.isPublished;
-  Object.assign(item, pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']));
-  if (item.isPublished && !wasPublished) item.publishedAt = new Date();
-  await item.save();
-  res.json(item);
-}));
+/* ---------- Sotuv ---------- */
+async function secMarket() {
+  const [listings, players] = await Promise.all([api('/admin/market'), api('/admin/players')]);
+  ADMIN.data.players = players;
+  const active = players.filter((p) => p.isActive);
+  adminBody().innerHTML = `
+    <form class="admin-form inline" data-admin-form="listing">
+      <label class="field"><span>O'yinchi</span><select name="playerId">
+        ${active.map((p) => `<option value="${p.id}">#${p.code} ${esc(p.name)} (${p.rating})</option>`).join('')}
+      </select></label>
+      <label class="field"><span>Narx</span><input name="price" type="number" min="0" value="1000"></label>
+      <button class="btn small" type="submit">Sotuvga qo'yish</button>
+    </form>
+    <div class="list">${listings.map((l) => `
+      <div class="row-card ${l.status === 'active' ? '' : 'off'}">
+        <div><b>${esc(l.player.name)}</b><small>${l.status} · 🪙 ${l.price} · ${l.player.rating}</small></div>
+        ${l.status === 'active' ? `<button class="btn small danger" data-admin="cancelListing" data-id="${l.id}">Bekor</button>` : ''}
+      </div>`).join('') || '<div class="empty">Sotuvda hech narsa yo\'q</div>'}</div>`;
+}
 
-router.delete('/news/:id', asyncHandler(async (req, res) => {
-  await News.findByIdAndDelete(req.params.id);
-  res.json({ deleted: true });
-}));
+/* ---------- Yangiliklar ---------- */
+async function secNews() {
+  const items = await api('/admin/news');
+  ADMIN.data.news = items;
+  adminBody().innerHTML = `
+    <div class="toolbar"><button class="btn small" data-admin="newsNew">+ Yangilik</button></div>
+    <div class="list">${items.map((n) => `
+      <div class="row-card ${n.isPublished ? '' : 'off'}">
+        <div><b>${esc(n.title)}</b><small>${n.isPublished ? 'Chop etilgan' : 'Qoralama'}</small></div>
+        <div class="row-actions">
+          <button class="icon-btn sm" data-admin="newsEdit" data-id="${n._id}">✏️</button>
+          <button class="icon-btn sm" data-admin="newsDelete" data-id="${n._id}">🗑️</button>
+        </div>
+      </div>`).join('') || '<div class="empty">Yangilik yo\'q</div>'}</div>`;
+}
 
-module.exports = router;
+function newsForm(n = {}) {
+  openSheet(`
+    <h3>${n._id ? 'Yangilikni tahrirlash' : 'Yangi yangilik'}</h3>
+    <form class="admin-form" data-admin-form="news" data-id="${n._id || ''}">
+      ${field('title', 'Sarlavha', n.title)}
+      ${textArea('body', 'Matn', n.body)}
+      ${field('imageUrl', 'Rasm URL', n.imageUrl)}
+      ${check('isPublished', 'Chop etish', !!n.isPublished)}
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>`);
+}
+
+/* ---------- Reset ---------- */
+function secReset() {
+  adminBody().innerHTML = `
+    <div class="danger-zone">
+      <h3>⚠️ Hammasini tozalash</h3>
+      <p class="muted">Barcha foydalanuvchilarning o'yinchilari va lineuplari o'chadi. Qaytarib bo'lmaydi.</p>
+      <form class="admin-form inline" data-admin-form="resetAll">
+        <label class="field"><span>Tasdiqlash</span><input name="confirm" placeholder="RESET"></label>
+        <button class="btn small danger" type="submit">Tozalash</button>
+      </form>
+    </div>`;
+}
+
+/* ---------- Amallar (tugmalar) ---------- */
+const ACTIONS = {
+  section: (el, id) => {
+    ADMIN.section = id;
+    renderAdmin();
+  },
+  playerNew: () => playerForm(),
+  playerEdit: (el, id) => playerForm(ADMIN.data.players.find((p) => p.id === id)),
+  packNew: () => packForm(),
+  packEdit: (el, id) => packForm(ADMIN.data.packs.find((p) => p.id === id)),
+  packGrant: (el, id) => grantForm(id),
+  balance: (el, id) => balanceForm(findUser(id)),
+  givePlayer: (el, id) => givePlayerForm(findUser(id)),
+  collection: (el, id) => collectionSheet(findUser(id)),
+  revoke: async (el, id) => {
+    await api(`/admin/users/${id}/players/${el.dataset.owned}`, { method: 'DELETE', key: newKey() });
+    toast('Olib tashlandi');
+    collectionSheet(findUser(id));
+  },
+  resetUser: async (el, id) => {
+    if (!(await confirmDialog('Bu foydalanuvchi kolleksiyasi tozalansinmi?'))) return;
+    await api(`/admin/users/${id}/reset`, { method: 'POST', key: newKey() });
+    toast('Kolleksiya tozalandi');
+  },
+  cancelListing: async (el, id) => {
+    await api(`/admin/market/${id}`, { method: 'DELETE', key: newKey() });
+    toast('Listing bekor qilindi');
+    reload();
+  },
+  newsNew: () => newsForm(),
+  newsEdit: (el, id) => newsForm(ADMIN.data.news.find((n) => n._id === id)),
+  newsDelete: async (el, id) => {
+    if (!(await confirmDialog("Yangilik o'chirilsinmi?"))) return;
+    await api(`/admin/news/${id}`, { method: 'DELETE' });
+    reload();
+  },
+};
+
+/* ---------- Formalar (saqlash) ---------- */
+const FORMS = {
+  async player(form, id) {
+    const body = readForm(form);
+    if (id) await api(`/admin/players/${id}`, { method: 'PUT', body });
+    else await api('/admin/players', { method: 'POST', body });
+    toast('Saqlandi ✅');
+    closeSheet();
+    reload();
+  },
+
+  async pack(form, id) {
+    const f = readForm(form);
+    const entries = [...form.querySelectorAll('input[name="pl"]:checked')].map((cb) => ({
+      playerId: cb.value,
+      weight: f[`w_${cb.value}`] ?? null,
+    }));
+    const body = { name: f.name, category: f.category, price: f.price, description: f.description, isActive: f.isActive, entries };
+    if (id) await api(`/admin/packs/${id}`, { method: 'PUT', body });
+    else await api('/admin/packs', { method: 'POST', body });
+    toast('Pack saqlandi ✅');
+    closeSheet();
+    reload();
+  },
+
+  async grant(form, packId) {
+    const f = readForm(form);
+    await api(`/admin/packs/${packId}/grant`, { method: 'POST', body: { userId: f.userId, quantity: f.quantity }, key: newKey() });
+    toast('Bonus pack berildi 🎁');
+    closeSheet();
+  },
+
+  async search(form) {
+    await secUsers(readForm(form).q || '');
+  },
+
+  async balance(form, userId) {
+    const f = readForm(form);
+    await api(`/admin/users/${userId}/balance`, {
+      method: 'PATCH',
+      body: { coinsDelta: f.coinsDelta || 0, pointsDelta: f.pointsDelta || 0 },
+      key: newKey(),
+    });
+    toast('Balans yangilandi ✅');
+    closeSheet();
+    reload();
+  },
+
+  async givePlayer(form, userId) {
+    const f = readForm(form);
+    await api(`/admin/users/${userId}/players`, { method: 'POST', body: { playerId: f.playerId }, key: newKey() });
+    toast("O'yinchi berildi ✅");
+    closeSheet();
+    reload();
+  },
+
+  async listing(form) {
+    const f = readForm(form);
+    await api('/admin/market', { method: 'POST', body: { playerId: f.playerId, price: f.price }, key: newKey() });
+    toast("Sotuvga qo'yildi ✅");
+    reload();
+  },
+
+  async news(form, id) {
+    const body = readForm(form);
+    if (id) await api(`/admin/news/${id}`, { method: 'PUT', body });
+    else await api('/admin/news', { method: 'POST', body });
+    toast('Yangilik saqlandi ✅');
+    closeSheet();
+    reload();
+  },
+
+  async resetAll(form) {
+    const f = readForm(form);
+    await api('/admin/reset-all', { method: 'POST', body: { confirm: f.confirm }, key: newKey() });
+    toast('Hammasi tozalandi');
+    reload();
+  },
+};
+
+/* ---------- Event delegatsiya ---------- */
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-admin]');
+  if (!el) return;
+  const fn = ACTIONS[el.dataset.admin];
+  if (!fn) return;
+  try {
+    await fn(el, el.dataset.id);
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('[data-admin-form]');
+  if (!form) return;
+  e.preventDefault();
+  const fn = FORMS[form.dataset.adminForm];
+  if (!fn) return;
+  try {
+    await fn(form, form.dataset.id);
+  } catch (err) {
+    toast(err.message);
+  }
+});

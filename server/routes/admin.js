@@ -4,6 +4,7 @@ const Pack = require('../models/Pack');
 const User = require('../models/User');
 const MarketListing = require('../models/MarketListing');
 const News = require('../models/News');
+const OwnedPlayer = require('../models/OwnedPlayer');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
@@ -20,7 +21,7 @@ const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'ratin
 router.get('/players', asyncHandler(async (req, res) => {
   const q = req.query.category ? { category: req.query.category } : {};
   const players = await Player.find(q).sort({ code: 1 }).lean();
-  res.json(players.map(serializePlayer));
+  res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
 }));
 
 router.post('/players', asyncHandler(async (req, res) => {
@@ -137,6 +138,19 @@ router.post('/users/:id/reset', asyncHandler(async (req, res) => {
 router.post('/reset-all', asyncHandler(async (req, res) => {
   if (req.body?.confirm !== 'RESET') throw new AppError(400, "Tasdiqlash uchun confirm: \"RESET\" yuboring");
   res.json(await admin.resetAllCollections({ actorId: req.user._id, idempotencyKey: idempotencyKey(req) }));
+}));
+
+// Foydalanuvchining barcha o'yinchilari (kolleksiya ko'rish uchun)
+router.get('/users/:id/players', asyncHandler(async (req, res) => {
+  const owned = await OwnedPlayer.find({ owner: req.params.id })
+    .sort({ createdAt: -1 })
+    .populate('player')
+    .lean();
+  res.json(
+    owned
+      .filter((o) => o.player)
+      .map((o) => ({ ownedId: String(o._id), source: o.source, player: serializePlayer(o.player) }))
+  );
 }));
 
 /* ----- Market ----- */
