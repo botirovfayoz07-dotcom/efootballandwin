@@ -1,0 +1,32 @@
+const mongoose = require('mongoose');
+const { Schema } = mongoose;
+
+const userSchema = new Schema(
+  {
+    telegramId: { type: Number, required: true, unique: true },
+    username: { type: String, default: '' },
+    firstName: { type: String, default: '' },
+    lastName: { type: String, default: '' },
+    role: { type: String, enum: ['user', 'admin'], default: 'user' },
+
+    coins: { type: Number, default: 5000, min: 0 },
+    points: { type: Number, default: 0, min: 0, index: true },
+
+    club: { name: { type: String, default: 'Mening klubim', maxlength: 24 } },
+
+    // Startap lineup: aniq 11 ta OwnedPlayer _id
+    lineup: [{ type: Schema.Types.ObjectId, ref: 'OwnedPlayer' }],
+
+    // Admin bergan bepul/bonus packlar
+    bonusPacks: [
+      {
+        _id: false,
+        pack: { type: Schema.Types.ObjectId, ref: 'Pack', required: true },
+        quantity: { type: Number, default: 0, min: 0 },
+      },
+    ],
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model('User', userSchema);

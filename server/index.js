@@ -1,0 +1,46 @@
+require('dotenv').config();
+const path = require('path');
+const express = require('express');
+const mongoose = require('mongoose');
+const { createBot } = require('./bot');
+const apiRouter = require('./routes');
+const { errorHandler } = require('./middleware/errorHandler');
+
+const PORT = process.env.PORT || 3000;
+const WEBHOOK_PATH = '/tg-webhook';
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+app.use('/api', apiRouter);
+app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(errorHandler);
+
+(async () => {
+  await mongoose.connect(process.env.MONGODB_URI);
+  await Promise.all([
+    require('./models/Player').syncIndexes(),
+    require('./models/Pack').syncIndexes(),
+  ]);
+  console.log('MongoDB ulandi');
+
+  const bot = createBot();
+
+  if (process.env.WEBHOOK_URL) {
+    app.use(WEBHOOK_PATH, bot.webhookCallback(WEBHOOK_PATH));
+    await bot.telegram.setWebhook(process.env.WEBHOOK_URL + WEBHOOK_PATH);
+    console.log("Webhook o'rnatildi");
+  } else {
+    await bot.telegram.deleteWebhook();
+    bot.launch();
+    console.log('Bot polling rejimida ishlamoqda');
+  }
+
+  app.listen(PORT, () => console.log(`Server ${PORT}-portda`));
+
+  process.once('SIGINT', () => bot.stop('SIGINT'));
+  process.once('SIGTERM', () => bot.stop('SIGTERM'));
+})().catch((err) => {
+  console.error('Ishga tushirishda xato:', err);
+  process.exit(1);
+});

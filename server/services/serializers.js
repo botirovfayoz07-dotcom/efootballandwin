@@ -1,0 +1,32 @@
+function serializePlayer(p) {
+  return {
+    id: String(p._id),
+    code: p.code,
+    name: p.name,
+    photoUrl: p.photoUrl,
+    club: p.club,
+    country: p.country,
+    position: p.position,
+    rating: p.rating,
+    price: p.price,
+    points: p.points,
+    mood: p.mood,
+    category: p.category,
+  };
+}
+
+function serializeUser(u) {
+  return {
+    id: String(u._id),
+    telegramId: u.telegramId,
+    username: u.username,
+    firstName: u.firstName,
+    lastName: u.lastName,
+    role: u.role,
+    coins: u.coins,
+    points: u.points,
+    club: u.club,
+  };
+}
+
+module.exports = { serializePlayer, serializeUser };
