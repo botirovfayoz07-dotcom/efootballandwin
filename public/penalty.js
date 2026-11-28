@@ -217,7 +217,6 @@ function lobbyShell() {
 }
 
 let LOBBY = null; // oxirgi tayyorgarlik ko'rinishi
-let PICK = null; // almashtirish uchun tanlangan futbolchi indeksi
 
 function lobbyTeam(s, i, editable, matchId) {
   return `<div class="lobby-team">
@@ -226,8 +225,7 @@ function lobbyTeam(s, i, editable, matchId) {
     <small class="muted">${esc(s.username ? '@' + s.username : s.firstName)}</small>
     <ol class="order">${s.kickers.map((k, j) => {
       const isGk = j === s.kickers.length - 1;
-      const sel = PICK === j ? ' selected' : '';
-      const attrs = editable && !isGk ? `data-pen="pick" data-index="${j}" data-id="${matchId}" class="editable${sel}"` : '';
+      const attrs = editable && !isGk ? `data-pen="pick" data-index="${j}" data-id="${matchId}" class="editable"` : '';
       return `<li ${attrs}>
         <span class="kn">${i === 0 ? 2 * j + 1 : 2 * j + 2}</span>
         <span class="kname">${esc(k.name)}</span>
@@ -249,9 +247,7 @@ function paintLobby(v, matchId) {
   body.innerHTML = `
     <h3>Match tayyorgarligi</h3>
     <div class="lobby-teams">${v.sides.map((s, i) => lobbyTeam(s, i, i === v.myIndex, matchId)).join('')}</div>
-    <p class="muted" style="text-align:center">${PICK === null
-      ? "Zarba tartibini o'zgartirish uchun futbolchingizni bosing"
-      : 'Endi almashtirmoqchi bo‘lgan futbolchingizni bosing (bekor qilish — shu futbolchini qayta bosing)'}</p>
+    <p class="muted" style="text-align:center">O'zingizning futbolchingizni bosib, zarba tartibini o'zgartiring</p>
     <div class="lobby-status">⏱ <b>${left}</b> soniya · tayyor: ${readyCount}/2</div>
     ${myReady
       ? '<button class="btn full" disabled>⏳ Raqib kutilmoqda…</button>'
@@ -266,6 +262,22 @@ function paintLobby(v, matchId) {
   hydrateAvatars();
 }
 
+function openPickSheet(index, matchId) {
+  const v = LOBBY;
+  const mine = v.sides[v.myIndex];
+  const n = mine.kickers.length;
+  const last = n - 2; // GK dan oldingi o'rin
+  const numberOf = (j) => (v.myIndex === 0 ? 2 * j + 1 : 2 * j + 2);
+  openSheet(`
+    <h3>${esc(mine.kickers[index].name)} — qaysi zarbada tepadi?</h3>
+    <div class="pick-list">
+      ${Array.from({ length: last + 1 }, (_, j) => `
+        <button class="pick-opt ${j === index ? 'on' : ''}" data-pen="swap" data-id="${matchId}" data-from="${index}" data-to="${j}">
+          <b>${numberOf(j)}-chi zarba</b> <span>${esc(mine.kickers[j].name)}</span>
+        </button>`).join('')}
+    </div>`);
+}
+
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-pen]');
   if (!el) return;
@@ -276,20 +288,15 @@ document.addEventListener('click', async (e) => {
       paintLobby(v, id);
       if (v.ready.every(Boolean)) toast('Ikkalasi tayyor, match boshlanmoqda ⚽');
     } else if (pen === 'pick') {
-      const j = Number(el.dataset.index);
-      if (PICK === null) {
-        PICK = j; // birinchi futbolchi tanlandi
-      } else if (PICK === j) {
-        PICK = null; // bekor qilish
-      } else {
-        const from = PICK;
-        PICK = null;
-        const v = await api(`/match/${id}/order`, { method: 'POST', body: { from, to: j } });
-        paintLobby(v, id);
-        toast("Zarba tartibi o'zgardi ✅");
-        return;
-      }
-      if (LOBBY) paintLobby(LOBBY, id);
+      openPickSheet(Number(el.dataset.index), id);
+    } else if (pen === 'swap') {
+      const v = await api(`/match/${id}/order`, {
+        method: 'POST',
+        body: { from: Number(el.dataset.from), to: Number(el.dataset.to) },
+      });
+      closeSheet();
+      paintLobby(v, id);
+      toast("Zarba tartibi o'zgardi ✅");
     }
   } catch (err) {
     toast(err.message);
@@ -298,7 +305,6 @@ document.addEventListener('click', async (e) => {
 
 async function openStadium(matchId) {
   PEN.id = matchId;
-  PICK = null;
   $('#fx').innerHTML = lobbyShell();
   $('#skClose').onclick = closeStadium;
   try {
