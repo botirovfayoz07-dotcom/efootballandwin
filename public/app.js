@@ -191,14 +191,26 @@ function openPackMenu(packId) {
   if (!p) return toast("Pack topilmadi, qayta urinib ko'ring");
   const opts = packOpenOptions(p);
   if (!opts.length) return toast("Bu pack hozircha ochilmaydi");
+  const cur = packCur(p);
+  const bal = cur === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
+  const fmt = (n) => Number(n).toLocaleString('uz-UZ');
   openSheet(`
     <h3>${esc(p.name)}</h3>
-    <p class="muted">Nechta pack ochishni tanlang</p>
+    <p class="muted">Nechta pack ochishni tanlang · balans: ${CUR_ICON_OF(cur)} ${fmt(bal)}</p>
     <div class="pick-list">
       ${opts.map((o) => {
         const free = (p.bonusQuantity || 0) >= o.count;
-        return `<button class="pick-opt" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}">
-          <b>${o.count}x</b><span>${free ? `🎁 ${o.count} ta bepul` : `${CUR_ICON_OF(packCur(p))} ${Number(o.price).toLocaleString('uz-UZ')}`}</span>
+        const enoughPlayers = (p.availableCount ?? Infinity) >= o.count;
+        const enoughCoins = free || bal >= o.price;
+        const disabled = !enoughPlayers || !enoughCoins;
+        const reason = !enoughPlayers
+          ? `Yangi o‘yinchi yetarli emas (${p.availableCount ?? 0} ta bor)`
+          : !enoughCoins
+            ? `${CUR_LABEL_OF(cur)} yetarli emas (kerak ${fmt(o.price)})`
+            : '';
+        const label = free ? `🎁 ${o.count} ta bepul` : `${CUR_ICON_OF(cur)} ${fmt(o.price)}`;
+        return `<button class="pick-opt" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}" ${disabled ? 'disabled' : ''}>
+          <b>${o.count}x</b><span>${disabled ? reason : label}</span>
         </button>`;
       }).join('')}
     </div>
