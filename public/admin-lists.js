@@ -50,16 +50,26 @@ async function secNameList(kind) {
   const meta = LIST_META[kind];
   const items = await api(`/admin/${meta.path}`);
   ADMIN.data[kind] = items;
+  const del = (i) => `<button class="icon-btn sm" data-admin="listDelete" data-kind="${kind}" data-id="${i._id}">🗑️</button>`;
+  const rows = kind === 'countries'
+    ? items.map((i) => `
+      <div class="row-card">
+        ${i.flagUrl ? `<img class="flag-thumb" src="${val(i.flagUrl)}" alt="">` : '<span class="flag-thumb none">🏳️</span>'}
+        <div style="flex:1;min-width:0"><b>${esc(i.name)}</b><small>${i.flagUrl ? 'Bayroq bor' : 'Bayroq yo\'q'}</small></div>
+        <div class="row-actions">
+          <button class="icon-btn sm" data-admin="countryFlagEdit" data-id="${i._id}">🖼️</button>
+          ${del(i)}
+        </div>
+      </div>`)
+    : items.map((i) => rowCard(i.name, '', del(i)));
+
   adminBody().innerHTML = `
     <form class="admin-form inline" data-admin-form="listAdd" data-id="${kind}">
       <label class="field"><span>${meta.title} nomi</span><input name="name" placeholder="${meta.placeholder}"></label>
       <button class="btn small" type="submit">Qo'shish</button>
     </form>
-    <div class="list">${items.map((i) => rowCard(
-      i.name,
-      '',
-      `<button class="icon-btn sm" data-admin="listDelete" data-kind="${kind}" data-id="${i._id}">🗑️</button>`
-    )).join('') || '<div class="empty">Ro\'yxat bo\'sh</div>'}</div>`;
+    ${kind === 'countries' ? '<p class="muted">🖼️ tugmasi orqali davlat bayrog‘ini yuklang. O‘yinchi pack’dan chiqqanda bayroq birinchi bo‘lib ko‘rsatiladi.</p>' : ''}
+    <div class="list">${rows.join('') || '<div class="empty">Ro\'yxat bo\'sh</div>'}</div>`;
 }
 
 /* ---------- O'yinchi holati (mood) ---------- */
@@ -104,6 +114,17 @@ document.addEventListener('change', async (e) => {
 
 /* ---------- Amallar va formalar ---------- */
 Object.assign(ACTIONS, {
+  countryFlagEdit: (el, id) => {
+    const c = (ADMIN.data.countries || []).find((x) => x._id === id);
+    if (!c) return;
+    openSheet(`
+      <h3>${esc(c.name)} · bayroq</h3>
+      <form class="admin-form" data-admin-form="countryFlag" data-id="${id}">
+        ${imageField('flagUrl', 'Bayroq rasmi', c.flagUrl)}
+        <button class="btn full" type="submit">Saqlash</button>
+      </form>`);
+  },
+
   listDelete: async (el, id) => {
     const kind = el.dataset.kind;
     if (!(await confirmDialog("O'chirilsinmi?"))) return;
@@ -118,6 +139,14 @@ Object.assign(FORMS, {
     const name = readForm(form).name || '';
     await api(`/admin/${LIST_META[kind].path}`, { method: 'POST', body: { name } });
     toast('Qo\'shildi ✅');
+    reload();
+  },
+
+  async countryFlag(form, id) {
+    const flagUrl = readForm(form).flagUrl || '';
+    await api(`/admin/countries/${id}`, { method: 'PUT', body: { flagUrl } });
+    toast('Bayroq saqlandi ✅');
+    closeSheet();
     reload();
   },
 

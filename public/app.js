@@ -157,7 +157,9 @@ function packCard(p) {
   </article>`;
 }
 
-async function renderPacks(category) {
+async function renderPacks(section) {
+  // "icons" — bo'lim nomi (menyu kartasi); serverda pack turi "icon"
+  const category = section === 'icons' ? 'icon' : section;
   await refreshMe();
   const title = category === 'box' ? 'Box Draw' : 'Icon Players';
   const packs = await api(`/packs?category=${category}`);
@@ -206,9 +208,9 @@ function playOpening(won, pool) {
           <div class="reel" id="reel">${items.map(miniCard).join('')}</div>
         </div>
         <div class="reveal" id="reveal" hidden>
-          <div class="reveal-card">${bigCard(won)}</div>
-          <p class="reveal-title">Yangi o'yinchi!</p>
-          <button class="btn" id="fxClose">Davom etish</button>
+          <div class="rv-steps" id="rvSteps"></div>
+          <p class="reveal-title" id="rvTitle" hidden>Yangi o'yinchi!</p>
+          <button class="btn" id="fxClose" hidden>Davom etish</button>
         </div>
       </div>`;
 
@@ -223,16 +225,53 @@ function playOpening(won, pool) {
 
     if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 
+    // Reel to'xtagach kutamiz, keyin o'yinchi bosqichma-bosqich "tushadi"
+    const steps = [
+      () => rvStep(`<div class="rv-label">Davlat</div>${rvFlag(won)}<div class="rv-country">${esc(won.country || '—')}</div>`),
+      () => rvStep(`<div class="rv-label">Klub</div><div class="rv-chip">${esc(won.club || '—')}</div>`),
+      () => rvStep(`<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`),
+      () => rvStep(`<div class="rv-card">${bigCard(won)}</div>`, 'card'),
+    ];
+    const timers = [];
     setTimeout(() => {
       $('#reveal').hidden = false;
-      if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred(won.rating >= 90 ? 'success' : 'warning');
+      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+      steps.forEach((fn, i) => timers.push(setTimeout(() => {
+        if (!$('#rvSteps')) return;
+        fn();
+        if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred(i === steps.length - 1 ? 'heavy' : 'light');
+      }, i * 1100)));
+      timers.push(setTimeout(() => {
+        if (!$('#rvTitle')) return;
+        $('#rvTitle').hidden = false;
+        $('#fxClose').hidden = false;
+        if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred(won.rating >= 90 ? 'success' : 'warning');
+      }, steps.length * 1100));
     }, 3300);
 
     $('#fxClose').onclick = () => {
+      timers.forEach(clearTimeout);
       fx.innerHTML = '';
       resolve();
     };
   });
+}
+
+// Bayroq: rasm yo'q bo'lsa, davlat nomi uchun placeholder
+function rvFlag(p) {
+  return p.flagUrl
+    ? `<img class="rv-flag" src="${esc(p.flagUrl)}" alt="">`
+    : `<div class="rv-flag rv-flag-none">🏳️</div>`;
+}
+
+function rvStep(html, kind = '') {
+  const box = $('#rvSteps');
+  const el = document.createElement('div');
+  el.className = `rv-step ${kind}`;
+  el.innerHTML = html;
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+  return el;
 }
 
 /* ---------- SOTUV: o'yinchilar ---------- */

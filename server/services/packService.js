@@ -7,6 +7,7 @@ const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 const { serializePlayer } = require('./serializers');
 const { recalcUsers } = require('./pointsService');
+const Country = require('../models/Country');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
@@ -120,12 +121,17 @@ async function openPack({ userId, packId, useBonus, idempotencyKey }) {
       await user.save({ session });
       await recalcUsers([user._id], session);
 
+      // Davlat bayrog'i (admin paneldan): ochilish animatsiyasining birinchi bosqichi
+      const country = drop.player.country
+        ? await Country.findOne({ name: drop.player.country }).select('flagUrl').session(session).lean()
+        : null;
+
       return {
         coinsDelta,
         meta: { packId: String(pack._id), useBonus: !!useBonus },
         result: {
           ownedId: String(owned._id),
-          player: serializePlayer(drop.player),
+          player: { ...serializePlayer(drop.player), flagUrl: country?.flagUrl || '' },
           coins: user.coins,
         },
       };
