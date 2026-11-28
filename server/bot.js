@@ -1,5 +1,5 @@
 const { Telegraf, Markup } = require('telegraf');
-const { handleReferral, REFERRAL_REWARD } = require('./services/referralService');
+const { handleReferral, getReferralReward } = require('./services/referralService');
 const { grantStartBonus, START_BONUS } = require('./services/startBonusService');
 
 let bot = null;
@@ -17,7 +17,7 @@ function createBot() {
         if (result?.rewarded) {
           await ctx.telegram.sendMessage(
             referrerTg,
-            `🎉 Do'stingiz klubga qo'shildi! Sizga ${REFERRAL_REWARD} coin berildi.`
+            `🎉 Do'stingiz klubga qo'shildi! Sizga ${result.amount} coin berildi.`
           ).catch(() => {});
         }
       } catch (err) {
@@ -43,13 +43,14 @@ function createBot() {
     );
 
     const inviteLink = `https://t.me/${ctx.botInfo.username}?start=ref_${ctx.from.id}`;
+    const reward = await getReferralReward().catch(() => 100);
     const shareUrl =
       `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}` +
       `&text=${encodeURIComponent('⚽ Futbol klub mini appiga qo\'shil!')}`;
 
     await ctx.reply(
       `🎁 <b>Do'stlaringizni taklif qiling!</b>\n` +
-        `Har bir taklif qilgan do'stingiz uchun sizga <b>${REFERRAL_REWARD} coin</b> beriladi.\n\n` +
+        `Har bir taklif qilgan do'stingiz uchun sizga <b>${reward} coin</b> beriladi.\n\n` +
         `🔗 Taklif havolangiz:\n<code>${inviteLink}</code>`,
       {
         parse_mode: 'HTML',

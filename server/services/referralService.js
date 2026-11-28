@@ -1,7 +1,29 @@
 const User = require('../models/User');
+const Settings = require('../models/Settings');
+const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 
-const REFERRAL_REWARD = 100; // har bir taklif qilingan yangi user uchun coin
+const DEFAULT_REWARD = 100; // standart: har bir taklif qilingan yangi user uchun coin
+const REWARD_RANGE = [0, 10000000];
+
+async function getReferralReward() {
+  const doc = await Settings.findOne({ key: 'referral' }).lean();
+  const v = Number(doc?.values?.reward);
+  return Number.isFinite(v) ? v : DEFAULT_REWARD;
+}
+
+async function getReferralSettings() {
+  return { reward: await getReferralReward() };
+}
+
+async function saveReferralSettings(body) {
+  const reward = Number(body?.reward);
+  if (!Number.isInteger(reward) || reward < REWARD_RANGE[0] || reward > REWARD_RANGE[1]) {
+    throw new AppError(400, `Taklif bonusi ${REWARD_RANGE[0]}–${REWARD_RANGE[1]} oralig'ida butun son bo'lsin`);
+  }
+  await Settings.updateOne({ key: 'referral' }, { $set: { key: 'referral', 'values.reward': reward } }, { upsert: true });
+  return { reward };
+}
 
 /**
  * Yangi user taklif havolasi orqali botga /start bosganda chaqiriladi.
@@ -17,6 +39,8 @@ async function handleReferral({ inviteeTg, referrerTg }) {
   const referrer = await User.findOne({ telegramId: referrerTg }).lean();
   if (!referrer) return null;
 
+  const reward = await getReferralReward();
+
   return runIdempotent({
     key: `referral:${inviteeTg}`,
     type: 'referral_reward',
@@ -26,15 +50,17 @@ async function handleReferral({ inviteeTg, referrerTg }) {
         [{ telegramId: inviteeTg, referredBy: referrer._id }],
         { session }
       );
-      await User.updateOne({ _id: referrer._id }, { $inc: { coins: REFERRAL_REWARD } }, { session });
+      if (reward > 0) {
+        await User.updateOne({ _id: referrer._id }, { $inc: { coins: reward } }, { session });
+      }
 
       return {
-        coinsDelta: REFERRAL_REWARD,
+        coinsDelta: reward,
         meta: { inviteeTg, referrerTg },
-        result: { rewarded: true, referrerId: String(referrer._id), amount: REFERRAL_REWARD },
+        result: { rewarded: reward > 0, referrerId: String(referrer._id), amount: reward },
       };
     },
   });
 }
 
-module.exports = { handleReferral, REFERRAL_REWARD };
+module.exports = { handleReferral, getReferralReward, getReferralSettings, saveReferralSettings };

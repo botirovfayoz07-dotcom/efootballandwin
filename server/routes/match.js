@@ -34,6 +34,11 @@ router.post('/:matchId/ready', asyncHandler(async (req, res) => {
   res.json(await penalty.setReady(req.user._id, req.params.matchId));
 }));
 
+// Zarba yo'nalishini tanlash (faqat o'z zarbasida, 15 soniya ichida): body { choice: 'left'|'center'|'right' }
+router.post('/:matchId/shot', asyncHandler(async (req, res) => {
+  res.json(await penalty.chooseDirection(req.user._id, req.params.matchId, req.body?.choice));
+}));
+
 // Zarba tartibini o'zgartirish (tayyorgarlikda): body { from, to }
 router.post('/:matchId/order', asyncHandler(async (req, res) => {
   res.json(await penalty.reorderKickers(req.user._id, req.params.matchId, Number(req.body?.from), Number(req.body?.to)));

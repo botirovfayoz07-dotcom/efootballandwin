@@ -1,10 +1,11 @@
-// Penalti stadioni: server hisoblagan natijalar animatsiya bilan ko'rsatiladi.
-// Natijani klient o'zgartira olmaydi: zarbalar server vaqtiga qarab ochiladi.
+// Penalti stadioni: zarbalar navbatma-navbat. Tepadigan futbolchi yo'nalishni (chap/o'rta/o'ng)
+// 15 soniya ichida tanlaydi; tanlamasa zarba qiyshiq ketadi. Natijani klient o'zgartira olmaydi.
 const PEN = { id: null };
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const KICK_ICON = { goal: '⚽', saved: '🧤', missed: '❌' };
 const KICK_TEXT = { goal: 'Gol', saved: 'Qaytardi', missed: 'Aut' };
 const xFor = (dir) => 50 + dir * 22;
+const DIR_LABEL = { left: '⬅️ Chap', center: '⬆️ O‘rta', right: '➡️ O‘ng' };
 
 function teamAvatar(s) {
   return `<div class="avatar" data-avatar="${esc(s.user)}">${letter(s.username || s.firstName)}</div>`;
@@ -61,7 +62,7 @@ function paintScoreboard(m, count) {
   $('#scT0').innerHTML = `${teamAvatar(m.sides[0])}<b>${esc(m.sides[0].clubName)}</b>`;
   $('#scT1').innerHTML = `${teamAvatar(m.sides[1])}<b>${esc(m.sides[1].clubName)}</b>`;
   $('#scScore').textContent = `${goals[0]} : ${goals[1]}`;
-  $('#scKick').textContent = count ? `Penalti ${count}/${m.totalKicks}` : 'Seriya boshlanmoqda';
+  $('#scKick').textContent = count ? `Penalti ${count}` : 'Seriya boshlanmoqda';
   hydrateAvatars();
 }
 
@@ -124,7 +125,7 @@ async function playKick(m, k, idx) {
   }
   banner.textContent = k.result === 'goal' ? 'GOAL!' : k.result === 'saved' ? 'SAVED!' : 'MISSED';
   banner.className = `banner show ${k.result}`;
-  $('#caption').textContent = `${shooter.name}: ${KICK_TEXT[k.result]}`;
+  $('#caption').textContent = `${shooter.name}: ${KICK_TEXT[k.result]}${k.choice ? '' : ' (vaqt tugadi, qiyshiq)'}`;
   if (k.result === 'goal' && navigator.vibrate) navigator.vibrate(60);
   if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred(k.result === 'goal' ? 'success' : 'warning');
 
@@ -132,42 +133,85 @@ async function playKick(m, k, idx) {
   paintScoreboard(m, idx + 1);
 }
 
+// Zarba tanlash paneli: faqat zarba bajaruvchi tomonda, tanlash oynasi ochilganda
+function renderPending(v, matchId, now) {
+  const cap = $('#caption');
+  const box = $('#choice');
+  const p = v.pending;
+  if (!p) {
+    cap.textContent = v.finished ? '' : 'Seriya davom etmoqda…';
+    box.innerHTML = '';
+    box.dataset.key = '';
+    return;
+  }
+  const shooter = v.sides[p.side].kickers[p.shooter];
+  const openAt = Date.parse(p.openAt);
+  const deadline = Date.parse(p.deadline);
+  const mine = p.side === v.myIndex;
+
+  if (now < openAt) {
+    cap.textContent = `Keyingi zarba: ${shooter.name} · ${Math.ceil((openAt - now) / 1000)} s`;
+    box.innerHTML = '';
+    box.dataset.key = '';
+    return;
+  }
+  const left = Math.max(0, Math.ceil((deadline - now) / 1000));
+  if (now >= deadline) {
+    cap.textContent = `${shooter.name} · natija…`;
+    box.innerHTML = '';
+    box.dataset.key = '';
+    return;
+  }
+  if (mine) {
+    cap.textContent = `${shooter.name}: yo‘nalishni tanlang · ${left} s`;
+    if (box.dataset.key !== String(p.n)) {
+      box.dataset.key = String(p.n);
+      box.innerHTML = `<div class="choice-row">${Object.keys(DIR_LABEL).map((d) =>
+        `<button class="btn choice-btn" data-pen="shot" data-id="${matchId}" data-dir="${d}">${DIR_LABEL[d]}</button>`).join('')}</div>`;
+    }
+  } else {
+    cap.textContent = `${shooter.name} yo‘nalish tanlamoqda · ${left} s`;
+    box.innerHTML = '';
+    box.dataset.key = '';
+  }
+}
+
 async function runStadium(matchId) {
-  let m = await api(`/match/${matchId}`);
-  const offset = m.serverTime - Date.now(); // server vaqti − klient vaqti
-  const start = Date.parse(m.startAt);
-  const dur = m.kickDurationMs;
+  let v = await api(`/match/${matchId}`);
+  const offset = v.serverTime - Date.now(); // server vaqti − klient vaqti
   const serverNow = () => Date.now() + offset;
   const alive = () => PEN.id === matchId;
 
-  paintScoreboard(m, 0);
+  paintScoreboard(v, 0);
 
-  // Sanoq
-  let t = start - serverNow();
+  // Sanoq (seriya boshlanishidan oldin)
+  let t = Date.parse(v.startAt) - serverNow();
   while (t > 0 && alive()) {
     $('#caption').innerHTML = `<span class="countdown">${Math.ceil(t / 1000)}</span>`;
     await sleep(Math.min(250, t));
-    t = start - serverNow();
+    t = Date.parse(v.startAt) - serverNow();
   }
   $('#caption').textContent = '';
 
-  for (let k = 0; k < m.totalKicks && alive(); k++) {
-    const slotStart = start + k * dur;
-    if (serverNow() < slotStart) await sleep(slotStart - serverNow());
-    if (!alive()) return;
-
-    // Natija hali ochilmagan bo'lsa, kutamiz (tarmoq kechikishi)
-    while (m.kicks.length <= k && !m.finished && alive()) {
-      await sleep(250);
-      m = await api(`/match/${matchId}`);
-    }
-    if (!alive()) return;
-
-    if (serverNow() >= slotStart + dur) { // uzilishdan keyin: o'tib ketgan zarbalarni shunchaki ko'rsatish
-      paintScoreboard(m, k + 1);
+  let shown = 0;
+  while (alive()) {
+    if (v.kicks.length > shown) {
+      const k = v.kicks[shown];
+      $('#choice').innerHTML = '';
+      // Uzilishdan keyin eski zarbalar animatsiyasiz ko'rsatiladi
+      if (serverNow() - Date.parse(k.at) > 15000 || !v.animationsEnabled) {
+        paintScoreboard(v, shown + 1);
+      } else {
+        await playKick(v, k, shown);
+      }
+      shown++;
       continue;
     }
-    await playKick(m, m.kicks[k], k);
+    if (v.finished) break;
+
+    renderPending(v, matchId, serverNow());
+    await sleep(500);
+    v = await api(`/match/${matchId}`);
   }
 
   if (!alive()) return;
@@ -204,6 +248,7 @@ function stadiumShell() {
       <div class="banner" id="banner"></div>
     </div>
     <div class="caption" id="caption"></div>
+    <div class="choice" id="choice"></div>
     <button class="sk-close" id="skClose">✕</button>
   </div>`;
 }
@@ -271,7 +316,16 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const { pen, id } = el.dataset;
   try {
-    if (pen === 'ready') {
+    if (pen === 'shot') {
+      const btns = document.querySelectorAll('[data-pen="shot"]');
+      btns.forEach((b) => (b.disabled = true));
+      try {
+        await api(`/match/${id}/shot`, { method: 'POST', body: { choice: el.dataset.dir } });
+      } catch (err) {
+        btns.forEach((b) => (b.disabled = false));
+        throw err;
+      }
+    } else if (pen === 'ready') {
       const v = await api(`/match/${id}/ready`, { method: 'POST' });
       paintLobby(v, id);
       if (v.ready.every(Boolean)) toast('Ikkalasi tayyor, match boshlanmoqda ⚽');

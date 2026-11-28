@@ -28,6 +28,8 @@ const kickSchema = new Schema(
     gkDir: Number, // darvozabon harakati
     high: Boolean,
     saveChance: Number,
+    choice: { type: String, default: null }, // 'left' | 'center' | 'right' yoki null (vaqt tugadi)
+    at: Date, // natija ochilgan vaqt
   },
   { _id: false }
 );
@@ -56,6 +58,9 @@ const penaltyMatchSchema = new Schema(
     startAt: { type: Date, required: true },
     endAt: { type: Date, required: true, index: true },
     kickDurationMs: { type: Number, required: true },
+    decided: { type: Boolean, default: false }, // natija hisoblangan (g'olib aniqlangan)
+    // Hozirgi kutilayotgan zarba: { n, side, shooter, openAt, deadline } yoki null
+    pending: { type: Schema.Types.Mixed, default: null },
     forfeit: { type: Boolean, default: false }, // biror jamoada tepadigan futbolchi qolmagan
     status: { type: String, enum: ['lobby', 'live'], default: 'live' }, // lobby — tayyorgarlik bosqichi
     lobbyEndsAt: { type: Date, default: null },

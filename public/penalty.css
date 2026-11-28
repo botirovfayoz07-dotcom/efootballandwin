@@ -111,3 +111,10 @@
 
 /* Tanlab-almashtirish */
 .order li.selected { outline: 2px solid var(--gold); background: rgba(245,197,66,.28); }
+
+/* Zarba yo'nalishini tanlash */
+.choice { min-height: 0; width: 100%; max-width: 460px; }
+.choice:empty { display: none; }
+.choice-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.choice-btn { font-size: 14px; padding: 12px 6px; }
+.choice-btn:disabled { opacity: .5; }

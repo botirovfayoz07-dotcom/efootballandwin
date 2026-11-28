@@ -7,6 +7,7 @@ const News = require('../models/News');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const CoinPackage = require('../models/CoinPackage');
 const coinService = require('../services/coinService');
+const referralService = require('../services/referralService');
 const pointsService = require('../services/pointsService');
 const newsBroadcast = require('../services/newsBroadcastService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
@@ -230,6 +231,15 @@ router.get('/settings', asyncHandler(async (req, res) => {
 
 router.put('/settings', asyncHandler(async (req, res) => {
   res.json(await coinService.saveSettings(req.body || {}));
+}));
+
+/* ----- Taklif bonusi (do'st taklif qilganda beriladigan coin) ----- */
+router.get('/referral-settings', asyncHandler(async (req, res) => {
+  res.json(await referralService.getReferralSettings());
+}));
+
+router.put('/referral-settings', asyncHandler(async (req, res) => {
+  res.json(await referralService.saveReferralSettings(req.body || {}));
 }));
 
 /* ----- Yangiliklar ----- */
