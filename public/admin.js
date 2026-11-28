@@ -111,7 +111,6 @@ function playerForm(p = {}) {
         ${field('rating', 'Reyting', p.rating ?? 80, 'number')}
         ${field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
-      ${imageField('photoUrl', 'Rasm', p.photoUrl)}
       ${check('isActive', 'Faol', p.id ? p.isActive : true)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);

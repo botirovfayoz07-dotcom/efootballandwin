@@ -12,7 +12,7 @@ const WEBHOOK_PATH = '/tg-webhook';
 const app = express();
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '24', mediaLinks: true };
+const BUILD = { version: '26', mediaLinks: true };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
