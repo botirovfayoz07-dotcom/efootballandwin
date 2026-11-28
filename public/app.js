@@ -189,28 +189,49 @@ async function startOpen(packId, price, useBonus) {
   const key = newKey();
   const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus }, key });
 
-  await playOpening(result.player, pack.players.length ? pack.players : [result.player]);
+  await playOpening(result.player, pack.players.length ? pack.players : [result.player], pack.flags || {});
   state.me.coins = result.coins;
   renderPacks(pack.category);
 }
 
 /* ---------- Ochish animatsiyasi ---------- */
-function playOpening(won, pool) {
+// Davlat bayrog'i: o'yinchi yoki davlat nomi bo'yicha
+const flagOf = (p, flags) => p.flagUrl || flags[p.country] || '';
+
+function flagTile(p, flags) {
+  const url = flagOf(p, flags);
+  return `<div class="reel-flag">
+    ${url ? `<img src="${esc(url)}" alt="">` : '<div class="rf-none">🏳️</div>'}
+    <span>${esc(p.country || '—')}</span>
+  </div>`;
+}
+
+// Bosqichlar: har bir "Davom etish" bosilganda bittasi almashadi
+function openingSteps(won, flags) {
+  return [
+    `<div class="rv-label">Davlat</div>${rvFlagBig(won, flags)}<div class="rv-country">${esc(won.country || '—')}</div>`,
+    `<div class="rv-label">Klub</div><div class="rv-chip">${esc(won.club || '—')}</div>`,
+    `<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`,
+    `<div class="rv-card">${bigCard(won)}</div>`,
+  ];
+}
+
+function playOpening(won, pool, flags = {}) {
   return new Promise((resolve) => {
     const fx = $('#fx');
-    const CARD = 104; // 96px karta + 8px oraliq
+    const CARD = 104; // 96px tayl + 8px oraliq
     const items = [...Array.from({ length: 28 }, () => pool[Math.floor(Math.random() * pool.length)]), won];
 
     fx.innerHTML = `
       <div class="opening">
         <div class="reel-wrap">
           <div class="reel-marker"></div>
-          <div class="reel" id="reel">${items.map(miniCard).join('')}</div>
+          <div class="reel" id="reel">${items.map((p) => flagTile(p, flags)).join('')}</div>
         </div>
         <div class="reveal" id="reveal" hidden>
           <div class="rv-steps" id="rvSteps"></div>
           <p class="reveal-title" id="rvTitle" hidden>Yangi o'yinchi!</p>
-          <button class="btn" id="fxClose" hidden>Davom etish</button>
+          <button class="btn" id="fxNext">Davom etish</button>
         </div>
       </div>`;
 
@@ -225,53 +246,46 @@ function playOpening(won, pool) {
 
     if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 
-    // Reel to'xtagach kutamiz, keyin o'yinchi bosqichma-bosqich "tushadi"
-    const steps = [
-      () => rvStep(`<div class="rv-label">Davlat</div>${rvFlag(won)}<div class="rv-country">${esc(won.country || '—')}</div>`),
-      () => rvStep(`<div class="rv-label">Klub</div><div class="rv-chip">${esc(won.club || '—')}</div>`),
-      () => rvStep(`<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`),
-      () => rvStep(`<div class="rv-card">${bigCard(won)}</div>`, 'card'),
-    ];
-    const timers = [];
+    const steps = openingSteps(won, flags);
+    let idx = 0;
+    const show = (i) => {
+      const box = $('#rvSteps');
+      if (!box) return;
+      box.innerHTML = `<div class="rv-step">${steps[i]}</div>`;
+      const last = i === steps.length - 1;
+      $('#rvTitle').hidden = !last;
+      $('#fxNext').textContent = last ? 'Qabul qilish' : 'Davom etish';
+      if (tg?.HapticFeedback) {
+        if (last) tg.HapticFeedback.notificationOccurred(won.rating >= 90 ? 'success' : 'warning');
+        else tg.HapticFeedback.impactOccurred('light');
+      }
+    };
+
+    // Reel to'xtagach birinchi bosqich (davlat bayrog'i) chiqadi
     setTimeout(() => {
+      if (!$('#reveal')) return;
       $('#reveal').hidden = false;
-      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
-      steps.forEach((fn, i) => timers.push(setTimeout(() => {
-        if (!$('#rvSteps')) return;
-        fn();
-        if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred(i === steps.length - 1 ? 'heavy' : 'light');
-      }, i * 1100)));
-      timers.push(setTimeout(() => {
-        if (!$('#rvTitle')) return;
-        $('#rvTitle').hidden = false;
-        $('#fxClose').hidden = false;
-        if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred(won.rating >= 90 ? 'success' : 'warning');
-      }, steps.length * 1100));
+      show(0);
     }, 3300);
 
-    $('#fxClose').onclick = () => {
-      timers.forEach(clearTimeout);
+    $('#fxNext').onclick = () => {
+      if (idx < steps.length - 1) {
+        idx++;
+        show(idx);
+        return;
+      }
       fx.innerHTML = '';
       resolve();
     };
   });
 }
 
-// Bayroq: rasm yo'q bo'lsa, davlat nomi uchun placeholder
-function rvFlag(p) {
-  return p.flagUrl
-    ? `<img class="rv-flag" src="${esc(p.flagUrl)}" alt="">`
+// Katta bayroq (bosqich ko'rinishi)
+function rvFlagBig(p, flags) {
+  const url = flagOf(p, flags);
+  return url
+    ? `<img class="rv-flag" src="${esc(url)}" alt="">`
     : `<div class="rv-flag rv-flag-none">🏳️</div>`;
-}
-
-function rvStep(html, kind = '') {
-  const box = $('#rvSteps');
-  const el = document.createElement('div');
-  el.className = `rv-step ${kind}`;
-  el.innerHTML = html;
-  box.appendChild(el);
-  box.scrollTop = box.scrollHeight;
-  return el;
 }
 
 /* ---------- SOTUV: o'yinchilar ---------- */

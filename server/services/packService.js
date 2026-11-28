@@ -64,10 +64,23 @@ async function listPacks({ category, userId }) {
   });
 }
 
+// Davlat nomi → bayroq rasmi (har bir davlat bir marta yuboriladi)
+async function countryFlags(names) {
+  const unique = [...new Set(names.filter(Boolean))];
+  if (!unique.length) return {};
+  const list = await Country.find({ name: { $in: unique } }).select('name flagUrl').lean();
+  return Object.fromEntries(list.filter((c) => c.flagUrl).map((c) => [c.name, c.flagUrl]));
+}
+
 async function getPackDetails(packId) {
   const pack = await Pack.findById(packId).lean();
   if (!pack || !pack.isActive) throw new AppError(404, 'Pack topilmadi');
-  return { id: String(pack._id), name: pack.name, category: pack.category, price: pack.price, players: await getPackPreview(pack) };
+  const players = await getPackPreview(pack);
+  return {
+    id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
+    players,
+    flags: await countryFlags(players.map((p) => p.country)),
+  };
 }
 
 // Foydalanuvchida allaqachon bor o'yinchilar tushmaydi
