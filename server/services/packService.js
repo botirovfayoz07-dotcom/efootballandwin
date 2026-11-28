@@ -168,18 +168,12 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
       await user.save({ session });
       await recalcUsers([user._id], session);
 
-      // Eng yuqori reytingli o'yinchi animatsiyada birinchi chiqadi
-      const players = drops.map(serializePlayer).sort((a, b) => b.rating - a.rating);
-      const flags = await countryFlags(players.map((p) => p.country), session);
-
+      // Tranzaksiya yozuvida faqat kichik ma'lumot saqlanadi (rasmlar bilan katta bo'lib ketmasin)
       return {
         coinsDelta,
         meta: { packId: String(pack._id), useBonus: !!useBonus, count, currency: cur },
         result: {
           ownedIds: owned.map((o) => String(o._id)),
-          player: players[0],
-          players,
-          flags,
           coins: user.coins,
           goldCoins: user.goldCoins || 0,
           currency: cur,
@@ -189,4 +183,15 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
   });
 }
 
-module.exports = { dropWeight, listPacks, getPackDetails, getPackPreview, openPack, OPEN_COUNTS };
+// Ochilgan o'yinchilar (reyting bo'yicha) va ularning davlat bayroqlari — javob uchun, tranzaksiyadan keyin
+async function openedView(ownedIds) {
+  const owned = await OwnedPlayer.find({ _id: { $in: ownedIds } }).populate('player').lean();
+  const players = owned
+    .filter((o) => o.player)
+    .map((o) => serializePlayer(o.player))
+    .sort((a, b) => b.rating - a.rating);
+  const flags = await countryFlags(players.map((p) => p.country));
+  return { players, player: players[0] || null, flags };
+}
+
+module.exports = { dropWeight, listPacks, getPackDetails, getPackPreview, openPack, openedView, OPEN_COUNTS };

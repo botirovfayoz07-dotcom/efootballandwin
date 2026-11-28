@@ -18,14 +18,14 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
 // POST /api/packs/:id/open  — body: { useBonus?: boolean, count?: 1|5|10 }, header: Idempotency-Key
 router.post('/:id/open', asyncHandler(async (req, res) => {
-  const result = await packService.openPack({
+  const opened = await packService.openPack({
     userId: req.user._id,
     packId: req.params.id,
     useBonus: !!req.body?.useBonus,
     count: Number(req.body?.count) || 1,
     idempotencyKey: idempotencyKey(req),
   });
-  res.json(result);
+  res.json({ ...opened, ...(await packService.openedView(opened.ownedIds)) });
 }));
 
 module.exports = router;
