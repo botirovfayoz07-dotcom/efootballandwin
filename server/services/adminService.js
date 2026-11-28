@@ -71,7 +71,7 @@ async function revokePlayer({ actorId, targetId, ownedId, idempotencyKey }) {
     run: async (session) => {
       const owned = await OwnedPlayer.findOneAndDelete({ _id: ownedId, owner: targetId }, { session });
       if (!owned) throw new AppError(404, "Bu o'yinchi nusxasi topilmadi");
-      await User.updateOne({ _id: targetId }, { $pull: { lineup: owned._id } }, { session });
+      await User.updateOne({ _id: targetId }, { $pull: { lineup: { owned: owned._id } } }, { session });
       await recalcUsers([targetId], session);
       return { meta: { targetId: String(targetId), ownedId: String(ownedId) }, result: { removed: true } };
     },
@@ -147,7 +147,7 @@ async function deletePlayer({ actorId, playerId, idempotencyKey }) {
 
       await OwnedPlayer.deleteMany({ player: playerId }, { session });
       if (ownedIds.length) {
-        await User.updateMany({ lineup: { $in: ownedIds } }, { $pull: { lineup: { $in: ownedIds } } }, { session });
+        await User.updateMany({ 'lineup.owned': { $in: ownedIds } }, { $pull: { lineup: { owned: { $in: ownedIds } } } }, { session });
       }
       await Pack.updateMany({ 'entries.player': playerId }, { $pull: { entries: { player: playerId } } }, { session });
       await Pack.updateMany(

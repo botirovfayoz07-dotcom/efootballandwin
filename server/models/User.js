@@ -26,7 +26,8 @@ const userSchema = new Schema(
     club: { name: { type: String, default: 'Mening klubim', maxlength: 24 } },
 
     // Startap lineup: aniq 11 ta OwnedPlayer _id
-    lineup: [{ type: Schema.Types.ObjectId, ref: 'OwnedPlayer' }],
+    // Asosiy tarkib: 6–11 ta o'yinchi, har biri formatsiyadagi o'rni (slot) bilan
+    lineup: [{ _id: false, owned: { type: Schema.Types.ObjectId, ref: 'OwnedPlayer' }, slot: Number }],
     formation: { type: String, default: '4-3-3' },
 
     // Admin bergan bepul/bonus packlar

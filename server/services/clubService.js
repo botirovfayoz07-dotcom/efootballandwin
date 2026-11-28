@@ -7,8 +7,14 @@ const Manager = require('../models/Manager');
 const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
 
-const LINEUP_SIZE = 11;
+const MAX_LINEUP = 11;
+const MIN_LINEUP = 6;
 const FORMATION_RE = /^[2-5](-[1-5]){2,3}$/;
+
+// Asosiy tarkib to'g'ri: kamida 6 ta o'yinchi va darvozabon (slot 0) bor
+function lineupIsValid(lineup) {
+  return Array.isArray(lineup) && lineup.length >= MIN_LINEUP && lineup.some((l) => l.slot === 0);
+}
 
 async function listOwned(userId) {
   const owned = await OwnedPlayer.find({ owner: userId }).sort({ createdAt: -1 }).populate('player').lean();
@@ -21,48 +27,59 @@ async function getClub(userId) {
   const user = await User.findById(userId).lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   return {
-    lineup: user.lineup.map(String),
+    lineup: user.lineup.map((l) => ({ ownedId: String(l.owned), slot: l.slot })),
     formation: user.formation || '4-3-3',
     gameStyle: user.gameStyle ? String(user.gameStyle) : null,
     manager: user.manager ? String(user.manager) : null,
-    lineupSize: LINEUP_SIZE,
-    lineupActive: user.lineup.length === LINEUP_SIZE,
+    lineupSize: MAX_LINEUP,
+    minLineup: MIN_LINEUP,
+    lineupActive: lineupIsValid(user.lineup),
     club: user.club,
   };
 }
 
-async function setLineup(userId, ownedIds, formation) {
+/**
+ * entries: [{ ownedId, slot }] — o'yinchi va uning formatsiyadagi o'rni (0–10).
+ * Qoidalar: 6–11 ta o'yinchi, darvozabon 0-o'rinda, tarkibda aynan bitta GK.
+ */
+async function setLineup(userId, entries, formation) {
   if (!FORMATION_RE.test(formation || '')) throw new AppError(400, "Formatsiya noto'g'ri");
   const outfield = formation.split('-').map(Number).reduce((a, b) => a + b, 0);
-  if (outfield !== LINEUP_SIZE - 1) throw new AppError(400, "Formatsiya 10 ta maydon o'yinchisidan iborat bo'lishi kerak");
+  if (outfield !== MAX_LINEUP - 1) throw new AppError(400, "Formatsiya 10 ta maydon o'yinchisidan iborat bo'lishi kerak");
   if (!(await Formation.exists({ key: formation, isActive: true }))) {
     throw new AppError(400, 'Bu formatsiya faol emas');
   }
 
-  if (!Array.isArray(ownedIds) || ownedIds.length !== LINEUP_SIZE) {
-    throw new AppError(400, `Lineup aniq ${LINEUP_SIZE} ta o'yinchidan iborat bo'lishi kerak`);
-  }
-  const ids = ownedIds.map(String);
-  if (new Set(ids).size !== LINEUP_SIZE || !ids.every((id) => mongoose.isValidObjectId(id))) {
-    throw new AppError(400, "Lineupda takroriy yoki noto'g'ri o'yinchi bor");
+  if (!Array.isArray(entries) || entries.length < MIN_LINEUP || entries.length > MAX_LINEUP) {
+    throw new AppError(400, `Asosiy tarkib ${MIN_LINEUP} tadan ${MAX_LINEUP} tagacha o'yinchidan iborat bo'lishi kerak`);
   }
 
-  const owned = await OwnedPlayer.find({ _id: { $in: ids }, owner: userId }).populate('player', 'position').lean();
-  if (owned.length !== LINEUP_SIZE) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
+  const ownedIds = entries.map((e) => String(e.ownedId));
+  const slots = entries.map((e) => Number(e.slot));
+  if (!ownedIds.every((id) => mongoose.isValidObjectId(id)) || new Set(ownedIds).size !== entries.length) {
+    throw new AppError(400, "Tarkibda takroriy yoki noto'g'ri o'yinchi bor");
+  }
+  if (slots.some((s) => !Number.isInteger(s) || s < 0 || s > MAX_LINEUP - 2) || new Set(slots).size !== slots.length) {
+    throw new AppError(400, "O'yinchilar o'rinlari noto'g'ri");
+  }
+  if (!slots.includes(0)) throw new AppError(400, "Darvozabon (GK) o'rni majburiy");
+
+  const owned = await OwnedPlayer.find({ _id: { $in: ownedIds }, owner: userId }).populate('player', 'position').lean();
+  if (owned.length !== entries.length) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
 
   const gkCount = owned.filter((o) => o.player.position === 'GK').length;
   if (gkCount !== 1) throw new AppError(400, "Asosiy tarkibda aynan bitta darvozabon (GK) bo'lishi kerak");
 
-  const byId = new Map(owned.map((o) => [String(o._id), o]));
-  if (byId.get(ids[0]).player.position !== 'GK') {
-    throw new AppError(400, "Birinchi o'rin darvozabon (GK) uchun bo'lishi kerak");
+  const byId = new Map(owned.map((o) => [String(o._id), o.player]));
+  if (byId.get(ownedIds[slots.indexOf(0)]).position !== 'GK') {
+    throw new AppError(400, "Darvozabon (GK) 1-o'rinda bo'lishi kerak");
   }
 
-  await User.updateOne({ _id: userId }, { $set: { lineup: ids, formation } });
-  return { lineup: ids, formation, lineupActive: true };
+  const lineup = entries.map((e) => ({ owned: String(e.ownedId), slot: Number(e.slot) }));
+  await User.updateOne({ _id: userId }, { $set: { lineup, formation } });
+  return { lineup, formation, lineupActive: true };
 }
 
-// Game Style tanlash (null — tanlovni bekor qilish)
 async function setGameStyle(userId, styleId) {
   if (styleId && !(await GameStyle.exists({ _id: styleId, isActive: true }))) {
     throw new AppError(400, "O'yin uslubi topilmadi yoki faol emas");
@@ -71,7 +88,6 @@ async function setGameStyle(userId, styleId) {
   return { gameStyle: styleId || null };
 }
 
-// Murabbiy tanlash (null — tanlovni bekor qilish)
 async function setManager(userId, managerId) {
   if (managerId && !(await Manager.exists({ _id: managerId, isActive: true }))) {
     throw new AppError(400, 'Murabbiy topilmadi yoki faol emas');
@@ -87,4 +103,7 @@ async function renameClub(userId, name) {
   return { name: clean };
 }
 
-module.exports = { listOwned, getClub, setLineup, setGameStyle, setManager, renameClub, LINEUP_SIZE };
+module.exports = {
+  listOwned, getClub, setLineup, setGameStyle, setManager, renameClub,
+  lineupIsValid, LINEUP_SIZE: MAX_LINEUP, MIN_LINEUP,
+};

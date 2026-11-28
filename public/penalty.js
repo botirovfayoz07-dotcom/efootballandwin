@@ -33,6 +33,7 @@ function summaryHtml(m) {
         <small class="muted">${esc(m.sides[1].username ? '@' + m.sides[1].username : m.sides[1].firstName)}</small></div>
     </div>
     <div class="pen-winner">${w == null ? 'Hali aniqlanmagan' : `🏆 G‘olib: ${esc(m.sides[w].clubName)}`}</div>
+    ${m.forfeit ? '<div class="gk-note">⚠️ Tepadigan futbolchi qolmagani uchun avtomatik mag‘lubiyat</div>' : ''}
     <div class="gk-note">🧤 ${esc(m.sides[0].gk.name)}: ${saves[0]} ta qaytargan · 🧤 ${esc(m.sides[1].gk.name)}: ${saves[1]} ta qaytargan</div>
     <div class="kick-list">${list(0)}</div>
     <div class="kick-list">${list(1)}</div>`;

@@ -10,7 +10,6 @@ const PENALTY_FIELDS = [
   ['maxSave', 'Maksimal qaytarish (%)', 'Yuqori chegara'],
   ['missChance', 'Ramkadan tashqari (%)', 'Zarba aut ketishi ehtimoli'],
   ['regularKicks', 'Asosiy penaltilar soni', '1–11'],
-  ['maxRounds', "Qo'shimcha raund chegarasi", 'Teng bo‘lsa necha raund'],
   ['kickDurationMs', 'Bitta penalti vaqti (ms)', 'Animatsiya oralig‘i'],
   ['countdownMs', 'Boshlanish sanog‘i (ms)', ''],
   ['winRankingPoints', "G'olib reyting ballari", 'G‘olib reytingiga qo‘shiladi'],
@@ -41,7 +40,6 @@ async function secPenaltySettings() {
       <div class="row">
         ${PENALTY_FIELDS.slice(6, 9).map(([k, l]) => field(k, l, s[k], 'number')).join('')}
       </div>
-      ${field('winRankingPoints', PENALTY_FIELDS[9][1], s.winRankingPoints, 'number')}
       ${check('animationsEnabled', 'Animatsiyalar yoqilgan', s.animationsEnabled)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>

@@ -20,9 +20,9 @@ router.get('/options', asyncHandler(async (req, res) => {
   res.json(await configService.listOptions());
 }));
 
-// body: { ownedIds: [11 ta, o'rin tartibida], formation: "4-3-3" }
+// body: { lineup: [{ ownedId, slot }, ...] } (6–11 ta), formation: "4-3-3"
 router.put('/lineup', asyncHandler(async (req, res) => {
-  res.json(await clubService.setLineup(req.user._id, req.body?.ownedIds, req.body?.formation));
+  res.json(await clubService.setLineup(req.user._id, req.body?.lineup, req.body?.formation));
 }));
 
 // body: { styleId }

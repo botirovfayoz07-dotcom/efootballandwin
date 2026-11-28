@@ -5,7 +5,7 @@ const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { serializeUser, serializePlayer } = require('../services/serializers');
 const { getProfilePhoto } = require('../services/telegramService');
-const { LINEUP_SIZE } = require('../services/clubService');
+const { LINEUP_SIZE, lineupIsValid } = require('../services/clubService');
 
 const router = express.Router();
 
@@ -13,7 +13,7 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   const ownedCount = await OwnedPlayer.countDocuments({ owner: req.user._id });
   const user = serializeUser(req.user);
   const invited = await User.countDocuments({ referredBy: req.user._id });
-  res.json({ ...user, ownedCount, invited, lineupSize: LINEUP_SIZE, lineupActive: req.user.lineup.length === LINEUP_SIZE });
+  res.json({ ...user, ownedCount, invited, lineupSize: LINEUP_SIZE, lineupActive: lineupIsValid(req.user.lineup) });
 }));
 
 // Har qanday login qilgan user boshqa userning avatarini ko'ra oladi (reyting uchun)

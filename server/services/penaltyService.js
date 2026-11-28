@@ -7,8 +7,8 @@ const MatchQueue = require('../models/MatchQueue');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const { AppError } = require('../errors');
 const { penaltyOrder } = require('./formationLayout');
+const { lineupIsValid, MIN_LINEUP } = require('./clubService');
 
-const LINEUP_SIZE = 11;
 const ABORT = Symbol('abort');
 const q = (query, session) => (session ? query.session(session) : query);
 
@@ -16,11 +16,10 @@ const q = (query, session) => (session ? query.session(session) : query);
 const DEFAULTS = {
   base: 50, // SAVE CHANCE = base + FARQ × multiplier
   multiplier: 2,
-  minSave: 10, // qaytarish ehtimoli pastki chegarasi
-  maxSave: 90, // yuqori chegarasi
+  minSave: 10,
+  maxSave: 90,
   missChance: 5, // zarba ramkadan tashqariga ketish ehtimoli (%)
-  regularKicks: 11, // har bir jamoaning asosiy penaltilari
-  maxRounds: 50, // qo'shimcha penaltilar chegarasi
+  regularKicks: 5, // har bir jamoaning asosiy penaltilari
   kickDurationMs: 5500, // bitta penalti vaqt oralig'i
   countdownMs: 3000, // boshlanishdan oldingi sanoq
   winRankingPoints: 10, // g'olib reytingiga qo'shiladigan ball
@@ -29,7 +28,7 @@ const DEFAULTS = {
 
 const NUM_RULES = {
   base: [0, 100], multiplier: [0, 10], minSave: [0, 100], maxSave: [0, 100],
-  missChance: [0, 50], regularKicks: [1, 11], maxRounds: [1, 100],
+  missChance: [0, 50], regularKicks: [1, 11],
   kickDurationMs: [2000, 15000], countdownMs: [0, 10000], winRankingPoints: [0, 1000],
 };
 
@@ -54,7 +53,7 @@ async function saveSettings(body) {
 /* ---------- Hisoblash ---------- */
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-// SAVE CHANCE = 50% + (GK rating − Player rating) × 2%, 10–90% oralig'ida
+// SAVE CHANCE = 50% + (GK reytingi − futbolchi reytingi) × 2%, chegarada
 function saveChance(gkRating, playerRating, s) {
   const farq = (gkRating || 0) - (playerRating || 0);
   return clamp(s.base + farq * s.multiplier, s.minSave, s.maxSave);
@@ -64,13 +63,17 @@ function saveChance(gkRating, playerRating, s) {
 const roll = () => crypto.randomInt(0, 10000) / 100;
 
 /**
- * Penalti seriyasini server tomonida hisoblaydi.
- * sides[i] = { kickers: [11 ta, penalti tartibida], gk }
+ * Penalti seriyasi (server tomonida).
+ * sides[i] = { kickers: [penalti tartibida, darvozabon oxirida], gk }
+ * Har bir futbolchi bir marta tepadi. Jamoaning tepadigan futbolchisi qolmasa,
+ * o'sha jamoa avtomatik mag'lub bo'ladi.
  */
 function simulateShootout(sides, s) {
   const kicks = [];
   const score = [0, 0];
   const saves = [0, 0];
+  const cursor = [0, 0];
+  let forfeitSide = null;
 
   const shoot = (side, idx) => {
     const shooter = sides[side].kickers[idx];
@@ -104,24 +107,30 @@ function simulateShootout(sides, s) {
     });
   };
 
-  // Asosiy seriya: har bir futbolchi bir marta, darvozabon oxirida
-  for (let i = 0; i < s.regularKicks; i++) {
-    shoot(0, i);
-    shoot(1, i);
+  // Navbatdagi futbolchi; yo'q bo'lsa jamoa mag'lub
+  const turn = (side) => {
+    if (cursor[side] >= sides[side].kickers.length) {
+      forfeitSide = side;
+      return false;
+    }
+    shoot(side, cursor[side]++);
+    return true;
+  };
+
+  // Asosiy seriya
+  for (let i = 0; i < s.regularKicks && forfeitSide === null; i++) {
+    if (!turn(0)) break;
+    if (!turn(1)) break;
   }
 
-  // Teng bo'lsa: qo'shimcha penaltilar, ketma-ketlik takrorlanadi
-  let r = 0;
-  while (score[0] === score[1] && r < s.maxRounds) {
-    const idx = r % LINEUP_SIZE;
-    shoot(0, idx);
-    shoot(1, idx);
-    r++;
+  // Teng bo'lsa: qo'shimcha penaltilar (har bir raund: 1-jamoa, keyin 2-jamoa)
+  while (forfeitSide === null && score[0] === score[1]) {
+    if (!turn(0)) break;
+    if (!turn(1)) break;
   }
 
-  // Juda kam holat: hamon teng bo'lsa, tasodifiy g'olib
-  const winnerSide = score[0] === score[1] ? crypto.randomInt(2) : score[0] > score[1] ? 0 : 1;
-  return { kicks, score, saves, winnerSide };
+  const winnerSide = forfeitSide !== null ? 1 - forfeitSide : score[0] > score[1] ? 0 : 1;
+  return { kicks, score, saves, winnerSide, forfeit: forfeitSide !== null };
 }
 
 /* ---------- Tomon ma'lumoti ---------- */
@@ -132,31 +141,31 @@ const playerSnap = (p) => ({
 async function buildSide(userId, session) {
   const user = await q(User.findById(userId), session).lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
-  if (user.lineup.length !== LINEUP_SIZE) {
-    throw new AppError(400, "Match uchun klubingizda aniq 11 ta o'yinchi bo'lishi kerak");
+  if (!lineupIsValid(user.lineup)) {
+    throw new AppError(400, `Match uchun asosiy tarkibda kamida ${MIN_LINEUP} ta o'yinchi va darvozabon (GK) bo'lishi kerak`);
   }
 
-  const owned = await q(OwnedPlayer.find({ _id: { $in: user.lineup }, owner: userId }).populate('player'), session).lean();
-  if (owned.length !== LINEUP_SIZE || owned.some((o) => !o.player)) {
-    throw new AppError(400, "Lineupda sizga tegishli bo'lmagan o'yinchi bor");
-  }
+  const owned = await q(
+    OwnedPlayer.find({ _id: { $in: user.lineup.map((l) => l.owned) }, owner: userId }).populate('player'),
+    session
+  ).lean();
+  const byId = new Map(owned.filter((o) => o.player).map((o) => [String(o._id), o.player]));
+  const entries = user.lineup.map((l) => ({ slot: l.slot, player: byId.get(String(l.owned)) }));
+  if (entries.some((e) => !e.player)) throw new AppError(400, "Lineupda sizga tegishli bo'lmagan o'yinchi bor");
 
-  const byId = new Map(owned.map((o) => [String(o._id), o.player]));
-  const lineup = user.lineup.map((id) => byId.get(String(id))); // o'rin tartibida, lineup[0] — GK
-
-  const gkCount = lineup.filter((p) => p.position === 'GK').length;
-  if (gkCount !== 1 || lineup[0].position !== 'GK') {
+  const gkIdx = entries.findIndex((e) => e.slot === 0);
+  if (entries.filter((e) => e.player.position === 'GK').length !== 1 || entries[gkIdx].player.position !== 'GK') {
     throw new AppError(400, "Asosiy tarkibda aynan bitta darvozabon (GK) bo'lishi kerak");
   }
 
-  const order = penaltyOrder(user.formation || '4-3-3', LINEUP_SIZE);
+  const order = penaltyOrder(user.formation || '4-3-3', entries.map((e) => e.slot));
   return {
     user: user._id,
     username: user.username,
     firstName: user.firstName,
     clubName: user.club?.name || 'Klub',
-    kickers: order.map((i) => playerSnap(lineup[i])),
-    gk: playerSnap(lineup[0]),
+    kickers: order.map((i) => playerSnap(entries[i].player)),
+    gk: playerSnap(entries[gkIdx].player),
   };
 }
 
@@ -191,7 +200,7 @@ async function tryMatch(userId) {
       if (!opponent) return;
 
       const mine = await MatchQueue.findOneAndDelete({ userId }, { session });
-      if (!mine) throw ABORT; // men allaqachon boshqa match tomonidan olingan edim
+      if (!mine) throw ABORT;
       if ((await isBusy(opponent.userId, session)) || (await isBusy(userId, session))) throw ABORT;
 
       const s = await getSettings();
@@ -219,6 +228,7 @@ async function tryMatch(userId) {
           kicks: sim.kicks,
           userIds: [a.user, b.user],
           winnerSide: sim.winnerSide,
+          forfeit: sim.forfeit,
           startAt,
           endAt,
           kickDurationMs: s.kickDurationMs,
@@ -269,7 +279,6 @@ async function queueStatus(userId, since) {
   return recent ? { status: 'matched', matchId: String(recent._id) } : { status: 'idle' };
 }
 
-// Hozir davom etayotgan (yoki tugab ulgurmagan) match — uzilib qolganda tiklash uchun
 async function activeMatch(userId) {
   const m = await PenaltyMatch.findOne({
     userIds: userId,
@@ -282,10 +291,7 @@ async function activeMatch(userId) {
 const countGoals = (kicks, side) => kicks.filter((k) => k.side === side && k.result === 'goal').length;
 const countSaves = (kicks, side) => kicks.filter((k) => k.side !== side && k.result === 'saved').length;
 
-/**
- * Match ma'lumoti. Natijalar vaqt bo'yicha ochiladi: server vaqtiga qarab faqat
- * hozirgacha bo'lgan zarbalar yuboriladi — klient oldindan natijani ko'ra olmaydi.
- */
+// Natijalar vaqt bo'yicha ochiladi: klient oldindan natijani ko'ra olmaydi
 async function matchView(userId, matchId) {
   const m = await PenaltyMatch.findById(matchId).lean();
   if (!m || !m.userIds.some((id) => String(id) === String(userId))) throw new AppError(404, 'Match topilmadi');
@@ -308,6 +314,7 @@ async function matchView(userId, matchId) {
     totalKicks: total,
     animationsEnabled: s.animationsEnabled,
     finished,
+    forfeit: finished ? !!m.forfeit : false,
     sides: m.sides.map((side, i) => ({
       user: String(side.user),
       username: side.username,

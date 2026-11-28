@@ -56,6 +56,7 @@ const penaltyMatchSchema = new Schema(
     startAt: { type: Date, required: true },
     endAt: { type: Date, required: true, index: true },
     kickDurationMs: { type: Number, required: true },
+    forfeit: { type: Boolean, default: false }, // biror jamoada tepadigan futbolchi qolmagan
     playedAt: { type: Date, default: Date.now, index: true },
   },
   { timestamps: true }

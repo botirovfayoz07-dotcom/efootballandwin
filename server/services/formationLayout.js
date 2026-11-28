@@ -1,5 +1,5 @@
 // Formatsiya bo'yicha o'rinlar joylashuvi (frontend club.js bilan bir xil mantiq).
-// index 0 — darvozabon, keyin orqadan oldinga.
+// Slot 0 — darvozabon, keyin orqadan oldinga.
 function slotsFor(formation) {
   const rows = formation.split('-').map(Number);
   const slots = [{ role: 'GK', x: 50, y: 90 }];
@@ -10,14 +10,17 @@ function slotsFor(formation) {
   return slots;
 }
 
-// Penalti tartibi: oldinga (kichik y) qarab, chapdan o'ngga; darvozabon ENG OXIRIDA.
-// Qaytadi: lineup indekslari tartibda.
-function penaltyOrder(formation, lineupLength) {
+/**
+ * Penalti tartibi: tanlangan o'rinlar bo'yicha. Oldinga (kichik y) qarab, chapdan o'ngga;
+ * darvozabon (slot 0) ENG OXIRIDA.
+ * slots — tarkibdagi o'yinchilarning o'rin raqamlari. Qaytadi: slots indekslari tartibda.
+ */
+function penaltyOrder(formation, slots) {
   const layout = slotsFor(formation);
-  const idx = [];
-  for (let i = 1; i < lineupLength; i++) idx.push(i);
-  idx.sort((a, b) => (layout[a].y - layout[b].y) || (layout[a].x - layout[b].x));
-  return [...idx, 0];
+  const gkIdx = slots.indexOf(0);
+  const idx = slots.map((_, i) => i).filter((i) => i !== gkIdx);
+  idx.sort((a, b) => (layout[slots[a]].y - layout[slots[b]].y) || (layout[slots[a]].x - layout[slots[b]].x));
+  return [...idx, gkIdx];
 }
 
 module.exports = { slotsFor, penaltyOrder };
