@@ -1,5 +1,4 @@
-// Klub: formatsiya, stadion maydonida 11 talik tarkib, zaxira
-const FORMATIONS = ['4-3-3', '4-4-2', '4-2-3-1', '4-3-1-2', '4-2-4', '4-1-4-1', '3-5-2', '3-4-3', '5-3-2'];
+// Klub: taktika, stadion maydoni, o'yin uslubi, murabbiy, zaxira
 const ROLE_OF = { GK: 'GK', CB: 'DEF', LB: 'DEF', RB: 'DEF', CDM: 'MID', CM: 'MID', CAM: 'MID', LW: 'FWD', RW: 'FWD', ST: 'FWD' };
 const ROLE_LABEL = { GK: 'Darvozabon', DEF: 'Himoya', MID: 'Yarim himoya', FWD: 'Hujum' };
 
@@ -15,16 +14,24 @@ function slotsFor(formation) {
   return slots;
 }
 
-let CLUB = null; // { data, byId, formation, slots }
+let CLUB = null; // { data, byId, options, formation, slots, styleId, managerId }
 
 async function renderClub() {
-  const data = await api('/club');
+  const [data, options] = await Promise.all([api('/club'), api('/club/options')]);
   const byId = Object.fromEntries(data.players.map((o) => [o.ownedId, o]));
   const slots = Array(11).fill(null);
   data.lineup.forEach((id, i) => {
     if (i < 11 && byId[id]) slots[i] = id;
   });
-  CLUB = { data, byId, formation: data.formation || '4-3-3', slots };
+  CLUB = {
+    data,
+    byId,
+    options,
+    formation: data.formation || '4-3-3',
+    slots,
+    styleId: data.gameStyle,
+    managerId: data.manager,
+  };
   paintClub();
 }
 
@@ -39,8 +46,27 @@ function slotHtml(s, i, o) {
     ${miniCard(o.player)}<span class="slot-role">${last}</span></button>`;
 }
 
+function styleCard(s, on) {
+  return `<button class="opt ${on ? 'on' : ''}" data-club="style" data-id="${s.id}">
+    <span class="opt-ico">${s.imageUrl ? `<img src="${esc(s.imageUrl)}" alt="">` : '⚙️'}</span>
+    <b>${esc(s.name)}</b>
+    <small>Kuch +${s.rating}</small>
+  </button>`;
+}
+
+function managerCard(m, styleId, on) {
+  const styleBonus = styleId ? (m.styleBonuses.find((b) => b.styleId === styleId)?.bonus || 0) : 0;
+  return `<button class="opt mgr ${on ? 'on' : ''}" data-club="manager" data-id="${m.id}">
+    <span class="opt-ico">${m.imageUrl ? `<img src="${esc(m.imageUrl)}" alt="">` : '🧠'}</span>
+    <b>${esc(m.name)}</b>
+    <small>Reyting ${m.rating} · Kuch ${m.power}</small>
+    ${styleBonus ? `<small>Uslub bonusi +${styleBonus}</small>` : ''}
+    ${m.specialBonus ? `<small>Maxsus +${m.specialBonus}</small>` : ''}
+  </button>`;
+}
+
 function paintClub() {
-  const { data, byId, formation, slots } = CLUB;
+  const { data, byId, options, formation, slots, styleId, managerId } = CLUB;
   const layout = slotsFor(formation);
   const used = new Set(slots.filter(Boolean));
   const bench = data.players.filter((o) => !used.has(o.ownedId));
@@ -52,6 +78,9 @@ function paintClub() {
   if (ready) hint = '✅ Lineup faol';
   else if (filled === 11 && !gkOk) hint = "Darvozabon (GK) 1-o'rinda bo'lsin";
 
+  const formations = options.formations.map((f) => f.key);
+  if (!formations.includes(formation)) formations.push(formation);
+
   setView(`
     <header class="page-head"><h2>Klub</h2></header>
     <form class="name-form" id="nameForm">
@@ -60,7 +89,7 @@ function paintClub() {
     </form>
 
     <div class="chips formation-chips">
-      ${FORMATIONS.map((f) => `<button class="chip ${f === formation ? 'on' : ''}" data-club="formation" data-id="${f}">${f}</button>`).join('')}
+      ${formations.map((f) => `<button class="chip ${f === formation ? 'on' : ''}" data-club="formation" data-id="${f}">${f}</button>`).join('')}
     </div>
 
     <div class="pitch-wrap">
@@ -74,6 +103,22 @@ function paintClub() {
     <div class="lineup-bar ${ready ? 'active' : ''}">
       <span>${filled}/11 · ${hint}</span>
       <button class="btn small" data-club="save" ${ready ? '' : 'disabled'}>Lineupni saqlash</button>
+    </div>
+
+    <h3 class="section-title">O'yin uslubi</h3>
+    <div class="opt-row">
+      <button class="opt ${!styleId ? 'on' : ''}" data-club="style" data-id="">
+        <span class="opt-ico">🚫</span><b>Yo'q</b><small>Bonus yo'q</small>
+      </button>
+      ${options.gameStyles.map((s) => styleCard(s, s.id === styleId)).join('')}
+    </div>
+
+    <h3 class="section-title">Murabbiy</h3>
+    <div class="opt-row">
+      <button class="opt ${!managerId ? 'on' : ''}" data-club="manager" data-id="">
+        <span class="opt-ico">🚫</span><b>Yo'q</b><small>Murabbiysiz</small>
+      </button>
+      ${options.managers.map((m) => managerCard(m, styleId, m.id === managerId)).join('')}
     </div>
 
     <h3 class="section-title">Zaxira (${bench.length}) — bosib o'ringa qo'ying</h3>
@@ -155,6 +200,22 @@ async function saveLineup() {
   paintClub();
 }
 
+async function selectStyle(id) {
+  const styleId = id || null;
+  await api('/club/style', { method: 'PUT', body: { styleId } });
+  CLUB.styleId = styleId;
+  toast(styleId ? "O'yin uslubi tanlandi ✅" : "O'yin uslubi olib tashlandi");
+  paintClub();
+}
+
+async function selectManager(id) {
+  const managerId = id || null;
+  await api('/club/manager', { method: 'PUT', body: { managerId } });
+  CLUB.managerId = managerId;
+  toast(managerId ? 'Murabbiy tanlandi ✅' : 'Murabbiy olib tashlandi');
+  paintClub();
+}
+
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-club]');
   if (!el || !CLUB) return;
@@ -167,6 +228,8 @@ document.addEventListener('click', async (e) => {
       case 'remove': CLUB.slots[Number(id)] = null; closeSheet(); return paintClub();
       case 'bench': return benchQuickPlace(id);
       case 'save': return saveLineup();
+      case 'style': return selectStyle(id);
+      case 'manager': return selectManager(id);
     }
   } catch (err) {
     toast(err.message);

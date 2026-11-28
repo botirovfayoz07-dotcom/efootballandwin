@@ -113,8 +113,9 @@ function playerForm(p = {}) {
         ${field('price', 'Narx', p.price ?? 1000, 'number')}
         ${field('points', 'Ball', p.points ?? 0, 'number')}
       </div>
-      ${field('photoUrl', 'Rasm URL', p.photoUrl)}
+      ${imageField('photoUrl', 'Rasm', p.photoUrl)}
       ${check('isActive', 'Faol', p.id ? p.isActive : true)}
+      ${compatFields(p)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
 }
@@ -334,6 +335,9 @@ const ACTIONS = {
 const FORMS = {
   async player(form, id) {
     const body = readForm(form);
+    body.compat = Object.keys(body).filter((k) => k.startsWith('cb_'))
+      .map((k) => ({ style: k.slice(3), bonus: Number(body[k]) || 0 }));
+    Object.keys(body).filter((k) => k.startsWith('cb_')).forEach((k) => delete body[k]);
     if (id) await api(`/admin/players/${id}`, { method: 'PUT', body });
     else await api('/admin/players', { method: 'POST', body });
     toast('Saqlandi ✅');

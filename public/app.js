@@ -299,6 +299,8 @@ const RENDER = {
   club: () => renderClub(),
   market: () => renderMarket(),
   rankings: renderRankings,
+  match: () => renderMatch(),
+  news: () => renderNews(),
   admin: () => renderAdmin(),
 };
 

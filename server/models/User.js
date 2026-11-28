@@ -13,6 +13,15 @@ const userSchema = new Schema(
     points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints
     bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
     referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan
+    formation: { type: String, default: '4-3-3' },
+    gameStyle: { type: Schema.Types.ObjectId, ref: 'GameStyle', default: null },
+    manager: { type: Schema.Types.ObjectId, ref: 'Manager', default: null },
+    matchStats: {
+      played: { type: Number, default: 0 },
+      wins: { type: Number, default: 0 },
+      draws: { type: Number, default: 0 },
+      losses: { type: Number, default: 0 },
+    },
 
     club: { name: { type: String, default: 'Mening klubim', maxlength: 24 } },
 

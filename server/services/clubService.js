@@ -1,17 +1,14 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
+const Formation = require('../models/Formation');
+const GameStyle = require('../models/GameStyle');
+const Manager = require('../models/Manager');
 const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
 
 const LINEUP_SIZE = 11;
 const FORMATION_RE = /^[2-5](-[1-5]){2,3}$/;
-
-function validateFormation(formation) {
-  if (!FORMATION_RE.test(formation)) throw new AppError(400, "Formatsiya noto'g'ri");
-  const outfield = formation.split('-').map(Number).reduce((a, b) => a + b, 0);
-  if (outfield !== LINEUP_SIZE - 1) throw new AppError(400, "Formatsiya 10 ta maydon o'yinchisidan iborat bo'lishi kerak");
-}
 
 async function listOwned(userId) {
   const owned = await OwnedPlayer.find({ owner: userId }).sort({ createdAt: -1 }).populate('player').lean();
@@ -26,15 +23,22 @@ async function getClub(userId) {
   return {
     lineup: user.lineup.map(String),
     formation: user.formation || '4-3-3',
+    gameStyle: user.gameStyle ? String(user.gameStyle) : null,
+    manager: user.manager ? String(user.manager) : null,
     lineupSize: LINEUP_SIZE,
     lineupActive: user.lineup.length === LINEUP_SIZE,
     club: user.club,
   };
 }
 
-// ownedIds tartibi = stadiondagi o'rinlar tartibi. Birinchisi darvozabon bo'lishi shart.
 async function setLineup(userId, ownedIds, formation) {
-  validateFormation(formation);
+  if (!FORMATION_RE.test(formation || '')) throw new AppError(400, "Formatsiya noto'g'ri");
+  const outfield = formation.split('-').map(Number).reduce((a, b) => a + b, 0);
+  if (outfield !== LINEUP_SIZE - 1) throw new AppError(400, "Formatsiya 10 ta maydon o'yinchisidan iborat bo'lishi kerak");
+  if (!(await Formation.exists({ key: formation, isActive: true }))) {
+    throw new AppError(400, 'Bu formatsiya faol emas');
+  }
+
   if (!Array.isArray(ownedIds) || ownedIds.length !== LINEUP_SIZE) {
     throw new AppError(400, `Lineup aniq ${LINEUP_SIZE} ta o'yinchidan iborat bo'lishi kerak`);
   }
@@ -55,6 +59,24 @@ async function setLineup(userId, ownedIds, formation) {
   return { lineup: ids, formation, lineupActive: true };
 }
 
+// Game Style tanlash (null — tanlovni bekor qilish)
+async function setGameStyle(userId, styleId) {
+  if (styleId && !(await GameStyle.exists({ _id: styleId, isActive: true }))) {
+    throw new AppError(400, "O'yin uslubi topilmadi yoki faol emas");
+  }
+  await User.updateOne({ _id: userId }, { $set: { gameStyle: styleId || null } });
+  return { gameStyle: styleId || null };
+}
+
+// Murabbiy tanlash (null — tanlovni bekor qilish)
+async function setManager(userId, managerId) {
+  if (managerId && !(await Manager.exists({ _id: managerId, isActive: true }))) {
+    throw new AppError(400, 'Murabbiy topilmadi yoki faol emas');
+  }
+  await User.updateOne({ _id: userId }, { $set: { manager: managerId || null } });
+  return { manager: managerId || null };
+}
+
 async function renameClub(userId, name) {
   const clean = String(name || '').trim();
   if (clean.length < 3 || clean.length > 24) throw new AppError(400, "Klub nomi 3–24 belgi bo'lsin");
@@ -62,4 +84,4 @@ async function renameClub(userId, name) {
   return { name: clean };
 }
 
-module.exports = { listOwned, getClub, setLineup, renameClub, LINEUP_SIZE };
+module.exports = { listOwned, getClub, setLineup, setGameStyle, setManager, renameClub, LINEUP_SIZE };

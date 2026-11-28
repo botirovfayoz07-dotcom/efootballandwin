@@ -22,6 +22,7 @@ app.use(errorHandler);
     require('./models/Player').syncIndexes(),
     require('./models/Pack').syncIndexes(),
   ]);
+  await require('./services/configService').ensureDefaults();
   console.log('MongoDB ulandi');
 
   const bot = createBot();
