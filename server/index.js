@@ -11,6 +11,9 @@ const WEBHOOK_PATH = '/tg-webhook';
 
 const app = express();
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
+// Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
+const BUILD = { version: '24', mediaLinks: true };
+app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -23,7 +26,7 @@ app.use(errorHandler);
     require('./models/Pack').syncIndexes(),
   ]);
   await require('./services/configService').ensureDefaults();
-  console.log('MongoDB ulandi');
+  console.log(`MongoDB ulandi · versiya ${BUILD.version} (rasm havolalari: ${BUILD.mediaLinks ? 'yoqilgan' : 'o‘chiq'})`);
 
   const bot = createBot();
 
