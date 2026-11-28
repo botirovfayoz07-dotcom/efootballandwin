@@ -5,7 +5,7 @@ async function renderBoostShop() {
   await refreshMe();
   const { items } = await api('/boost/shop');
   setView(`
-    <header class="page-head"><h2>Sotuv</h2><span class="coin-pill">🪙 ${state.me.coins}</span></header>
+    <header class="page-head"><h2>Sotuv</h2>${balancePill()}</header>
     ${marketChips('boosts')}
     <p class="muted">Kuchaytirgichni sotib oling, so'ng "Kuchaytirish" bo'limida o'yinchiga qo'llang.</p>
     <div class="boost-grid">
@@ -22,11 +22,14 @@ async function renderBoostShop() {
 }
 
 async function buyBoost(id, price, name) {
-  if (state.me.coins < price) return toast('Coin yetarli emas');
-  const ok = await confirmDialog(`${name} — ${Number(price).toLocaleString('uz-UZ')} coin. Sotib olasizmi?`);
+  const cur = await askCurrency(price);
+  if (!cur) return;
+  const label = cur === 'gold' ? 'oltin coin' : 'coin';
+  const ok = await confirmDialog(`${name} — ${Number(price).toLocaleString('uz-UZ')} ${label}. Sotib olasizmi?`);
   if (!ok) return;
-  const r = await api('/boost/buy', { method: 'POST', body: { boostId: id }, key: newKey() });
+  const r = await api('/boost/buy', { method: 'POST', body: { boostId: id, currency: cur }, key: newKey() });
   state.me.coins = r.coins;
+  state.me.goldCoins = r.goldCoins ?? state.me.goldCoins;
   toast('Sotib olindi ✅');
   renderBoostShop();
 }
@@ -38,7 +41,7 @@ async function renderUpgrade() {
     <header class="page-head">
       <button class="back" data-action="back">‹</button>
       <h2>Kuchaytirish</h2>
-      <span class="coin-pill">🪙 ${state.me.coins}</span>
+      ${balancePill()}
     </header>
     <h4>Kuchaytirgichlaringiz</h4>
     <div class="inv-row">

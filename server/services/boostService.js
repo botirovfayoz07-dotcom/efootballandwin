@@ -1,3 +1,4 @@
+const { parseCurrency, spend } = require('./currency');
 const Boost = require('../models/Boost');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
@@ -37,7 +38,8 @@ async function inventory(userId) {
   };
 }
 
-async function buy({ userId, boostId, idempotencyKey }) {
+async function buy({ userId, boostId, currency, idempotencyKey }) {
+  const cur = parseCurrency(currency);
   return runIdempotent({
     key: idempotencyKey,
     type: 'boost_buy',
@@ -47,18 +49,16 @@ async function buy({ userId, boostId, idempotencyKey }) {
       if (!boost) throw new AppError(404, 'Kuchaytirgich topilmadi');
 
       const user = await User.findById(userId).session(session);
-      if (user.coins < boost.price) throw new AppError(400, 'Coin yetarli emas');
-
-      user.coins -= boost.price;
+      spend(user, cur, boost.price);
       const inv = user.boosts.find((b) => String(b.boost) === String(boost._id));
       if (inv) inv.quantity += 1;
       else user.boosts.push({ boost: boost._id, quantity: 1 });
       await user.save({ session });
 
       return {
-        coinsDelta: -boost.price,
-        meta: { boostId: String(boost._id) },
-        result: { coins: user.coins },
+        coinsDelta: cur === 'coin' ? -boost.price : 0,
+        meta: { boostId: String(boost._id), currency: cur },
+        result: { coins: user.coins, goldCoins: user.goldCoins || 0 },
       };
     },
   });

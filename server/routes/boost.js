@@ -18,6 +18,7 @@ router.post('/buy', asyncHandler(async (req, res) => {
   res.json(await boostService.buy({
     userId: req.user._id,
     boostId: req.body?.boostId,
+    currency: req.body?.currency,
     idempotencyKey: idempotencyKey(req),
   }));
 }));

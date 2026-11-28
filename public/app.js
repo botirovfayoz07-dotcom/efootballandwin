@@ -25,6 +25,38 @@ async function api(path, { method = 'GET', body, key } = {}) {
 
 const refreshMe = async () => (state.me = await api('/me'));
 
+// Yuqoridagi balans: coin va oltin coin
+const balancePill = () => `<span class="coin-pill">🪙 ${state.me.coins} · 🥇 ${state.me.goldCoins ?? 0}</span>`;
+
+// To'lov valyutasini tanlash oynasi. Javob: 'coin' | 'gold' | null (bekor)
+let CUR_RESOLVE = null;
+function askCurrency(price) {
+  return new Promise((resolve) => {
+    CUR_RESOLVE = resolve;
+    const price$ = Number(price).toLocaleString('uz-UZ');
+    const opt = (cur, icon, name, bal) => {
+      const enough = bal >= price;
+      return `<button class="pick-opt" data-action="curPick" data-cur="${cur}" ${enough ? '' : 'disabled'}>
+        <b>${icon} ${name}</b><span>${enough ? '🪙 ' + price$ : 'Yetarli emas'} · balans ${Number(bal).toLocaleString('uz-UZ')}</span></button>`;
+    };
+    openSheet(`
+      <h3>To'lov valyutasi</h3>
+      <p class="muted">Narx: ${price$}. Qaysi valyuta bilan to'laysiz?</p>
+      <div class="pick-list">
+        ${opt('coin', '🪙', 'Coin', state.me.coins)}
+        ${opt('gold', '🥇', 'Oltin coin', state.me.goldCoins ?? 0)}
+      </div>`);
+  });
+}
+
+// Tanlangan valyuta bilan xarid: sheet yopiladi, javob resolve qilinadi
+function pickCurrencyDone(cur) {
+  const r = CUR_RESOLVE;
+  CUR_RESOLVE = null;
+  closeSheet();
+  if (r) r(cur);
+}
+
 /* ---------- Yordamchilar ---------- */
 function toast(msg) {
   if (tg?.showPopup) tg.showPopup({ message: msg });
@@ -138,6 +170,7 @@ async function renderProfile() {
     </section>
     <section class="stats-row">
       <div><b>${me.coins}</b><span>Coin</span></div>
+      <div><b>${me.goldCoins ?? 0}</b><span>Oltin coin</span></div>
       <div><b>${me.points}</b><span>Ball</span></div>
       <div><b>${me.ownedCount}</b><span>O'yinchi</span></div>
       <div><b>${me.invited || 0}</b><span>Taklif</span></div>
@@ -189,7 +222,7 @@ function openPackMenu(packId) {
       ${opts.map((o) => {
         const free = (p.bonusQuantity || 0) >= o.count;
         const enough = (p.availableCount ?? Infinity) >= o.count;
-        return `<button class="pick-opt" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}" ${enough ? '' : 'disabled'}>
+        return `<button class="pick-opt" data-action="${free ? 'open' : 'payOpen'}" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}" ${enough ? '' : 'disabled'}>
           <b>${o.count}x</b><span>${!enough ? 'Yetarli yangi o‘yinchi yo‘q' : free ? `🎁 ${o.count} ta bepul` : `🪙 ${o.price}`}</span>
         </button>`;
       }).join('')}
@@ -208,7 +241,7 @@ async function renderPacks(section) {
     <header class="page-head">
       <button class="back" data-action="back">‹</button>
       <h2>${title}</h2>
-      <span class="coin-pill">🪙 ${state.me.coins}</span>
+      ${balancePill()}
     </header>
     <div class="pack-list">${packs.map(packCard).join('') || '<div class="empty">Hozircha pack yo\'q</div>'}</div>`);
 }
@@ -223,16 +256,25 @@ async function showPreview(packId) {
     </div>`);
 }
 
-async function startOpen(packId, count, price, useBonus) {
-  if (!useBonus && state.me.coins < price) return toast('Coin yetarli emas');
+// Pullik ochish: avval valyuta tanlanadi
+async function payAndOpen(packId, count, price) {
+  const cur = await askCurrency(price);
+  if (!cur) return;
+  return startOpen(packId, count, price, false, cur);
+}
+
+async function startOpen(packId, count, price, useBonus, currency = 'coin') {
+  const bal = currency === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
+  if (!useBonus && bal < price) return toast(currency === 'gold' ? 'Oltin coin yetarli emas' : 'Coin yetarli emas');
   closeSheet();
 
   const pack = await api(`/packs/${packId}`);
   const key = newKey();
-  const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus, count }, key });
+  const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus, count, currency }, key });
 
   await playOpening(result.players, pack.players.length ? pack.players : result.players, { ...pack.flags, ...result.flags });
   state.me.coins = result.coins;
+  state.me.goldCoins = result.goldCoins ?? state.me.goldCoins;
   renderPacks(pack.category);
 }
 
@@ -344,7 +386,7 @@ async function renderMarketPlayers() {
   setView(`
     <header class="page-head">
       <h2>Sotuv</h2>
-      <span class="coin-pill">🪙 ${state.me.coins}</span>
+      ${balancePill()}
     </header>
     ${marketChips('players')}
     <div class="grid">
@@ -357,11 +399,14 @@ async function renderMarketPlayers() {
 }
 
 async function buyListing(listingId, price) {
-  if (state.me.coins < price) return toast('Coin yetarli emas');
-  const ok = await confirmDialog(`${price} coin evaziga sotib olasizmi?`);
+  const cur = await askCurrency(price);
+  if (!cur) return;
+  const label = cur === 'gold' ? 'oltin coin' : 'coin';
+  const ok = await confirmDialog(`${Number(price).toLocaleString('uz-UZ')} ${label} evaziga sotib olasizmi?`);
   if (!ok) return;
-  const r = await api(`/market/${listingId}/buy`, { method: 'POST', key: newKey() });
+  const r = await api(`/market/${listingId}/buy`, { method: 'POST', body: { currency: cur }, key: newKey() });
   state.me.coins = r.coins;
+  state.me.goldCoins = r.goldCoins ?? state.me.goldCoins;
   toast(`Sotib olindi: ${r.player.name} ✅`);
   renderMarket('players');
 }
@@ -437,6 +482,8 @@ document.addEventListener('click', async (e) => {
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
       case 'openMenu': return openPackMenu(id);
+      case 'payOpen': return payAndOpen(id, Number(el.dataset.count) || 1, Number(price));
+      case 'curPick': return pickCurrencyDone(el.dataset.cur);
       case 'open': return startOpen(id, Number(el.dataset.count) || 1, Number(price), bonus === 'true');
       case 'buy': return buyListing(id, Number(price));
       case 'profile': return showUserProfile(id);

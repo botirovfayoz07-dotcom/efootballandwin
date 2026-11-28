@@ -11,6 +11,7 @@ const userSchema = new Schema(
     lastSeenAt: { type: Date, default: null }, // oxirgi so'rov vaqti (onlayn holat uchun)
 
     coins: { type: Number, default: 5000, min: 0 },
+    goldCoins: { type: Number, default: 0, min: 0 }, // oltin coin
     points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints
     bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
     matchPoints: { type: Number, default: 0 }, // match natijalari uchun ballar (g'alaba/mag'lubiyat)

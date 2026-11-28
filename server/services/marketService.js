@@ -1,3 +1,4 @@
+const { parseCurrency, spend } = require('./currency');
 const MarketListing = require('../models/MarketListing');
 const Player = require('../models/Player');
 const User = require('../models/User');
@@ -21,7 +22,8 @@ async function listActive() {
     }));
 }
 
-async function buyListing({ userId, listingId, idempotencyKey }) {
+async function buyListing({ userId, listingId, currency, idempotencyKey }) {
+  const cur = parseCurrency(currency);
   return runIdempotent({
     key: idempotencyKey,
     type: 'market_buy',
@@ -39,8 +41,7 @@ async function buyListing({ userId, listingId, idempotencyKey }) {
       if (already) throw new AppError(409, "Bu o'yinchi sizda allaqachon bor");
 
       const user = await User.findById(userId).session(session);
-      if (user.coins < listing.price) throw new AppError(400, 'Coin yetarli emas');
-      user.coins -= listing.price;
+      spend(user, cur, listing.price);
       await user.save({ session });
 
       const player = await Player.findById(listing.player).session(session);
@@ -51,9 +52,9 @@ async function buyListing({ userId, listingId, idempotencyKey }) {
       await recalcUsers([userId], session);
 
       return {
-        coinsDelta: -listing.price,
-        meta: { listingId: String(listing._id) },
-        result: { ownedId: String(owned._id), player: serializePlayer(player), coins: user.coins },
+        coinsDelta: cur === 'coin' ? -listing.price : 0,
+        meta: { listingId: String(listing._id), currency: cur },
+        result: { ownedId: String(owned._id), player: serializePlayer(player), coins: user.coins, goldCoins: user.goldCoins || 0 },
       };
     },
   });

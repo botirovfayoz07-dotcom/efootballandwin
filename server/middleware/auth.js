@@ -1,5 +1,5 @@
 const User = require('../models/User');
-const { getStartCoins } = require('../services/generalSettings');
+const { getStartValues } = require('../services/generalSettings');
 const { verifyInitData } = require('../utils/telegramAuth');
 const { asyncHandler } = require('../utils/asyncHandler');
 
@@ -17,6 +17,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
 
   const role = adminTelegramIds().includes(tg.id) ? 'admin' : 'user';
 
+  const start = await getStartValues();
   const user = await User.findOneAndUpdate(
     { telegramId: tg.id },
     {
@@ -27,7 +28,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
         lastName: tg.last_name || '',
         role,
       },
-      $setOnInsert: { telegramId: tg.id, coins: await getStartCoins() },
+      $setOnInsert: { telegramId: tg.id, coins: start.startCoins, goldCoins: start.startGoldCoins },
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );

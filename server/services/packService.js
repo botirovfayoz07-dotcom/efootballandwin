@@ -8,6 +8,7 @@ const { runIdempotent } = require('./idempotency');
 const { serializePlayer } = require('./serializers');
 const { recalcUsers } = require('./pointsService');
 const Country = require('../models/Country');
+const { parseCurrency, spend } = require('./currency');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
@@ -130,8 +131,9 @@ async function pickDrops(pack, userId, count, session) {
   return picked;
 }
 
-async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey }) {
+async function openPack({ userId, packId, useBonus, count = 1, currency, idempotencyKey }) {
   if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Ochish soni 1, 5 yoki 10 bo'lishi kerak");
+  const cur = parseCurrency(currency);
 
   return runIdempotent({
     key: idempotencyKey,
@@ -152,9 +154,8 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
       } else {
         const cost = priceFor(pack, count);
         if (cost == null) throw new AppError(400, "Bu ochish turi mavjud emas");
-        if (user.coins < cost) throw new AppError(400, 'Coin yetarli emas');
-        user.coins -= cost;
-        coinsDelta = -cost;
+        spend(user, cur, cost);
+        if (cur === 'coin') coinsDelta = -cost;
       }
 
       const drops = await pickDrops(pack, user._id, count, session);
@@ -171,13 +172,14 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
 
       return {
         coinsDelta,
-        meta: { packId: String(pack._id), useBonus: !!useBonus, count },
+        meta: { packId: String(pack._id), useBonus: !!useBonus, count, currency: cur },
         result: {
           ownedIds: owned.map((o) => String(o._id)),
           player: players[0],
           players,
           flags,
           coins: user.coins,
+          goldCoins: user.goldCoins || 0,
         },
       };
     },

@@ -23,6 +23,7 @@ router.post('/:id/open', asyncHandler(async (req, res) => {
     packId: req.params.id,
     useBonus: !!req.body?.useBonus,
     count: Number(req.body?.count) || 1,
+    currency: req.body?.currency,
     idempotencyKey: idempotencyKey(req),
   });
   res.json(result);

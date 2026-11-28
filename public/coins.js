@@ -1,6 +1,8 @@
 // Sotuv bo'limi: o'yinchilar va coin sotib olish (karta orqali to'lov + chek)
 const COIN_STATUS = { pending: '⏳ Kutilmoqda', approved: '✅ Tasdiqlandi', rejected: '❌ Rad etildi' };
 const som = (n) => `${Number(n).toLocaleString('uz-UZ')} so'm`;
+const curLabel = (c) => (c === 'gold' ? 'oltin coin' : 'coin');
+const curIcon = (c) => (c === 'gold' ? '🥇' : '🪙');
 
 function marketChips(active) {
   return `<nav class="chips market-chips">
@@ -20,15 +22,15 @@ async function renderMarket(sub = 'players') {
   setView(`
     <header class="page-head">
       <h2>Sotuv</h2>
-      <span class="coin-pill">🪙 ${state.me.coins}</span>
+      ${balancePill()}
     </header>
     ${marketChips('coins')}
     <p class="muted">Paketni tanlang, ko'rsatilgan kartaga to'lov qiling va chekni yuboring. Admin tekshirib, coinlarni hisobingizga qo'shadi.</p>
     <div class="coin-grid">
       ${packages.map((p) => `
         <button class="coin-pack" data-coin="buy" data-id="${p.id}">
-          <span class="coin-ico">🪙</span>
-          <b>${Number(p.coins).toLocaleString('uz-UZ')}</b>
+          <span class="coin-ico">${curIcon(p.currency)}</span>
+          <b>${Number(p.coins).toLocaleString('uz-UZ')} ${curLabel(p.currency)}</b>
           <small>${esc(p.title)}</small>
           <span class="price">${som(p.priceUzs)}</span>
         </button>`).join('') || '<div class="empty" style="grid-column:1/-1">Paketlar hali qo\'shilmagan</div>'}
@@ -39,7 +41,7 @@ async function renderMarket(sub = 'players') {
       ${mine.map((r) => `
         <div class="row-card">
           <div>
-            <b>${r.coins} coin</b>
+            <b>${r.coins} ${curLabel(r.currency)}</b>
             <small>${som(r.amount)} · ${COIN_STATUS[r.status] || r.status}${r.status === 'pending' && r.proofAt ? ' · 📷 chek yuborilgan' : ''}</small>
           </div>
           ${r.status === 'pending' && !r.proofAt
@@ -53,7 +55,7 @@ async function buyCoinPackage(id) {
   const pkg = (await api('/coins/packages')).find((p) => p.id === id);
   if (!pkg) return toast('Paket topilmadi');
 
-  const ok = await confirmDialog(`${pkg.coins} coin — ${som(pkg.priceUzs)}. Davom etamizmi?`);
+  const ok = await confirmDialog(`${pkg.coins} ${curLabel(pkg.currency)} — ${som(pkg.priceUzs)}. Davom etamizmi?`);
   if (!ok) return;
 
   const r = await api('/coins/requests', { method: 'POST', body: { packageId: id }, key: newKey() });

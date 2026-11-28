@@ -15,7 +15,7 @@ async function secPayments() {
         <div class="row-card">
           <div style="flex:1;min-width:0">
             <b>${esc(r.user.firstName)} ${r.user.username ? '@' + esc(r.user.username) : ''}</b>
-            <small>${r.coins} coin · ${Number(r.amount).toLocaleString('uz-UZ')} so'm · ${new Date(r.createdAt).toLocaleString('uz-UZ')}</small>
+            <small>${r.coins} ${r.currency === 'gold' ? 'oltin coin' : 'coin'} · ${Number(r.amount).toLocaleString('uz-UZ')} so'm · ${new Date(r.createdAt).toLocaleString('uz-UZ')}</small>
             <small>${r.proof ? '📷 chek bor' : '⚠️ chek yuborilmagan'}</small>
           </div>
           ${r.proof ? `<img class="proof-thumb" src="${r.proof}" alt="chek" data-admin="proofView" data-id="${r.id}">` : ''}
@@ -45,7 +45,7 @@ async function secCoins() {
     <div class="list">
       ${packs.map((p) => `
         <div class="row-card ${p.isActive ? '' : 'off'}">
-          <div><b>${p.coins} coin</b><small>${esc(p.title)} · ${Number(p.priceUzs).toLocaleString('uz-UZ')} so'm</small></div>
+          <div><b>${p.currency === 'gold' ? '🥇' : '🪙'} ${p.coins} ${p.currency === 'gold' ? 'oltin coin' : 'coin'}</b><small>${esc(p.title)} · ${Number(p.priceUzs).toLocaleString('uz-UZ')} so'm</small></div>
           <div class="row-actions">
             <button class="icon-btn sm" data-admin="coinPackEdit" data-id="${p.id}">✏️</button>
             <button class="icon-btn sm" data-admin="coinPackDelete" data-id="${p.id}">🗑️</button>
@@ -59,6 +59,13 @@ function coinPackForm(p = {}) {
     <h3>${p.id ? 'Paketni tahrirlash' : 'Yangi coin paketi'}</h3>
     <form class="admin-form" data-admin-form="coinPack" data-id="${p.id || ''}">
       ${field('title', 'Nomi', p.title)}
+      <div class="row">
+        <label class="field"><span>Valyuta</span>
+          <select name="currency">
+            <option value="coin" ${p.currency !== 'gold' ? 'selected' : ''}>🪙 Coin</option>
+            <option value="gold" ${p.currency === 'gold' ? 'selected' : ''}>🥇 Oltin coin</option>
+          </select></label>
+      </div>
       <div class="row">
         ${field('coins', 'Coin soni', p.coins ?? 1000, 'number')}
         ${field('priceUzs', "Narx (so'm)", p.priceUzs ?? 10000, 'number')}

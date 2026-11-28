@@ -13,7 +13,7 @@ async function nextPlayerCode() {
 }
 
 // Coin — to'g'ridan-to'g'ri. Ball — bonusPoints orqali (o'yinchi ballaridan tashqari qo'shimcha)
-async function adjustBalance({ actorId, targetId, coinsDelta = 0, pointsDelta = 0, idempotencyKey }) {
+async function adjustBalance({ actorId, targetId, coinsDelta = 0, goldDelta = 0, pointsDelta = 0, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
     type: 'admin_balance',
@@ -22,18 +22,20 @@ async function adjustBalance({ actorId, targetId, coinsDelta = 0, pointsDelta = 
       const user = await User.findById(targetId).session(session);
       if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
       if (user.coins + coinsDelta < 0) throw new AppError(400, "Coin manfiy bo'lib qolishi mumkin emas");
+      if ((user.goldCoins || 0) + goldDelta < 0) throw new AppError(400, "Oltin coin manfiy bo'lib qolishi mumkin emas");
 
       user.coins += coinsDelta;
+      user.goldCoins = (user.goldCoins || 0) + goldDelta;
       user.bonusPoints = (user.bonusPoints || 0) + pointsDelta;
       await user.save({ session });
       await recalcUsers([targetId], session);
 
-      const fresh = await User.findById(targetId).select('coins points').session(session).lean();
+      const fresh = await User.findById(targetId).select('coins goldCoins points').session(session).lean();
       return {
         coinsDelta,
         pointsDelta,
-        meta: { targetId: String(targetId) },
-        result: { coins: fresh.coins, points: fresh.points },
+        meta: { targetId: String(targetId), goldDelta },
+        result: { coins: fresh.coins, goldCoins: fresh.goldCoins || 0, points: fresh.points },
       };
     },
   });

@@ -23,6 +23,7 @@ function serializeUser(u) {
     lastName: u.lastName,
     role: u.role,
     coins: u.coins,
+    goldCoins: u.goldCoins || 0,
     points: u.points,
     club: u.club,
   };

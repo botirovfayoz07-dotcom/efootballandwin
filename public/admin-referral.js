@@ -35,9 +35,10 @@ async function secGeneral() {
     <p class="muted">Botga yangi kirgan (birinchi marta ro'yxatdan o'tgan) foydalanuvchiga beriladigan boshlang'ich coin. Botga birinchi /start uchun alohida bonus ham bor.</p>
     <form class="admin-form" data-admin-form="generalSettings">
       ${field('startCoins', "Boshlang'ich coin", s.startCoins, 'number')}
+      ${field('startGoldCoins', "Boshlang'ich oltin coin", s.startGoldCoins, 'number')}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
-    <div class="row-card"><div><b>${Number(s.startCoins).toLocaleString('uz-UZ')} coin</b><small>Joriy boshlang'ich coin</small></div></div>`;
+    <div class="row-card"><div><b>${Number(s.startCoins).toLocaleString('uz-UZ')} coin · ${Number(s.startGoldCoins).toLocaleString('uz-UZ')} oltin</b><small>Joriy boshlang'ich balans</small></div></div>`;
 }
 
 /* ---------- Kategoriya tanlash (pack va o'yinchi uchun) ---------- */
@@ -57,7 +58,7 @@ function categorySelect(name, label, current) {
 Object.assign(FORMS, {
   async generalSettings(form) {
     const f = readForm(form);
-    const r = await api('/admin/general-settings', { method: 'PUT', body: { startCoins: f.startCoins } });
+    const r = await api('/admin/general-settings', { method: 'PUT', body: { startCoins: f.startCoins, startGoldCoins: f.startGoldCoins } });
     toast(`Boshlang'ich coin saqlandi: ${Number(r.startCoins).toLocaleString('uz-UZ')} ✅`);
     reload();
   },

@@ -103,7 +103,7 @@ router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
 router.get('/users', asyncHandler(async (req, res) => {
   const q = req.query.q ? { $or: [{ username: new RegExp(req.query.q, 'i') }, { firstName: new RegExp(req.query.q, 'i') }] } : {};
   const users = await User.find(q).sort({ points: -1 }).limit(200).lean();
-  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, points: u.points })));
+  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, goldCoins: u.goldCoins || 0, points: u.points })));
 }));
 
 // Balans o'zgartirish — body: { coinsDelta?, pointsDelta? }
@@ -112,6 +112,7 @@ router.patch('/users/:id/balance', asyncHandler(async (req, res) => {
     actorId: req.user._id,
     targetId: req.params.id,
     coinsDelta: Number(req.body.coinsDelta) || 0,
+    goldDelta: Number(req.body.goldDelta) || 0,
     pointsDelta: Number(req.body.pointsDelta) || 0,
     idempotencyKey: idempotencyKey(req),
   }));
@@ -189,14 +190,14 @@ router.get('/coin-packages', asyncHandler(async (req, res) => {
 }));
 
 router.post('/coin-packages', asyncHandler(async (req, res) => {
-  const pkg = await CoinPackage.create(pick(req.body, ['title', 'coins', 'priceUzs', 'isActive']));
+  const pkg = await CoinPackage.create(pick(req.body, ['title', 'coins', 'priceUzs', 'currency', 'isActive']));
   res.status(201).json({ id: String(pkg._id) });
 }));
 
 router.put('/coin-packages/:id', asyncHandler(async (req, res) => {
   const pkg = await CoinPackage.findById(req.params.id);
   if (!pkg) throw new AppError(404, 'Paket topilmadi');
-  Object.assign(pkg, pick(req.body, ['title', 'coins', 'priceUzs', 'isActive']));
+  Object.assign(pkg, pick(req.body, ['title', 'coins', 'priceUzs', 'currency', 'isActive']));
   await pkg.save();
   res.json({ id: String(pkg._id) });
 }));

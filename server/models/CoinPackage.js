@@ -7,6 +7,7 @@ const coinPackageSchema = new Schema(
     title: { type: String, required: true, trim: true, maxlength: 60 },
     coins: { type: Number, required: true, min: 1 },
     priceUzs: { type: Number, required: true, min: 1 },
+    currency: { type: String, enum: ['coin', 'gold'], default: 'coin' }, // qaysi valyuta beriladi
     isActive: { type: Boolean, default: true, index: true },
   },
   { timestamps: true }

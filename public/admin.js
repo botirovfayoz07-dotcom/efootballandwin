@@ -188,7 +188,7 @@ async function secUsers(q = '') {
     <div class="list">${users.map((u) => `
       <div class="row-card">
         <div><b>${esc(u.firstName)} ${u.role === 'admin' ? '👑' : ''}</b>
-          <small>${u.username ? '@' + esc(u.username) : '—'} · 🪙 ${u.coins} · 🏆 ${u.points}</small></div>
+          <small>${u.username ? '@' + esc(u.username) : '—'} · 🪙 ${u.coins} · 🥇 ${u.goldCoins ?? 0} · 🏆 ${u.points}</small></div>
         <div class="row-actions wrap">
           <button class="icon-btn sm" data-admin="balance" data-id="${u.id}" title="Balans">💰</button>
           <button class="icon-btn sm" data-admin="givePlayer" data-id="${u.id}" title="O'yinchi berish">➕</button>
@@ -201,9 +201,10 @@ async function secUsers(q = '') {
 function balanceForm(u) {
   openSheet(`
     <h3>${esc(u.firstName)} · balans</h3>
-    <p class="muted">Joriy: 🪙 ${u.coins} · 🏆 ${u.points}. Manfiy qiymat ayiradi.</p>
+    <p class="muted">Joriy: 🪙 ${u.coins} · 🥇 ${u.goldCoins ?? 0} · 🏆 ${u.points}. Manfiy qiymat ayiradi.</p>
     <form class="admin-form" data-admin-form="balance" data-id="${u.id}">
       ${field('coinsDelta', 'Coin (+/−)', 0, 'number')}
+      ${field('goldDelta', 'Oltin coin (+/−)', 0, 'number')}
       ${field('pointsDelta', 'Ball (+/−)', 0, 'number')}
       <button class="btn full" type="submit">Qo'llash</button>
     </form>`);
@@ -375,7 +376,7 @@ const FORMS = {
     const f = readForm(form);
     await api(`/admin/users/${userId}/balance`, {
       method: 'PATCH',
-      body: { coinsDelta: f.coinsDelta || 0, pointsDelta: f.pointsDelta || 0 },
+      body: { coinsDelta: f.coinsDelta || 0, goldDelta: f.goldDelta || 0, pointsDelta: f.pointsDelta || 0 },
       key: newKey(),
     });
     toast('Balans yangilandi ✅');

@@ -4,6 +4,7 @@ const Settings = require('../models/Settings');
 const User = require('../models/User');
 const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
+const { credit } = require('./currency');
 
 const PAYMENT_KEY = 'payment';
 const PROOF_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -30,7 +31,7 @@ async function saveSettings(body) {
 
 async function listPackages() {
   const list = await CoinPackage.find({ isActive: true }).sort({ priceUzs: 1 }).lean();
-  return list.map((c) => ({ id: String(c._id), title: c.title, coins: c.coins, priceUzs: c.priceUzs }));
+  return list.map((c) => ({ id: String(c._id), title: c.title, coins: c.coins, priceUzs: c.priceUzs, currency: c.currency || 'coin' }));
 }
 
 // User paket tanlaydi: pending so'rov yaratiladi, to'lov ma'lumoti qaytariladi
@@ -50,7 +51,7 @@ async function createRequest({ userId, packageId, idempotencyKey }) {
       if (!settings.cardNumber) throw new AppError(503, "To'lov kartasi hali sozlanmagan");
 
       const [request] = await PaymentRequest.create(
-        [{ user: userId, package: pkg._id, coins: pkg.coins, amount: pkg.priceUzs }],
+        [{ user: userId, package: pkg._id, coins: pkg.coins, currency: pkg.currency || 'coin', amount: pkg.priceUzs }],
         { session }
       );
 
@@ -59,6 +60,7 @@ async function createRequest({ userId, packageId, idempotencyKey }) {
           requestId: String(request._id),
           status: 'pending',
           coins: pkg.coins,
+          currency: pkg.currency || 'coin',
           amount: pkg.priceUzs,
           cardNumber: settings.cardNumber,
           cardHolder: settings.cardHolder,
@@ -91,6 +93,7 @@ async function listUserRequests(userId) {
     id: String(r._id),
     status: r.status,
     coins: r.coins,
+    currency: r.currency || 'coin',
     amount: r.amount,
     createdAt: r.createdAt,
     proofAt: r.proofAt,
@@ -110,6 +113,7 @@ async function listPayments(status = 'pending') {
       id: String(r._id),
       status: r.status,
       coins: r.coins,
+      currency: r.currency || 'coin',
       amount: r.amount,
       createdAt: r.createdAt,
       proof: r.proof || null,
@@ -132,13 +136,14 @@ async function approvePayment({ actorId, requestId, idempotencyKey }) {
       if (!request) throw new AppError(409, "So'rov topilmadi yoki allaqachon ko'rib chiqilgan");
 
       const user = await User.findById(request.user).session(session);
-      user.coins += request.coins;
+      const cur = request.currency || 'coin';
+      credit(user, cur, request.coins);
       await user.save({ session });
 
       return {
-        coinsDelta: request.coins,
-        meta: { requestId: String(request._id), targetId: String(request.user) },
-        result: { status: 'approved', userCoins: user.coins },
+        coinsDelta: cur === 'coin' ? request.coins : 0,
+        meta: { requestId: String(request._id), targetId: String(request.user), currency: cur },
+        result: { status: 'approved', userCoins: user.coins, userGoldCoins: user.goldCoins || 0 },
       };
     },
   });
