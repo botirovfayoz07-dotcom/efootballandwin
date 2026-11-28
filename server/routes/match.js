@@ -34,6 +34,11 @@ router.post('/:matchId/ready', asyncHandler(async (req, res) => {
   res.json(await penalty.setReady(req.user._id, req.params.matchId));
 }));
 
+// Zarba tartibini o'zgartirish (tayyorgarlikda): body { from, to }
+router.post('/:matchId/order', asyncHandler(async (req, res) => {
+  res.json(await penalty.reorderKickers(req.user._id, req.params.matchId, Number(req.body?.from), Number(req.body?.to)));
+}));
+
 router.get('/:matchId', asyncHandler(async (req, res) => {
   res.json(await penalty.matchView(req.user._id, req.params.matchId));
 }));

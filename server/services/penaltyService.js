@@ -22,7 +22,7 @@ const DEFAULTS = {
   regularKicks: 5, // har bir jamoaning asosiy penaltilari
   kickDurationMs: 5500, // bitta penalti vaqt oralig'i
   countdownMs: 3000, // boshlanishdan oldingi sanoq
-  lobbyMs: 60000, // tayyorgarlik vaqti (raqibni ko'rish va Tayyorman)
+  lobbyMs: 60000, // tayyorgarlik vaqti
   winRankingPoints: 3, // g'alaba uchun reyting ballari
   lossRankingPoints: 0, // mag'lubiyat uchun reyting ballari
   animationsEnabled: true,
@@ -31,7 +31,8 @@ const DEFAULTS = {
 const NUM_RULES = {
   base: [0, 100], multiplier: [0, 10], minSave: [0, 100], maxSave: [0, 100],
   missChance: [0, 50], regularKicks: [1, 11],
-  kickDurationMs: [2000, 15000], countdownMs: [0, 10000], lobbyMs: [10000, 300000], winRankingPoints: [0, 1000], lossRankingPoints: [0, 1000],
+  kickDurationMs: [2000, 15000], countdownMs: [0, 10000], lobbyMs: [10000, 300000],
+  winRankingPoints: [0, 1000], lossRankingPoints: [0, 1000],
 };
 
 async function getSettings() {
@@ -65,10 +66,9 @@ function saveChance(gkRating, playerRating, s) {
 const roll = () => crypto.randomInt(0, 10000) / 100;
 
 /**
- * Penalti seriyasi (server tomonida).
+ * Penalti seriyasi (server tomonida, match boshlanganda).
  * sides[i] = { kickers: [penalti tartibida, darvozabon oxirida], gk }
- * Har bir futbolchi bir marta tepadi. Jamoaning tepadigan futbolchisi qolmasa,
- * o'sha jamoa avtomatik mag'lub bo'ladi.
+ * Har bir futbolchi bir marta tepadi. Tepadigan futbolchi qolmasa, jamoa avtomatik mag'lub.
  */
 function simulateShootout(sides, s) {
   const kicks = [];
@@ -119,13 +119,11 @@ function simulateShootout(sides, s) {
     return true;
   };
 
-  // Asosiy seriya
   for (let i = 0; i < s.regularKicks && forfeitSide === null; i++) {
     if (!turn(0)) break;
     if (!turn(1)) break;
   }
 
-  // Teng bo'lsa: qo'shimcha penaltilar (har bir raund: 1-jamoa, keyin 2-jamoa)
   while (forfeitSide === null && score[0] === score[1]) {
     if (!turn(0)) break;
     if (!turn(1)) break;
@@ -182,126 +180,51 @@ async function bumpStats(userId, result, rankingPoints, session) {
   await User.updateOne({ _id: userId }, { $inc: inc }, { session });
 }
 
-/* ---------- Navbat va match tuzish ---------- */
-async function tryMatch(userId) {
+/* ---------- Tayyorgarlik (lobby) ---------- */
+/**
+ * Match boshlanadi: ikkalasi Tayyorman bosgan bo'lsa yoki tayyorgarlik vaqti tugasa.
+ * Natija shu paytda hisoblanadi va bitta tranzaksiyada saqlanadi (ikki marta yozilmaydi).
+ */
+async function maybeStart(matchId) {
   const session = await mongoose.startSession();
-  let matchId = null;
   try {
     await session.withTransaction(async () => {
-      matchId = null;
+      const m = await PenaltyMatch.findById(matchId).session(session).lean();
+      if (!m || m.status !== 'lobby') return;
 
-      const opponent = await MatchQueue.findOneAndDelete(
-        { userId: { $ne: userId } },
-        { sort: { createdAt: 1 }, session }
-      );
-      if (!opponent) return;
-
-      const mine = await MatchQueue.findOneAndDelete({ userId }, { session });
-      if (!mine) throw ABORT;
-      if ((await isBusy(opponent.userId, session)) || (await isBusy(userId, session))) throw ABORT;
+      const allReady = m.ready.length === 2 && m.ready.every(Boolean);
+      if (!allReady && Date.now() < new Date(m.lobbyEndsAt).getTime()) return;
 
       const s = await getSettings();
-      const a = await buildSide(userId, session);
-      const b = await buildSide(opponent.userId, session);
-
-      const sim = simulateShootout([a, b], s);
-      const lobbyEndsAt = new Date(Date.now() + s.lobbyMs);
-      const startAt = new Date(lobbyEndsAt.getTime() + s.countdownMs);
+      const sim = simulateShootout(m.sides, s);
+      const startAt = new Date(Date.now() + s.countdownMs);
       const endAt = new Date(startAt.getTime() + sim.kicks.length * s.kickDurationMs);
+      const sides = m.sides.map((side, i) => ({ ...side, goals: sim.score[i], saves: sim.saves[i] }));
 
-      const sides = [a, b].map((side, i) => ({
-        user: side.user,
-        username: side.username,
-        firstName: side.firstName,
-        clubName: side.clubName,
-        kickers: side.kickers,
-        gk: side.gk,
-        goals: sim.score[i],
-        saves: sim.saves[i],
-      }));
-
-      const [match] = await PenaltyMatch.create(
-        [{
-          sides,
-          kicks: sim.kicks,
-          userIds: [a.user, b.user],
-          winnerSide: sim.winnerSide,
-          forfeit: sim.forfeit,
-          status: 'lobby',
-          lobbyEndsAt,
-          ready: [false, false],
-          startAt,
-          endAt,
-          kickDurationMs: s.kickDurationMs,
-          playedAt: new Date(),
-        }],
+      const res = await PenaltyMatch.updateOne(
+        { _id: matchId, status: 'lobby' },
+        {
+          $set: {
+            status: 'live',
+            sides,
+            kicks: sim.kicks,
+            winnerSide: sim.winnerSide,
+            forfeit: sim.forfeit,
+            startAt,
+            endAt,
+            kickDurationMs: s.kickDurationMs,
+          },
+        },
         { session }
       );
+      if (!res.modifiedCount) return;
 
-      await bumpStats(sides[sim.winnerSide].user, 'win', s.winRankingPoints, session);
-      await bumpStats(sides[1 - sim.winnerSide].user, 'loss', s.lossRankingPoints, session);
-      matchId = match._id;
+      await bumpStats(m.sides[sim.winnerSide].user, 'win', s.winRankingPoints, session);
+      await bumpStats(m.sides[1 - sim.winnerSide].user, 'loss', s.lossRankingPoints, session);
     });
-  } catch (err) {
-    if (err === ABORT) return null;
-    throw err;
   } finally {
     await session.endSession();
   }
-  return matchId;
-}
-
-async function joinQueue(userId) {
-  await startDueLobbies(userId);
-  if (await isBusy(userId)) throw new AppError(409, 'Sizda hozir faol penalti match bor');
-  await buildSide(userId);
-  try {
-    await MatchQueue.create({ userId });
-  } catch (err) {
-    if (err.code === 11000) throw new AppError(409, 'Siz allaqachon Match qidiruvidasiz');
-    throw err;
-  }
-  const matchId = await tryMatch(userId);
-  return { status: matchId ? 'matched' : 'waiting', matchId: matchId ? String(matchId) : null };
-}
-
-async function leaveQueue(userId) {
-  await MatchQueue.deleteOne({ userId });
-  return { left: true };
-}
-
-async function queueStatus(userId, since) {
-  if (await MatchQueue.exists({ userId })) {
-    const matchId = await tryMatch(userId);
-    return matchId ? { status: 'matched', matchId: String(matchId) } : { status: 'waiting' };
-  }
-  if (!since) return { status: 'idle' };
-  const recent = await PenaltyMatch.findOne({ userIds: userId, playedAt: { $gte: new Date(since) } })
-    .sort({ playedAt: -1 }).select('_id').lean();
-  return recent ? { status: 'matched', matchId: String(recent._id) } : { status: 'idle' };
-}
-
-async function activeMatch(userId) {
-  await startDueLobbies(userId);
-  const m = await PenaltyMatch.findOne({
-    userIds: userId,
-    endAt: { $gt: new Date() },
-  }).sort({ playedAt: -1 }).select('_id').lean();
-  return m ? { status: 'active', matchId: String(m._id) } : { status: 'none' };
-}
-
-/* ---------- Tayyorgarlik (lobby) ---------- */
-// Tayyorman ikkala tomonda bo'lsa, yoki vaqt tugasa — match boshlanadi
-async function maybeStart(matchId) {
-  const m = await PenaltyMatch.findById(matchId).select('status lobbyEndsAt ready kicks kickDurationMs').lean();
-  if (!m || m.status !== 'lobby') return;
-  const allReady = m.ready.length === 2 && m.ready.every(Boolean);
-  if (!allReady && Date.now() < new Date(m.lobbyEndsAt).getTime()) return;
-
-  const s = await getSettings();
-  const startAt = new Date(Date.now() + s.countdownMs);
-  const endAt = new Date(startAt.getTime() + m.kicks.length * m.kickDurationMs);
-  await PenaltyMatch.updateOne({ _id: matchId, status: 'lobby' }, { $set: { status: 'live', startAt, endAt } });
 }
 
 async function startDueLobbies(userId) {
@@ -309,16 +232,43 @@ async function startDueLobbies(userId) {
   for (const l of lobbies) await maybeStart(l._id);
 }
 
+// Tayyorman: ikkala tomon ham tayyor bo'lsa, match darhol boshlanadi
 async function setReady(userId, matchId) {
   const m = await PenaltyMatch.findById(matchId).select('userIds status').lean();
   if (!m || !m.userIds.some((id) => String(id) === String(userId))) throw new AppError(404, 'Match topilmadi');
   if (m.status !== 'lobby') throw new AppError(400, 'Tayyorgarlik bosqichi tugagan');
+
   const idx = m.userIds.findIndex((id) => String(id) === String(userId));
   await PenaltyMatch.updateOne({ _id: matchId, status: 'lobby' }, { $set: { [`ready.${idx}`]: true } });
+  await maybeStart(matchId);
   return matchView(userId, matchId);
 }
 
-// Har bir penalti juftligi: kim kimga qarshi va qaytarish ehtimoli (tahlil uchun)
+/**
+ * Zarba tartibini o'zgartirish (faqat tayyorgarlikda). GK (oxirgi o'rin) ko'chmaydi.
+ * O'zgarishdan keyin ikkala tomonning tayyorligi qayta so'raladi.
+ */
+async function reorderKickers(userId, matchId, from, to) {
+  const m = await PenaltyMatch.findById(matchId).select('userIds status sides').lean();
+  if (!m || !m.userIds.some((id) => String(id) === String(userId))) throw new AppError(404, 'Match topilmadi');
+  if (m.status !== 'lobby') throw new AppError(400, "Tartibni faqat tayyorgarlik paytida o'zgartirish mumkin");
+
+  const side = m.userIds.findIndex((id) => String(id) === String(userId));
+  const kickers = m.sides[side].kickers.map((k) => k);
+  const last = kickers.length - 2; // GK dan oldingi oxirgi o'rin
+  const ok = (x) => Number.isInteger(x) && x >= 0 && x <= last;
+  if (!ok(from) || !ok(to)) throw new AppError(400, "Bu futbolchini ko'chirib bo'lmaydi (darvozabon oxirida qoladi)");
+  if (from === to) return matchView(userId, matchId);
+
+  [kickers[from], kickers[to]] = [kickers[to], kickers[from]];
+  await PenaltyMatch.updateOne(
+    { _id: matchId, status: 'lobby' },
+    { $set: { [`sides.${side}.kickers`]: kickers, ready: [false, false] } }
+  );
+  return matchView(userId, matchId);
+}
+
+// Har bir penalti juftligi: kim kimga qarshi (tahlil uchun, foizsiz)
 function buildPairings(sides, s) {
   const out = [];
   for (let i = 0; i < s.regularKicks; i++) {
@@ -332,7 +282,6 @@ function buildPairings(sides, s) {
         shooterRating: sh.rating,
         gk: gk.name,
         gkRating: gk.rating,
-        saveChance: Number(saveChance(gk.rating, sh.rating, s).toFixed(1)),
       });
     }
   }
@@ -393,9 +342,115 @@ async function matchView(userId, matchId) {
   };
 }
 
+/* ---------- Navbat va match tuzish ---------- */
+// Match faqat tarkiblarni yig'adi (natija hali hisoblanmaydi)
+async function tryMatch(userId) {
+  const session = await mongoose.startSession();
+  let matchId = null;
+  try {
+    await session.withTransaction(async () => {
+      matchId = null;
+
+      const opponent = await MatchQueue.findOneAndDelete(
+        { userId: { $ne: userId } },
+        { sort: { createdAt: 1 }, session }
+      );
+      if (!opponent) return;
+
+      const mine = await MatchQueue.findOneAndDelete({ userId }, { session });
+      if (!mine) throw ABORT;
+      if ((await isBusy(opponent.userId, session)) || (await isBusy(userId, session))) throw ABORT;
+
+      const s = await getSettings();
+      const a = await buildSide(userId, session);
+      const b = await buildSide(opponent.userId, session);
+
+      const lobbyEndsAt = new Date(Date.now() + s.lobbyMs);
+      const startAt = new Date(lobbyEndsAt.getTime() + s.countdownMs);
+      // Oldindan (eng ko'p) tugash vaqti: busy tekshiruvi uchun
+      const endAt = new Date(startAt.getTime() + 2 * (MIN_LINEUP + 5) * s.kickDurationMs);
+
+      const sides = [a, b].map((side) => ({
+        user: side.user,
+        username: side.username,
+        firstName: side.firstName,
+        clubName: side.clubName,
+        kickers: side.kickers,
+        gk: side.gk,
+        goals: 0,
+        saves: 0,
+      }));
+
+      const [match] = await PenaltyMatch.create(
+        [{
+          sides,
+          kicks: [],
+          userIds: [a.user, b.user],
+          winnerSide: null,
+          status: 'lobby',
+          lobbyEndsAt,
+          ready: [false, false],
+          startAt,
+          endAt,
+          kickDurationMs: s.kickDurationMs,
+          playedAt: new Date(),
+        }],
+        { session }
+      );
+      matchId = match._id;
+    });
+  } catch (err) {
+    if (err === ABORT) return null;
+    throw err;
+  } finally {
+    await session.endSession();
+  }
+  return matchId;
+}
+
+async function joinQueue(userId) {
+  await startDueLobbies(userId);
+  if (await isBusy(userId)) throw new AppError(409, 'Sizda hozir faol penalti match bor');
+  await buildSide(userId);
+  try {
+    await MatchQueue.create({ userId });
+  } catch (err) {
+    if (err.code === 11000) throw new AppError(409, 'Siz allaqachon Match qidiruvidasiz');
+    throw err;
+  }
+  const matchId = await tryMatch(userId);
+  return { status: matchId ? 'matched' : 'waiting', matchId: matchId ? String(matchId) : null };
+}
+
+async function leaveQueue(userId) {
+  await MatchQueue.deleteOne({ userId });
+  return { left: true };
+}
+
+async function queueStatus(userId, since) {
+  if (await MatchQueue.exists({ userId })) {
+    const matchId = await tryMatch(userId);
+    return matchId ? { status: 'matched', matchId: String(matchId) } : { status: 'waiting' };
+  }
+  if (!since) return { status: 'idle' };
+  const recent = await PenaltyMatch.findOne({ userIds: userId, playedAt: { $gte: new Date(since) } })
+    .sort({ playedAt: -1 }).select('_id').lean();
+  return recent ? { status: 'matched', matchId: String(recent._id) } : { status: 'idle' };
+}
+
+async function activeMatch(userId) {
+  await startDueLobbies(userId);
+  const m = await PenaltyMatch.findOne({
+    userIds: userId,
+    endAt: { $gt: new Date() },
+  }).sort({ playedAt: -1 }).select('_id').lean();
+  return m ? { status: 'active', matchId: String(m._id) } : { status: 'none' };
+}
+
 async function summary(userId) {
   const user = await User.findById(userId).select('matchStats').lean();
-  const list = await PenaltyMatch.find({ userIds: userId }).sort({ playedAt: -1 }).limit(30).lean();
+  const list = await PenaltyMatch.find({ userIds: userId, status: 'live' })
+    .sort({ playedAt: -1 }).limit(30).lean();
   const st = user?.matchStats || {};
 
   return {
@@ -421,5 +476,5 @@ async function summary(userId) {
 
 module.exports = {
   getSettings, saveSettings, simulateShootout, saveChance,
-  joinQueue, leaveQueue, queueStatus, activeMatch, matchView, setReady, summary, tryMatch,
+  joinQueue, leaveQueue, queueStatus, activeMatch, matchView, setReady, reorderKickers, summary, tryMatch,
 };

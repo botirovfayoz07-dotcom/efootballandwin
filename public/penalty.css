@@ -99,3 +99,12 @@
 .pair .pn { font-weight: 900; color: var(--gold); }
 .pair .pt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pair .pc { text-align: right; font-weight: 900; color: #7cc7ff; }
+
+/* Tayyorgarlik: tartibni o'zgartirish */
+.order li.editable { cursor: pointer; outline: 1px dashed rgba(245,197,66,.6); outline-offset: -1px; }
+.order li.editable:active { transform: scale(.97); }
+.pair { grid-template-columns: 44px 1fr; }
+.pick-list { display: flex; flex-direction: column; gap: 8px; }
+.pick-opt { all: unset; box-sizing: border-box; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.pick-opt.on { border-color: var(--gold); }
+.pick-opt b { color: var(--gold); }

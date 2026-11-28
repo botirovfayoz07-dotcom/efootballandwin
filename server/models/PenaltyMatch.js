@@ -52,7 +52,7 @@ const penaltyMatchSchema = new Schema(
     sides: { type: [sideSchema], validate: { validator: (v) => v.length === 2, message: '2 tomon kerak' } },
     kicks: { type: [kickSchema], default: [] },
     userIds: [{ type: Schema.Types.ObjectId, ref: 'User', index: true }],
-    winnerSide: { type: Number, enum: [0, 1], required: true },
+    winnerSide: { type: Number, enum: [0, 1], default: null }, // tayyorgarlikda hali aniqlanmagan
     startAt: { type: Date, required: true },
     endAt: { type: Date, required: true, index: true },
     kickDurationMs: { type: Number, required: true },
