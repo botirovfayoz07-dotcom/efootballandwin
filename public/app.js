@@ -131,6 +131,7 @@ async function renderProfile() {
       <div><b>${me.coins}</b><span>Coin</span></div>
       <div><b>${me.points}</b><span>Ball</span></div>
       <div><b>${me.ownedCount}</b><span>O'yinchi</span></div>
+      <div><b>${me.invited || 0}</b><span>Taklif</span></div>
     </section>`);
 }
 

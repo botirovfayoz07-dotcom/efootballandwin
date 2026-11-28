@@ -1,4 +1,5 @@
 const { Telegraf, Markup } = require('telegraf');
+const { handleReferral, REFERRAL_REWARD } = require('./services/referralService');
 
 let bot = null;
 
@@ -6,11 +7,43 @@ function createBot() {
   bot = new Telegraf(process.env.BOT_TOKEN);
 
   bot.start(async (ctx) => {
+    // Taklif havolasi orqali kirgan bo'lsa: /start ref_<taklif qilganning telegramId>
+    const match = (ctx.startPayload || '').match(/^ref_(\d+)$/);
+    if (match) {
+      const referrerTg = Number(match[1]);
+      try {
+        const result = await handleReferral({ inviteeTg: ctx.from.id, referrerTg });
+        if (result?.rewarded) {
+          await ctx.telegram.sendMessage(
+            referrerTg,
+            `🎉 Do'stingiz klubga qo'shildi! Sizga ${REFERRAL_REWARD} coin berildi.`
+          ).catch(() => {});
+        }
+      } catch (err) {
+        console.error('Referral xatosi:', err.message);
+      }
+    }
+
     await ctx.reply(
       '⚽ Futbol olamiga xush kelibsiz!\n\nO\'z klubingizni yarating, o\'yinchilar yig\'ing va reytingda ko\'tariling.',
       Markup.inlineKeyboard([
         Markup.button.webApp('🏟 Ilovaga kirish', process.env.WEBAPP_URL),
       ])
+    );
+
+    const inviteLink = `https://t.me/${ctx.botInfo.username}?start=ref_${ctx.from.id}`;
+    const shareUrl =
+      `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}` +
+      `&text=${encodeURIComponent('⚽ Futbol klub mini appiga qo\'shil!')}`;
+
+    await ctx.reply(
+      `🎁 <b>Do'stlaringizni taklif qiling!</b>\n` +
+        `Har bir taklif qilgan do'stingiz uchun sizga <b>${REFERRAL_REWARD} coin</b> beriladi.\n\n` +
+        `🔗 Taklif havolangiz:\n<code>${inviteLink}</code>`,
+      {
+        parse_mode: 'HTML',
+        ...Markup.inlineKeyboard([Markup.button.url('📨 Do\'stlarga yuborish', shareUrl)]),
+      }
     );
   });
 

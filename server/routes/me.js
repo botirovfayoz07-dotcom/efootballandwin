@@ -12,7 +12,8 @@ const router = express.Router();
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   const ownedCount = await OwnedPlayer.countDocuments({ owner: req.user._id });
   const user = serializeUser(req.user);
-  res.json({ ...user, ownedCount, lineupSize: LINEUP_SIZE, lineupActive: req.user.lineup.length === LINEUP_SIZE });
+  const invited = await User.countDocuments({ referredBy: req.user._id });
+  res.json({ ...user, ownedCount, invited, lineupSize: LINEUP_SIZE, lineupActive: req.user.lineup.length === LINEUP_SIZE });
 }));
 
 // Har qanday login qilgan user boshqa userning avatarini ko'ra oladi (reyting uchun)

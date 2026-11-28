@@ -12,6 +12,7 @@ const userSchema = new Schema(
     coins: { type: Number, default: 5000, min: 0 },
     points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints
     bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
+    referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan
 
     club: { name: { type: String, default: 'Mening klubim', maxlength: 24 } },
 
