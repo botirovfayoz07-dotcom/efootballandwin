@@ -44,6 +44,29 @@ router.post('/:matchId/order', asyncHandler(async (req, res) => {
   res.json(await penalty.reorderKickers(req.user._id, req.params.matchId, Number(req.body?.from), Number(req.body?.to)));
 }));
 
+// Onlayn holat: hozir nechta o'yinchi penalti o'ynayotgani va qidirayotgani
+router.get('/online', asyncHandler(async (req, res) => {
+  res.json(await penalty.onlineStats());
+}));
+
+// Do'stlardan kelgan / yuborilgan penalti takliflari
+router.get('/challenges', asyncHandler(async (req, res) => {
+  res.json(await penalty.listChallenges(req.user._id));
+}));
+
+// Do'stga penalti taklif qilish: body { userId }
+router.post('/challenge', asyncHandler(async (req, res) => {
+  res.json(await penalty.sendChallenge(req.user._id, req.body?.userId));
+}));
+
+router.post('/challenges/:id/accept', asyncHandler(async (req, res) => {
+  res.json(await penalty.acceptChallenge(req.user._id, req.params.id));
+}));
+
+router.delete('/challenges/:id', asyncHandler(async (req, res) => {
+  res.json(await penalty.declineChallenge(req.user._id, req.params.id));
+}));
+
 router.get('/:matchId', asyncHandler(async (req, res) => {
   res.json(await penalty.matchView(req.user._id, req.params.matchId));
 }));

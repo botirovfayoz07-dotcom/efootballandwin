@@ -12,6 +12,7 @@ const adminListRoutes = require('./adminLists');
 const boostRoutes = require('./boost');
 const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
+const friendRoutes = require('./friends');
 
 const router = express.Router();
 router.use('/', meRoutes);
@@ -22,6 +23,7 @@ router.use('/rankings', rankingRoutes);
 router.use('/news', newsRoutes);
 router.use('/coins', coinRoutes);
 router.use('/match', matchRoutes);
+router.use('/friends', friendRoutes);
 router.use('/boost', boostRoutes);
 router.use('/admin', adminBoostRoutes);
 router.use('/admin', adminListRoutes);

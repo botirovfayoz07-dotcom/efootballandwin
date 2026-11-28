@@ -49,9 +49,16 @@ async function listPacks({ category, userId }) {
   const packs = await Pack.find(query).sort({ price: 1 }).lean();
   const user = await User.findById(userId).lean();
 
+  // Foydalanuvchida yo'q va faol bo'lgan o'yinchilar soni (har bir pack uchun)
+  const allIds = [...new Set(packs.flatMap((p) => p.entries.map((e) => String(e.player))))];
+  const active = new Set((await Player.find({ _id: { $in: allIds }, isActive: true }).select('_id').lean()).map((p) => String(p._id)));
+  const owned = new Set((await OwnedPlayer.find({ owner: userId }).select('player').lean()).map((o) => String(o.player)));
+
   return packs.map((p) => {
     const bonus = user?.bonusPacks?.find((b) => String(b.pack) === String(p._id));
+    const availableCount = p.entries.filter((e) => active.has(String(e.player)) && !owned.has(String(e.player))).length;
     return {
+      availableCount,
       id: String(p._id),
       name: p.name,
       category: p.category,

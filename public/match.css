@@ -89,3 +89,10 @@
 .inv-chip { background: var(--panel); border: 1px solid rgba(124,199,255,.5); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
 .sec-card.upgrade { border-color: rgba(124,199,255,.45); background: linear-gradient(160deg, rgba(124,199,255,.18), var(--panel)); }
 .sec-card.upgrade b { color: #cfe8ff; }
+
+/* Onlayn holat va takliflar */
+.online-bar { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; font-size: 12px; margin: 8px 0; }
+.online-bar b { color: var(--gold); }
+.challenge-card { background: var(--panel); border: 1px solid var(--gold); border-radius: 14px; padding: 10px 12px; margin: 8px 0; font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+.challenge-actions { display: flex; gap: 8px; }
+.challenge-actions .btn { flex: 1; }

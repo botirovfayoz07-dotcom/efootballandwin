@@ -22,6 +22,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     {
       $set: {
         username: tg.username || '',
+        lastSeenAt: new Date(),
         firstName: tg.first_name || '',
         lastName: tg.last_name || '',
         role,

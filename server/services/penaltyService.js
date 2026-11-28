@@ -4,6 +4,9 @@ const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const Settings = require('../models/Settings');
 const MatchQueue = require('../models/MatchQueue');
+const Friendship = require('../models/Friendship');
+const PenaltyChallenge = require('../models/PenaltyChallenge');
+const { isOnline } = require('./friendService');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const { AppError } = require('../errors');
 const { penaltyOrder, isOutOfPosition, OUT_OF_POSITION_PENALTY } = require('./formationLayout');
@@ -260,6 +263,50 @@ function buildPairings(sides, s) {
 }
 
 /* ---------- Navbat va match tuzish ---------- */
+// Ikki o'yinchi o'rtasida penalti matchi yaratadi (lobby). Chaqiruvchi band emasligini tekshiradi.
+async function createMatch(session, aId, bId) {
+  const s = await getSettings();
+  const a = await buildSide(aId, session);
+  const b = await buildSide(bId, session);
+
+  const lobbyEndsAt = new Date(Date.now() + s.lobbyMs);
+  const startAt = new Date(lobbyEndsAt.getTime() + s.countdownMs);
+  // Vaqtinchalik tugash vaqti (band bo'lishni tekshirish uchun); boshlanganda yangilanadi
+  const endAt = new Date(startAt.getTime() + SHOT_CHOICE_MS + s.kickDurationMs);
+
+  const sides = [a, b].map((side) => ({
+    user: side.user,
+    username: side.username,
+    firstName: side.firstName,
+    clubName: side.clubName,
+    kickers: side.kickers,
+    gk: side.gk,
+    goals: 0,
+    saves: 0,
+  }));
+
+  const [match] = await PenaltyMatch.create(
+    [{
+      sides,
+      kicks: [],
+      userIds: [a.user, b.user],
+      winnerSide: null,
+      decided: false,
+      pending: null,
+      status: 'lobby',
+      lobbyEndsAt,
+      ready: [false, false],
+      startAt,
+      endAt,
+      kickDurationMs: s.kickDurationMs,
+      playedAt: new Date(),
+    }],
+    { session }
+  );
+  return match._id;
+}
+
+// Navbatdan raqib topadi. Topilsa match yaratadi, topilmasa null.
 async function tryMatch(userId) {
   const session = await mongoose.startSession();
   let matchId = null;
@@ -277,45 +324,7 @@ async function tryMatch(userId) {
       if (!mine) throw ABORT;
       if ((await isBusy(opponent.userId, session)) || (await isBusy(userId, session))) throw ABORT;
 
-      const s = await getSettings();
-      const a = await buildSide(userId, session);
-      const b = await buildSide(opponent.userId, session);
-
-      const lobbyEndsAt = new Date(Date.now() + s.lobbyMs);
-      const startAt = new Date(lobbyEndsAt.getTime() + s.countdownMs);
-      // Vaqtinchalik tugash vaqti (band bo'lishni tekshirish uchun); boshlanganda yangilanadi
-      const endAt = new Date(startAt.getTime() + SHOT_CHOICE_MS + s.kickDurationMs);
-
-      const sides = [a, b].map((side) => ({
-        user: side.user,
-        username: side.username,
-        firstName: side.firstName,
-        clubName: side.clubName,
-        kickers: side.kickers,
-        gk: side.gk,
-        goals: 0,
-        saves: 0,
-      }));
-
-      const [match] = await PenaltyMatch.create(
-        [{
-          sides,
-          kicks: [],
-          userIds: [a.user, b.user],
-          winnerSide: null,
-          decided: false,
-          pending: null,
-          status: 'lobby',
-          lobbyEndsAt,
-          ready: [false, false],
-          startAt,
-          endAt,
-          kickDurationMs: s.kickDurationMs,
-          playedAt: new Date(),
-        }],
-        { session }
-      );
-      matchId = match._id;
+      matchId = await createMatch(session, userId, opponent.userId);
     });
   } catch (err) {
     if (err === ABORT) return null;
@@ -363,6 +372,129 @@ async function activeMatch(userId) {
     endAt: { $gt: new Date() },
   }).sort({ playedAt: -1 }).select('_id').lean();
   return m ? { status: 'active', matchId: String(m._id) } : { status: 'none' };
+}
+
+
+/* ---------- Onlayn holat va do'stlarga penalti taklifi ---------- */
+const CHALLENGE_TTL_MS = 60000; // taklif 60 soniya davom etadi
+
+// Hozir penalti o'ynayotganlar va qidirayotganlar soni
+async function onlineStats() {
+  const liveMatches = await PenaltyMatch.countDocuments({ endAt: { $gt: new Date() }, winnerSide: null });
+  const searching = await MatchQueue.countDocuments({});
+  return { playing: liveMatches * 2, searching };
+}
+
+async function expireChallenges() {
+  await PenaltyChallenge.updateMany(
+    { status: 'pending', expiresAt: { $lte: new Date() } },
+    { $set: { status: 'expired' } }
+  );
+}
+
+async function sendChallenge(userId, targetId) {
+  if (String(userId) === String(targetId)) throw new AppError(400, "O'zingizni taklif qila olmaysiz");
+  const friends = await Friendship.exists({
+    status: 'accepted',
+    $or: [{ requester: userId, addressee: targetId }, { requester: targetId, addressee: userId }],
+  });
+  if (!friends) throw new AppError(403, "Faqat do'stlaringizni penaltiga taklif qilishingiz mumkin");
+
+  const target = await User.findById(targetId).select('lastSeenAt').lean();
+  if (!target) throw new AppError(404, 'Foydalanuvchi topilmadi');
+  if (!isOnline(target)) throw new AppError(409, "Do'stingiz hozir onlayn emas");
+  if (await isBusy(targetId)) throw new AppError(409, "Do'stingiz hozir penalti o'ynayapti");
+  if (await isBusy(userId)) throw new AppError(409, 'Sizda hozir faol penalti match bor');
+  if (await MatchQueue.exists({ userId })) throw new AppError(409, "Avval raqib qidirishni bekor qiling");
+
+  await expireChallenges();
+  const dup = await PenaltyChallenge.exists({
+    status: 'pending',
+    $or: [{ from: userId, to: targetId }, { from: targetId, to: userId }],
+  });
+  if (dup) throw new AppError(409, 'Taklif allaqachon yuborilgan');
+
+  const ch = await PenaltyChallenge.create({
+    from: userId,
+    to: targetId,
+    status: 'pending',
+    expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
+  });
+  return { id: String(ch._id) };
+}
+
+// Kiruvchi (pending) va chiquvchi takliflar. Qabul qilingan chiquvchi taklif bir marta qaytariladi (matchId bilan).
+async function listChallenges(userId) {
+  await expireChallenges();
+  const [incoming, outgoing] = await Promise.all([
+    PenaltyChallenge.find({ to: userId, status: 'pending' }).populate('from', 'username firstName club.name').lean(),
+    PenaltyChallenge.find({ from: userId, status: { $in: ['pending', 'accepted'] } })
+      .populate('to', 'username firstName club.name').lean(),
+  ]);
+
+  const nameOf = (u) => u?.club?.name || u?.firstName || '—';
+  const outList = outgoing.map((c) => ({
+    id: String(c._id),
+    status: c.status,
+    toName: nameOf(c.to),
+    matchId: c.matchId ? String(c.matchId) : null,
+    expiresAt: c.expiresAt,
+  }));
+
+  // Qabul qilingan takliflar — chiquvchi tomonga bir marta yetkaziladi
+  const accepted = outList.filter((c) => c.status === 'accepted');
+  if (accepted.length) {
+    await PenaltyChallenge.updateMany({ _id: { $in: accepted.map((c) => c.id) } }, { $set: { status: 'done' } });
+  }
+
+  return {
+    incoming: incoming.map((c) => ({ id: String(c._id), fromName: nameOf(c.from), expiresAt: c.expiresAt })),
+    outgoing: outList.filter((c) => c.status === 'pending'),
+    accepted: accepted.map((c) => ({ id: c.id, matchId: c.matchId })),
+  };
+}
+
+// Qabul qilish: match darhol yaratiladi (ikkala tomon ham lobbyga o'tadi)
+async function acceptChallenge(userId, challengeId) {
+  const ch = await PenaltyChallenge.findById(challengeId).lean();
+  if (!ch || String(ch.to) !== String(userId)) throw new AppError(404, 'Taklif topilmadi');
+  if (ch.status !== 'pending' || new Date(ch.expiresAt).getTime() < Date.now()) {
+    throw new AppError(409, 'Taklif muddati tugagan');
+  }
+  if (await isBusy(userId)) throw new AppError(409, 'Sizda hozir faol penalti match bor');
+  if (await isBusy(ch.from)) throw new AppError(409, "Taklif yuborgan do'stingiz hozir boshqa matchda");
+
+  const session = await mongoose.startSession();
+  let matchId = null;
+  try {
+    await session.withTransaction(async () => {
+      matchId = null;
+      const moved = await PenaltyChallenge.updateOne(
+        { _id: challengeId, status: 'pending' },
+        { $set: { status: 'accepted' } },
+        { session }
+      );
+      if (!moved.modifiedCount) throw new AppError(409, 'Taklif allaqachon javob olgan');
+
+      // Ikkala tomon navbatdan chiqariladi
+      await MatchQueue.deleteMany({ userId: { $in: [ch.from, userId] } }, { session });
+      matchId = await createMatch(session, ch.from, userId);
+      await PenaltyChallenge.updateOne({ _id: challengeId }, { $set: { matchId } }, { session });
+    });
+  } finally {
+    await session.endSession();
+  }
+  return { matchId: String(matchId) };
+}
+
+// Rad etish (kiruvchi) yoki bekor qilish (chiquvchi)
+async function declineChallenge(userId, challengeId) {
+  const ch = await PenaltyChallenge.findById(challengeId).lean();
+  if (!ch) throw new AppError(404, 'Taklif topilmadi');
+  const mine = String(ch.from) === String(userId) || String(ch.to) === String(userId);
+  if (!mine) throw new AppError(403, "Ruxsat yo'q");
+  await PenaltyChallenge.updateOne({ _id: challengeId, status: 'pending' }, { $set: { status: 'declined' } });
+  return { declined: true };
 }
 
 /* ---------- Navbat boshqaruvi: zarbalar va natija ---------- */
@@ -571,4 +703,5 @@ module.exports = {
   getSettings, saveSettings, shootResult, saveChance,
   joinQueue, leaveQueue, queueStatus, activeMatch, matchView, setReady, reorderKickers, summary, tryMatch,
   advance, chooseDirection, SHOT_CHOICE_MS,
+  onlineStats, sendChallenge, listChallenges, acceptChallenge, declineChallenge,
 };

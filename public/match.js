@@ -27,6 +27,8 @@ async function renderMatch() {
       <div><b>${s.losses}</b><span>Mag'lubiyat</span></div>
       <div><b>${s.played ? Math.round((s.wins / s.played) * 100) : 0}%</b><span>G'alaba %</span></div>
     </section>
+    <div class="online-bar" id="onlineBar"></div>
+    <div id="challengeBox"></div>
     <div id="matchHub"></div>
     <h3 class="section-title">Match tarixi</h3>
     <div class="list">
@@ -34,8 +36,62 @@ async function renderMatch() {
     </div>`);
 
   if (active.status === 'active') return openStadium(active.matchId); // uzilib qolgan matchni davom ettirish
+  startLivePoll();
   if (queue.status === 'waiting') startSearching(new Date(Date.now() - 600000).toISOString());
   else showOnlineButton();
+}
+
+/* ---------- Onlayn holat va do'stlardan takliflar ---------- */
+let LIVE_POLL = null;
+
+function stopLivePoll() {
+  if (LIVE_POLL) {
+    clearInterval(LIVE_POLL);
+    LIVE_POLL = null;
+  }
+}
+
+function startLivePoll() {
+  stopLivePoll();
+  refreshLive();
+  LIVE_POLL = setInterval(refreshLive, 3000);
+}
+
+async function refreshLive() {
+  if (!$('#onlineBar')) return stopLivePoll(); // boshqa tabga o'tilgan
+  try {
+    const [on, ch] = await Promise.all([api('/match/online'), api('/match/challenges')]);
+    if (!$('#onlineBar')) return stopLivePoll();
+
+    $('#onlineBar').innerHTML = `
+      <span>🎮 <b>${on.playing}</b> ta o'yinchi penalti o'ynayapti</span>
+      <span>🔎 <b>${on.searching}</b> ta raqib qidirmoqda</span>`;
+
+    // Do'stimiz taklifni qabul qildi — lobbyga o'tamiz (stadion ochiq bo'lmasa)
+    const acc = ch.accepted.find((a) => a.matchId);
+    if (acc && PEN.id === null) return openStadium(acc.matchId);
+
+    const incoming = ch.incoming.map((c) => `
+      <div class="challenge-card">
+        <div>⚔️ <b>${esc(c.fromName)}</b> sizni penaltiga taklif qildi
+          <small class="muted">· ${Math.max(0, Math.ceil((Date.parse(c.expiresAt) - Date.now()) / 1000))} s</small></div>
+        <div class="challenge-actions">
+          <button class="btn small" data-match="accept" data-id="${c.id}">✅ Qabul qilish</button>
+          <button class="btn small danger" data-match="decline" data-id="${c.id}">✖ Rad</button>
+        </div>
+      </div>`).join('');
+    const outgoing = ch.outgoing.map((c) => `
+      <div class="challenge-card">
+        <div>⏳ <b>${esc(c.toName)}</b> javobini kutilmoqda…
+          <small class="muted">· ${Math.max(0, Math.ceil((Date.parse(c.expiresAt) - Date.now()) / 1000))} s</small></div>
+        <div class="challenge-actions">
+          <button class="btn small danger" data-match="decline" data-id="${c.id}">Bekor qilish</button>
+        </div>
+      </div>`).join('');
+    $('#challengeBox').innerHTML = incoming + outgoing;
+  } catch (err) {
+    // tarmoq xatosi: keyingi tsiklda qayta urinamiz
+  }
 }
 
 function showOnlineButton() {
@@ -118,6 +174,14 @@ document.addEventListener('click', async (e) => {
   const { match: action, id } = el.dataset;
   try {
     if (action === 'join') return await joinOnline();
+    if (action === 'accept') {
+      const r = await api(`/match/challenges/${id}/accept`, { method: 'POST' });
+      return openStadium(r.matchId);
+    }
+    if (action === 'decline') {
+      await api(`/match/challenges/${id}`, { method: 'DELETE' });
+      return refreshLive();
+    }
     if (action === 'cancel') return await cancelSearch();
     if (action === 'detail') return await openMatchDetail(id);
   } catch (err) {

@@ -185,8 +185,6 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 
 /* Pack: 1x / 5x / 10x tugmalari */
 .pack-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.pack-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.pack-btns .btn.small { white-space: nowrap; }
 
 /* Ochilish: qolgan o'yinchilar */
 .opening { overflow-y: auto; }
@@ -195,3 +193,15 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .rv-rest .pcard .pc-name { font-size: 8px; }
 .rv-rest .pcard .pc-rating { font-size: 12px; top: 4px; left: 5px; }
 .rv-rest .pcard .pc-pos { font-size: 7px; top: 19px; left: 6px; }
+
+/* Do'stlar (reyting) */
+.friends-block { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.friends-block .section-title { margin: 6px 0 2px; }
+.sub-title { font-size: 12px; color: var(--gold-2); margin: 6px 0 0; }
+.friend-row { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; }
+.fr-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fr-info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-info small { color: var(--muted); }
+.friend-row .btn[disabled] { opacity: .45; }
+.rel-btn { font-size: 16px; padding: 2px 6px; cursor: pointer; margin-left: 4px; }
+.rel-badge { font-size: 14px; margin-left: 4px; color: var(--gold-2); }

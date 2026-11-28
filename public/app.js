@@ -148,31 +148,53 @@ async function renderProfile() {
 const PACK_ICON = { box: '📦', icon: '⭐', potw: '🏆', selection: '🎯' };
 const PACK_TITLE = { box: 'Standart', icon: 'Icon Players', potw: 'POTW', selection: 'Selection' };
 
-function packCard(p) {
-  const opts = [
+// Pack ro'yxati (ochish tanlash oynasi uchun)
+let PACK_CACHE = {};
+
+// Ochish turlari: 1x, 5x, 10x (narxi bor bo'lsa)
+function packOpenOptions(p) {
+  return [
     { count: 1, price: p.price },
     { count: 5, price: p.price5 },
     { count: 10, price: p.price10 },
   ].filter((o) => o.price != null);
+}
 
-  const btns = opts.map((o) => {
-    const free = p.bonusQuantity >= o.count;
-    return `<button class="btn small" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}">
-      ${free ? `🎁 ${o.count}x bepul` : `${o.count}x · 🪙 ${o.price}`}</button>`;
-  }).join('');
-
+function packCard(p) {
+  const free = p.bonusQuantity > 0;
   return `<article class="pack ${p.category}">
     <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
       <b>${esc(p.name)}</b>
       <small>${p.playerCount} ta o'yinchi${p.description ? ' · ' + esc(p.description) : ''}</small>
-      ${p.bonusQuantity ? `<div class="pack-price">🎁 ${p.bonusQuantity} ta bepul</div>` : ''}
+      ${free ? `<div class="pack-price">🎁 ${p.bonusQuantity} ta bepul</div>` : ''}
     </div>
     <div class="pack-actions">
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
-      <div class="pack-btns">${btns}</div>
+      <button class="btn small" data-action="openMenu" data-id="${p.id}">Ochish</button>
     </div>
   </article>`;
+}
+
+// "Ochish" bosilganda: 1x, 5x yoki 10x tanlash
+function openPackMenu(packId) {
+  const p = PACK_CACHE[packId];
+  if (!p) return toast("Pack topilmadi, qayta urinib ko'ring");
+  const opts = packOpenOptions(p);
+  if (!opts.length) return toast("Bu pack hozircha ochilmaydi");
+  openSheet(`
+    <h3>${esc(p.name)}</h3>
+    <p class="muted">Nechta pack ochishni tanlang</p>
+    <div class="pick-list">
+      ${opts.map((o) => {
+        const free = (p.bonusQuantity || 0) >= o.count;
+        const enough = (p.availableCount ?? Infinity) >= o.count;
+        return `<button class="pick-opt" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}" ${enough ? '' : 'disabled'}>
+          <b>${o.count}x</b><span>${!enough ? 'Yetarli yangi o‘yinchi yo‘q' : free ? `🎁 ${o.count} ta bepul` : `🪙 ${o.price}`}</span>
+        </button>`;
+      }).join('')}
+    </div>
+    <p class="muted">Sizda yo‘q yangi o‘yinchilar: ${p.availableCount ?? 0} ta</p>`);
 }
 
 async function renderPacks(section) {
@@ -181,6 +203,7 @@ async function renderPacks(section) {
   await refreshMe();
   const title = PACK_TITLE[category] || 'Packlar';
   const packs = await api(`/packs?category=${category}`);
+  PACK_CACHE = Object.fromEntries(packs.map((p) => [p.id, p]));
   setView(`
     <header class="page-head">
       <button class="back" data-action="back">‹</button>
@@ -202,6 +225,7 @@ async function showPreview(packId) {
 
 async function startOpen(packId, count, price, useBonus) {
   if (!useBonus && state.me.coins < price) return toast('Coin yetarli emas');
+  closeSheet();
 
   const pack = await api(`/packs/${packId}`);
   const key = newKey();
@@ -344,9 +368,11 @@ async function buyListing(listingId, price) {
 
 /* ---------- REYTING ---------- */
 async function renderRankings() {
-  const list = await api('/rankings');
+  const [list, fr] = await Promise.all([api('/rankings'), api('/friends')]);
   setView(`
     <header class="page-head"><h2>Reyting</h2></header>
+    ${friendsBlockHtml(fr)}
+    <h3 class="section-title">Top klublar</h3>
     <div class="rank-list">
       ${list.map((r) => `
         <button class="rank-row ${r.isMe ? 'me' : ''}" data-action="profile" data-id="${r.id}">
@@ -354,6 +380,7 @@ async function renderRankings() {
           ${avatarSlot(r.id, r.name, 'avatar sm')}
           <span class="rank-name">${esc(r.name)}<small>${r.username ? '@' + esc(r.username) : ''}</small></span>
           <b class="rank-pts">${r.points}</b>
+          ${rankRelBtn(fr, r)}
         </button>`).join('') || '<div class="empty">Hozircha klublar yo\'q</div>'}
     </div>`);
 }
@@ -399,6 +426,7 @@ document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click',
 
 // Umumiy tugmalar (profil, paketlar, reyting, sheet)
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-friend]')) return; // do'st tugmalari friends.js da
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const { action, id, price, bonus } = el.dataset;
@@ -408,6 +436,7 @@ document.addEventListener('click', async (e) => {
       case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
+      case 'openMenu': return openPackMenu(id);
       case 'open': return startOpen(id, Number(el.dataset.count) || 1, Number(price), bonus === 'true');
       case 'buy': return buyListing(id, Number(price));
       case 'profile': return showUserProfile(id);

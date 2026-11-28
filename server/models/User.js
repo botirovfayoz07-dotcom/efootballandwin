@@ -8,7 +8,7 @@ const userSchema = new Schema(
     firstName: { type: String, default: '' },
     lastName: { type: String, default: '' },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
-    startBonusGiven: { type: Boolean, default: false }, // botga birinchi /start bosganda 300000 coin berilganmi
+    lastSeenAt: { type: Date, default: null }, // oxirgi so'rov vaqti (onlayn holat uchun)
 
     coins: { type: Number, default: 5000, min: 0 },
     points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints

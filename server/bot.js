@@ -1,6 +1,5 @@
 const { Telegraf, Markup } = require('telegraf');
 const { handleReferral, getReferralReward } = require('./services/referralService');
-const { grantStartBonus, START_BONUS } = require('./services/startBonusService');
 
 let bot = null;
 
@@ -23,16 +22,6 @@ function createBot() {
       } catch (err) {
         console.error('Referral xatosi:', err.message);
       }
-    }
-
-    // Birinchi marta kirgan userga start bonusi (referraldan KEYIN: referral yangi userni o'zi yaratadi)
-    try {
-      const bonus = await grantStartBonus(ctx.from);
-      if (bonus?.granted) {
-        await ctx.reply(`🎁 Xush kelibsiz! Sizga ${START_BONUS.toLocaleString('en-US').replace(/,/g, ' ')} coin berildi.`);
-      }
-    } catch (err) {
-      console.error('Start bonus xatosi:', err.message);
     }
 
     await ctx.reply(
