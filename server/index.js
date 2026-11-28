@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const WEBHOOK_PATH = '/tg-webhook';
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));

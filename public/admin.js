@@ -258,7 +258,7 @@ async function secNews() {
     <div class="toolbar"><button class="btn small" data-admin="newsNew">+ Yangilik</button></div>
     <div class="list">${items.map((n) => `
       <div class="row-card ${n.isPublished ? '' : 'off'}">
-        <div><b>${esc(n.title)}</b><small>${n.isPublished ? 'Chop etilgan' : 'Qoralama'}</small></div>
+        <div><b>${esc(n.title)}</b><small>${n.isPublished ? 'Chop etilgan' : 'Qoralama'}${n.broadcastedAt ? ' · 📨 yuborilgan' : ''}</small></div>
         <div class="row-actions">
           <button class="icon-btn sm" data-admin="newsEdit" data-id="${n._id}">✏️</button>
           <button class="icon-btn sm" data-admin="newsDelete" data-id="${n._id}">🗑️</button>
@@ -274,6 +274,7 @@ function newsForm(n = {}) {
       ${textArea('body', 'Matn', n.body)}
       ${field('imageUrl', 'Rasm URL', n.imageUrl)}
       ${check('isPublished', 'Chop etish', !!n.isPublished)}
+      ${check('notify', 'Botda foydalanuvchilarga yuborish', !n._id)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
 }

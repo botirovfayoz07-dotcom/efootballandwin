@@ -4,7 +4,7 @@ tg?.expand();
 
 const INIT = tg?.initData || '';
 const view = document.getElementById('view');
-const state = { me: null, avatars: {}, club: null };
+const state = { me: null };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -86,23 +86,25 @@ async function hydrateAvatars() {
   );
 }
 
+// O'yinchi kartasi: rasm butun kartani egallaydi
 function miniCard(p) {
   return `<div class="pcard ${tier(p.rating)}">
+    <div class="pc-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     <span class="pc-rating">${p.rating}</span>
     <span class="pc-pos">${esc(p.position)}</span>
-    <div class="pc-photo">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
-    <div class="pc-name">${esc(p.name)}</div>
+    <div class="pc-info"><div class="pc-name">${esc(p.name)}</div></div>
   </div>`;
 }
 
 function bigCard(p) {
   return `<div class="pcard gold">
+    <div class="pc-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     <span class="pc-rating">${p.rating}</span>
     <span class="pc-pos">${esc(p.position)}</span>
-    <div class="pc-photo">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
-    <div class="pc-name">${esc(p.name)}</div>
-    <div class="sub">${esc(p.club)} · ${esc(p.country)}</div>
-    <div class="sub">#${p.code} · ${esc(p.mood)}</div>
+    <div class="pc-info">
+      <div class="pc-name">${esc(p.name)}</div>
+      <div class="pc-sub">${esc(p.club)} · #${p.code}</div>
+    </div>
   </div>`;
 }
 
@@ -178,7 +180,7 @@ async function startOpen(packId, price, useBonus) {
   if (!useBonus && state.me.coins < price) return toast('Coin yetarli emas');
 
   const pack = await api(`/packs/${packId}`);
-  const key = newKey(); // bir xil ochish uchun bir xil kalit — qayta urinishda ikkilanmaydi
+  const key = newKey();
   const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus }, key });
 
   await playOpening(result.player, pack.players.length ? pack.players : [result.player]);
@@ -229,77 +231,8 @@ function playOpening(won, pool) {
   });
 }
 
-/* ---------- KLUB ---------- */
-async function renderClub() {
-  const data = await api('/club');
-  const sel = new Set(data.lineup);
-
-  const paint = () => {
-    const chosen = data.players.filter((o) => sel.has(o.ownedId));
-    const ready = sel.size === data.lineupSize;
-    setView(`
-      <header class="page-head"><h2>Klub</h2></header>
-      <form class="name-form" id="nameForm">
-        <input id="clubName" maxlength="24" value="${esc(data.club.name)}" />
-        <button class="btn small" type="submit">Saqlash</button>
-      </form>
-
-      <section class="lineup ${ready ? 'active' : 'inactive'}">
-        <div class="lineup-head">
-          <b>Startap lineup</b>
-          <span>${sel.size}/${data.lineupSize} · ${ready ? '✅ Faol' : 'Faol emas'}</span>
-        </div>
-        <div class="slots">
-          ${Array.from({ length: data.lineupSize }, (_, i) => {
-            const o = chosen[i];
-            return o
-              ? `<div class="slot filled" data-action="toggle" data-id="${o.ownedId}">${miniCard(o.player)}</div>`
-              : `<div class="slot">+</div>`;
-          }).join('')}
-        </div>
-        <button class="btn full" data-action="saveLineup" ${ready ? '' : 'disabled'}>Lineupni saqlash</button>
-      </section>
-
-      <h3 class="section-title">Mening o'yinchilarim (${data.players.length})</h3>
-      <div class="grid">
-        ${data.players.map((o) => {
-          const on = sel.has(o.ownedId);
-          const blocked = !on && sel.size >= data.lineupSize;
-          return `<div class="pick ${on ? 'on' : ''} ${blocked ? 'blocked' : ''}" data-action="toggle" data-id="${o.ownedId}">${miniCard(o.player)}</div>`;
-        }).join('') || '<div class="empty" style="grid-column:1/-1">Hali o\'yinchi yo\'q. Box Draw dan pack oching.</div>'}
-      </div>`);
-
-    $('#nameForm').onsubmit = async (ev) => {
-      ev.preventDefault();
-      try {
-        const r = await api('/club/name', { method: 'PUT', body: { name: $('#clubName').value } });
-        data.club.name = r.name;
-        toast('Klub nomi saqlandi ✅');
-      } catch (err) {
-        toast(err.message);
-      }
-    };
-  };
-
-  state.club = {
-    toggle(ownedId) {
-      if (sel.has(ownedId)) sel.delete(ownedId);
-      else if (sel.size >= data.lineupSize) return toast(`Faqat ${data.lineupSize} ta o'yinchi tanlash mumkin`);
-      else sel.add(ownedId);
-      paint();
-    },
-    async save() {
-      await api('/club/lineup', { method: 'PUT', body: { ownedIds: [...sel] } });
-      data.lineup = [...sel];
-      toast('Lineup faollashtirildi ✅');
-      paint();
-    },
-  };
-
-  paint();
-}
-
-/* ---------- SOTUV ---------- */
+/* ---------- SOTUV: o'yinchilar ---------- */
+// renderMarket (coins.js) sub-tab tanlaganda shu funksiyani chaqiradi
 async function renderMarketPlayers() {
   await refreshMe();
   const items = await api('/market');
@@ -325,7 +258,7 @@ async function buyListing(listingId, price) {
   const r = await api(`/market/${listingId}/buy`, { method: 'POST', key: newKey() });
   state.me.coins = r.coins;
   toast(`Sotib olindi: ${r.player.name} ✅`);
-  renderMarket();
+  renderMarket('players');
 }
 
 /* ---------- REYTING ---------- */
@@ -362,7 +295,7 @@ async function showUserProfile(userId) {
 /* ---------- Navigatsiya ---------- */
 const RENDER = {
   profile: renderProfile,
-  club: renderClub,
+  club: () => renderClub(),
   market: () => renderMarket(),
   rankings: renderRankings,
   admin: () => renderAdmin(),
@@ -370,7 +303,6 @@ const RENDER = {
 
 async function go(tab) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-  state.club = null;
   view.innerHTML = '<div class="loading">Yuklanmoqda…</div>';
   window.scrollTo(0, 0);
   try {
@@ -382,7 +314,7 @@ async function go(tab) {
 
 document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => go(btn.dataset.tab)));
 
-// Barcha tugmalar bitta joyda boshqariladi
+// Umumiy tugmalar (profil, paketlar, reyting, sheet)
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
@@ -397,8 +329,6 @@ document.addEventListener('click', async (e) => {
       case 'buy': return buyListing(id, Number(price));
       case 'profile': return showUserProfile(id);
       case 'link': return openLink(id);
-      case 'toggle': return state.club?.toggle(id);
-      case 'saveLineup': return state.club?.save();
       case 'closeSheet': return closeSheet();
     }
   } catch (err) {

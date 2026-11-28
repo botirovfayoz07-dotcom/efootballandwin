@@ -27,4 +27,13 @@ router.post('/requests', asyncHandler(async (req, res) => {
   }));
 }));
 
+// body: { image: "data:image/jpeg;base64,..." }
+router.post('/requests/:id/proof', asyncHandler(async (req, res) => {
+  res.json(await coinService.attachProof({
+    userId: req.user._id,
+    requestId: req.params.id,
+    image: req.body?.image,
+  }));
+}));
+
 module.exports = router;

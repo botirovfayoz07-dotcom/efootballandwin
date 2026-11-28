@@ -1,0 +1,117 @@
+/* O'yinchi kartasi: rasm butun kartani egallaydi */
+.pcard {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 3 / 4.2;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(170deg, #f4d77a, #b8861e 60%, #6e4f0d);
+  box-shadow: 0 6px 16px rgba(0,0,0,.45);
+}
+.pcard.silver { background: linear-gradient(170deg, #eef4fa, #9fb1c2 60%, #55697c); }
+.pcard.bronze { background: linear-gradient(170deg, #e7b58a, #9a5f32 60%, #4a2a12); }
+.pcard.gold { box-shadow: 0 0 18px rgba(255,214,90,.55), 0 6px 16px rgba(0,0,0,.45); }
+
+.pc-art {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 44px; font-weight: 900; color: rgba(0,0,0,.35);
+}
+.pc-art img { width: 100%; height: 100%; object-fit: cover; }
+
+.pc-rating {
+  position: absolute; top: 6px; left: 8px; z-index: 2;
+  font-size: 18px; font-weight: 900; text-shadow: 0 1px 4px rgba(0,0,0,.9);
+}
+.pc-pos {
+  position: absolute; top: 28px; left: 9px; z-index: 2;
+  font-size: 10px; font-weight: 800; text-shadow: 0 1px 4px rgba(0,0,0,.9);
+}
+.pc-info {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+  padding: 24px 6px 7px;
+  background: linear-gradient(transparent, rgba(0,0,0,.88));
+  text-align: center;
+}
+.pc-name {
+  font-size: 11px; font-weight: 800; line-height: 1.15;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  text-shadow: 0 1px 3px rgba(0,0,0,.9);
+}
+.pc-sub { font-size: 9px; opacity: .85; margin-top: 2px; }
+
+.reveal-card .pc-rating { font-size: 30px; }
+.reveal-card .pc-name { font-size: 16px; }
+.reveal-card .pc-pos { font-size: 13px; top: 42px; }
+
+/* Stadion maydoni */
+.pitch-wrap { width: 100%; max-width: 420px; margin: 0 auto; }
+.pitch {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 68 / 100;
+  border-radius: 18px;
+  border: 2px solid rgba(255,255,255,.75);
+  overflow: hidden;
+  background: repeating-linear-gradient(0deg, #1f7a3a 0 10%, #1a6b32 10% 20%);
+  box-shadow: inset 0 0 40px rgba(0,0,0,.35), 0 10px 30px rgba(0,0,0,.4);
+}
+.pitch::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%;
+  border-top: 2px solid rgba(255,255,255,.75);
+}
+.pitch::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 26%; aspect-ratio: 1; transform: translate(-50%, -50%);
+  border: 2px solid rgba(255,255,255,.75); border-radius: 50%;
+}
+.pitch .box {
+  position: absolute; left: 50%; width: 52%; height: 16%;
+  transform: translateX(-50%);
+  border: 2px solid rgba(255,255,255,.75);
+}
+.pitch .box.top { top: 0; border-top: none; }
+.pitch .box.bottom { bottom: 0; border-bottom: none; }
+
+.slot-pos {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  width: 19%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  cursor: pointer;
+  display: flex; flex-direction: column; align-items: center;
+}
+.slot-pos .pcard { box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+.slot-pos:active { transform: translate(-50%, -50%) scale(.94); }
+.slot-empty {
+  width: 100%; aspect-ratio: 3 / 4.2;
+  border: 2px dashed rgba(255,255,255,.8); border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; color: #fff; background: rgba(0,0,0,.25);
+}
+.slot-role {
+  margin-top: 3px; font-size: 9px; font-weight: 700; color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,.9); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.pitch .pcard .pc-name { font-size: 8px; }
+.pitch .pcard .pc-rating { font-size: 12px; top: 4px; left: 5px; }
+.pitch .pcard .pc-pos { font-size: 7px; top: 19px; left: 6px; }
+.pitch .pcard .pc-info { padding: 14px 3px 4px; }
+
+.formation-chips { margin: 10px 0; }
+.lineup-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px 12px; margin: 12px 0; font-size: 13px;
+}
+.lineup-bar.active { border-color: var(--gold); box-shadow: 0 0 16px rgba(245,197,66,.25); }
+
+/* To'lov cheki */
+.file-btn { cursor: pointer; display: block; text-align: center; }
+.proof-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: pointer; }
+.proof-full { width: 100%; border-radius: 14px; margin-top: 8px; }
+.pay-status { font-size: 12px; color: var(--gold-2); }

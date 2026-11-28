@@ -5,6 +5,13 @@ const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
 
 const LINEUP_SIZE = 11;
+const FORMATION_RE = /^[2-5](-[1-5]){2,3}$/;
+
+function validateFormation(formation) {
+  if (!FORMATION_RE.test(formation)) throw new AppError(400, "Formatsiya noto'g'ri");
+  const outfield = formation.split('-').map(Number).reduce((a, b) => a + b, 0);
+  if (outfield !== LINEUP_SIZE - 1) throw new AppError(400, "Formatsiya 10 ta maydon o'yinchisidan iborat bo'lishi kerak");
+}
 
 async function listOwned(userId) {
   const owned = await OwnedPlayer.find({ owner: userId }).sort({ createdAt: -1 }).populate('player').lean();
@@ -18,26 +25,34 @@ async function getClub(userId) {
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   return {
     lineup: user.lineup.map(String),
+    formation: user.formation || '4-3-3',
     lineupSize: LINEUP_SIZE,
     lineupActive: user.lineup.length === LINEUP_SIZE,
     club: user.club,
   };
 }
 
-// Lineup faqat aniq 11 ta, o'ziga tegishli, noyob o'yinchilardan iborat bo'lsa saqlanadi
-async function setLineup(userId, ownedIds) {
-  if (!Array.isArray(ownedIds)) throw new AppError(400, "ownedIds ro'yxat bo'lishi kerak");
-  const ids = [...new Set(ownedIds.map(String))].filter((id) => mongoose.isValidObjectId(id));
-
-  if (ids.length !== LINEUP_SIZE || ids.length !== ownedIds.length) {
-    throw new AppError(400, `Lineup aniq ${LINEUP_SIZE} ta noyob o'yinchidan iborat bo'lishi kerak`);
+// ownedIds tartibi = stadiondagi o'rinlar tartibi. Birinchisi darvozabon bo'lishi shart.
+async function setLineup(userId, ownedIds, formation) {
+  validateFormation(formation);
+  if (!Array.isArray(ownedIds) || ownedIds.length !== LINEUP_SIZE) {
+    throw new AppError(400, `Lineup aniq ${LINEUP_SIZE} ta o'yinchidan iborat bo'lishi kerak`);
+  }
+  const ids = ownedIds.map(String);
+  if (new Set(ids).size !== LINEUP_SIZE || !ids.every((id) => mongoose.isValidObjectId(id))) {
+    throw new AppError(400, "Lineupda takroriy yoki noto'g'ri o'yinchi bor");
   }
 
-  const count = await OwnedPlayer.countDocuments({ _id: { $in: ids }, owner: userId });
-  if (count !== LINEUP_SIZE) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
+  const owned = await OwnedPlayer.find({ _id: { $in: ids }, owner: userId }).populate('player', 'position').lean();
+  if (owned.length !== LINEUP_SIZE) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
 
-  await User.updateOne({ _id: userId }, { $set: { lineup: ids } });
-  return { lineup: ids, lineupActive: true };
+  const byId = new Map(owned.map((o) => [String(o._id), o]));
+  if (byId.get(ids[0]).player.position !== 'GK') {
+    throw new AppError(400, "Birinchi o'rin darvozabon (GK) uchun bo'lishi kerak");
+  }
+
+  await User.updateOne({ _id: userId }, { $set: { lineup: ids, formation } });
+  return { lineup: ids, formation, lineupActive: true };
 }
 
 async function renameClub(userId, name) {

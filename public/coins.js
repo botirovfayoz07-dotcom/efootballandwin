@@ -1,4 +1,4 @@
-// Sotuv bo'limi: o'yinchilar va coin sotib olish (karta orqali to'lov)
+// Sotuv bo'limi: o'yinchilar va coin sotib olish (karta orqali to'lov + chek)
 const COIN_STATUS = { pending: '⏳ Kutilmoqda', approved: '✅ Tasdiqlandi', rejected: '❌ Rad etildi' };
 const som = (n) => `${Number(n).toLocaleString('uz-UZ')} so'm`;
 
@@ -21,7 +21,7 @@ async function renderMarket(sub = 'players') {
       <span class="coin-pill">🪙 ${state.me.coins}</span>
     </header>
     ${marketChips('coins')}
-    <p class="muted">Paketni tanlang va ko'rsatilgan kartaga to'lov qiling. Admin tekshirib, coinlarni hisobingizga qo'shadi.</p>
+    <p class="muted">Paketni tanlang, ko'rsatilgan kartaga to'lov qiling va chekni yuboring. Admin tekshirib, coinlarni hisobingizga qo'shadi.</p>
     <div class="coin-grid">
       ${packages.map((p) => `
         <button class="coin-pack" data-coin="buy" data-id="${p.id}">
@@ -36,7 +36,13 @@ async function renderMarket(sub = 'players') {
     <div class="list">
       ${mine.map((r) => `
         <div class="row-card">
-          <div><b>${r.coins} coin</b><small>${som(r.amount)} · ${COIN_STATUS[r.status] || r.status}</small></div>
+          <div>
+            <b>${r.coins} coin</b>
+            <small>${som(r.amount)} · ${COIN_STATUS[r.status] || r.status}${r.status === 'pending' && r.proofAt ? ' · 📷 chek yuborilgan' : ''}</small>
+          </div>
+          ${r.status === 'pending' && !r.proofAt
+            ? `<button class="btn small" data-coin="proof" data-id="${r.id}">Chek yuborish</button>`
+            : ''}
         </div>`).join('') || '<div class="muted">So\'rovlar yo\'q</div>'}
     </div>`);
 }
@@ -49,10 +55,10 @@ async function buyCoinPackage(id) {
   if (!ok) return;
 
   const r = await api('/coins/requests', { method: 'POST', body: { packageId: id }, key: newKey() });
-  showPaymentSheet(r);
+  paymentSheet(r);
 }
 
-function showPaymentSheet(r) {
+function paymentSheet(r) {
   openSheet(`
     <h3>To'lov ma'lumotlari</h3>
     <div class="pay-box">
@@ -66,12 +72,50 @@ function showPaymentSheet(r) {
       <b>🪙 ${Number(r.coins).toLocaleString('uz-UZ')} coin</b>
     </div>
     ${r.instructions ? `<p class="muted">${esc(r.instructions)}</p>` : ''}
-    <p class="muted">To'lovni amalga oshirgach, admin tekshiradi va coinlar hisobingizga tushadi.</p>
     <button class="btn full" data-coin="copy" data-id="${esc(r.cardNumber)}">📋 Karta raqamini nusxalash</button>
+    ${proofBlock(r.requestId)}
   `);
 }
 
-// Sotuv bo'limidagi tablar va coin tugmalari
+function proofSheet(requestId) {
+  openSheet(`
+    <h3>Chekni yuborish</h3>
+    <p class="muted">To'lovni amalga oshirgach, chek skrinshotini yuboring.</p>
+    ${proofBlock(requestId)}
+  `);
+}
+
+function proofBlock(requestId) {
+  return `
+    <h4>To'lov cheki</h4>
+    <label class="btn full file-btn">📎 Chek rasmini tanlash
+      <input type="file" accept="image/*" hidden data-coin-file="${requestId}">
+    </label>
+    <p class="muted">Admin chekni tekshiradi va coinlar hisobingizga tushadi.</p>`;
+}
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(new Error("Faylni o'qib bo'lmadi"));
+    fr.readAsDataURL(file);
+  });
+}
+
+async function uploadProof(requestId, file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) return toast('Faqat rasm yuboring');
+  if (file.size > 2 * 1024 * 1024) return toast("Rasm 2 MB dan kichik bo'lsin");
+
+  const image = await readAsDataUrl(file);
+  await api(`/coins/requests/${requestId}/proof`, { method: 'POST', body: { image } });
+  toast('Chek yuborildi ✅ Admin tekshiradi');
+  closeSheet();
+  renderMarket('coins');
+}
+
+// Tugmalar va chek yuklash
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-coin]');
   if (!el) return;
@@ -79,10 +123,21 @@ document.addEventListener('click', async (e) => {
   try {
     if (coin === 'tab') return renderMarket(id);
     if (coin === 'buy') return buyCoinPackage(id);
+    if (coin === 'proof') return proofSheet(id);
     if (coin === 'copy') {
       await navigator.clipboard.writeText(id);
       return toast('Nusxalandi ✅');
     }
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+document.addEventListener('change', async (e) => {
+  const input = e.target.closest('[data-coin-file]');
+  if (!input) return;
+  try {
+    await uploadProof(input.dataset.coinFile, input.files[0]);
   } catch (err) {
     toast(err.message);
   }

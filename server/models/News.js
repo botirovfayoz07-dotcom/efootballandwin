@@ -8,6 +8,7 @@ const newsSchema = new Schema(
     imageUrl: { type: String, default: '' },
     isPublished: { type: Boolean, default: false, index: true },
     publishedAt: { type: Date, default: null },
+    broadcastedAt: { type: Date, default: null }, // botga yuborilgan vaqt (bir marta)
   },
   { timestamps: true }
 );

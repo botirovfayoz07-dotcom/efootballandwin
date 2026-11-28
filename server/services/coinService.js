@@ -6,6 +6,8 @@ const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 
 const PAYMENT_KEY = 'payment';
+const PROOF_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_PROOF_CHARS = 2.8e6; // ~2 MB rasm
 
 async function getSettings() {
   const s = await Settings.findOne({ key: PAYMENT_KEY }).lean();
@@ -67,13 +69,37 @@ async function createRequest({ userId, packageId, idempotencyKey }) {
   });
 }
 
+// Chek rasmini yuklash: faqat o'zining, faqat kutilayotgan so'rovi uchun
+async function attachProof({ userId, requestId, image }) {
+  if (typeof image !== 'string' || !PROOF_RE.test(image)) {
+    throw new AppError(400, 'Faqat JPG, PNG yoki WEBP rasm yuboring');
+  }
+  if (image.length > MAX_PROOF_CHARS) throw new AppError(400, "Rasm 2 MB dan katta bo'lmasin");
+
+  const request = await PaymentRequest.findOneAndUpdate(
+    { _id: requestId, user: userId, status: 'pending' },
+    { $set: { proof: image, proofAt: new Date() } },
+    { new: true }
+  );
+  if (!request) throw new AppError(404, "So'rov topilmadi yoki yopilgan");
+  return { ok: true };
+}
+
 async function listUserRequests(userId) {
   const list = await PaymentRequest.find({ user: userId }).sort({ createdAt: -1 }).limit(10).lean();
-  return list.map((r) => ({ id: String(r._id), status: r.status, coins: r.coins, amount: r.amount, createdAt: r.createdAt }));
+  return list.map((r) => ({
+    id: String(r._id),
+    status: r.status,
+    coins: r.coins,
+    amount: r.amount,
+    createdAt: r.createdAt,
+    proofAt: r.proofAt,
+  }));
 }
 
 async function listPayments(status = 'pending') {
   const list = await PaymentRequest.find({ status })
+    .select('+proof')
     .sort({ createdAt: 1 })
     .limit(200)
     .populate('user', 'firstName username')
@@ -86,6 +112,7 @@ async function listPayments(status = 'pending') {
       coins: r.coins,
       amount: r.amount,
       createdAt: r.createdAt,
+      proof: r.proof || null,
       user: { firstName: r.user.firstName, username: r.user.username },
     }));
 }
@@ -139,6 +166,7 @@ module.exports = {
   saveSettings,
   listPackages,
   createRequest,
+  attachProof,
   listUserRequests,
   listPayments,
   approvePayment,

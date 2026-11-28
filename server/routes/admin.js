@@ -8,6 +8,7 @@ const OwnedPlayer = require('../models/OwnedPlayer');
 const CoinPackage = require('../models/CoinPackage');
 const coinService = require('../services/coinService');
 const pointsService = require('../services/pointsService');
+const newsBroadcast = require('../services/newsBroadcastService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
@@ -238,6 +239,7 @@ router.get('/news', asyncHandler(async (req, res) => {
 
 router.post('/news', asyncHandler(async (req, res) => {
   const item = await News.create({ ...pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']), publishedAt: req.body.isPublished ? new Date() : null });
+  if (item.isPublished && req.body.notify !== false) await newsBroadcast.queue(item._id);
   res.status(201).json(item);
 }));
 
@@ -248,6 +250,7 @@ router.put('/news/:id', asyncHandler(async (req, res) => {
   Object.assign(item, pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']));
   if (item.isPublished && !wasPublished) item.publishedAt = new Date();
   await item.save();
+  if (item.isPublished && req.body.notify !== false) await newsBroadcast.queue(item._id);
   res.json(item);
 }));
 

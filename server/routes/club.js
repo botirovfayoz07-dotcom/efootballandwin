@@ -14,9 +14,9 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json({ ...club, players });
 }));
 
-// PUT /api/club/lineup  — body: { ownedIds: [...11 ta] }
+// body: { ownedIds: [11 ta, o'rin tartibida], formation: "4-3-3" }
 router.put('/lineup', asyncHandler(async (req, res) => {
-  res.json(await clubService.setLineup(req.user._id, req.body?.ownedIds));
+  res.json(await clubService.setLineup(req.user._id, req.body?.ownedIds, req.body?.formation));
 }));
 
 router.put('/name', asyncHandler(async (req, res) => {

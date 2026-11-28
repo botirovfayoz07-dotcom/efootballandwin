@@ -1,7 +1,9 @@
 const { Telegraf, Markup } = require('telegraf');
 
+let bot = null;
+
 function createBot() {
-  const bot = new Telegraf(process.env.BOT_TOKEN);
+  bot = new Telegraf(process.env.BOT_TOKEN);
 
   bot.start(async (ctx) => {
     await ctx.reply(
@@ -19,4 +21,9 @@ function createBot() {
   return bot;
 }
 
-module.exports = { createBot };
+// Boshqa modullar (masalan, yangilik yuborish) ishlatishi uchun
+function getBot() {
+  return bot;
+}
+
+module.exports = { createBot, getBot };

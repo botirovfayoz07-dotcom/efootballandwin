@@ -1,4 +1,4 @@
-// Admin: to'lovlar, coin paketlari, karta sozlamalari va o'chirish amallari.
+// Admin: to'lovlar (chek bilan), coin paketlari, karta sozlamalari, o'chirish amallari.
 // admin.js dagi jadval va amallarga qo'shimcha ravishda ulanadi.
 
 Object.assign(SECTIONS, { payments: "To'lovlar", coins: 'Coinlar' });
@@ -13,12 +13,14 @@ async function secPayments() {
     <div class="list">
       ${list.map((r) => `
         <div class="row-card">
-          <div>
+          <div style="flex:1;min-width:0">
             <b>${esc(r.user.firstName)} ${r.user.username ? '@' + esc(r.user.username) : ''}</b>
             <small>${r.coins} coin · ${Number(r.amount).toLocaleString('uz-UZ')} so'm · ${new Date(r.createdAt).toLocaleString('uz-UZ')}</small>
+            <small>${r.proof ? '📷 chek bor' : '⚠️ chek yuborilmagan'}</small>
           </div>
+          ${r.proof ? `<img class="proof-thumb" src="${r.proof}" alt="chek" data-admin="proofView" data-id="${r.id}">` : ''}
           <div class="row-actions">
-            <button class="btn small" data-admin="payApprove" data-id="${r.id}">✅ Tasdiqlash</button>
+            <button class="btn small" data-admin="payApprove" data-id="${r.id}">✅</button>
             <button class="btn small danger" data-admin="payReject" data-id="${r.id}">❌</button>
           </div>
         </div>`).join('') || '<div class="empty">Kutilayotgan to\'lov yo\'q</div>'}
@@ -68,6 +70,12 @@ function coinPackForm(p = {}) {
 
 /* ---------- Amallar ---------- */
 Object.assign(ACTIONS, {
+  proofView: (el, id) => {
+    const r = ADMIN.data.payments.find((x) => x.id === id);
+    if (!r?.proof) return;
+    openSheet(`<h3>Chek — ${esc(r.user.firstName)}</h3><img class="proof-full" src="${r.proof}" alt="chek">`);
+  },
+
   payApprove: async (el, id) => {
     await api(`/admin/payments/${id}/approve`, { method: 'POST', key: newKey() });
     toast("Tasdiqlandi, coinlar qo'shildi ✅");
@@ -120,7 +128,10 @@ Object.assign(FORMS, {
 
   async cardSettings(form) {
     const f = readForm(form);
-    await api('/admin/settings', { method: 'PUT', body: { cardNumber: f.cardNumber, cardHolder: f.cardHolder, instructions: f.instructions } });
+    await api('/admin/settings', {
+      method: 'PUT',
+      body: { cardNumber: f.cardNumber, cardHolder: f.cardHolder, instructions: f.instructions },
+    });
     toast('Karta sozlamalari saqlandi ✅');
   },
 });

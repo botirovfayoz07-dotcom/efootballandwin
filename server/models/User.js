@@ -17,6 +17,7 @@ const userSchema = new Schema(
 
     // Startap lineup: aniq 11 ta OwnedPlayer _id
     lineup: [{ type: Schema.Types.ObjectId, ref: 'OwnedPlayer' }],
+    formation: { type: String, default: '4-3-3' },
 
     // Admin bergan bepul/bonus packlar
     bonusPacks: [
