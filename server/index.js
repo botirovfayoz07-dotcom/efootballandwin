@@ -10,9 +10,15 @@ const PORT = process.env.PORT || 3000;
 const WEBHOOK_PATH = '/tg-webhook';
 
 const app = express();
+// Javoblarni siqish (JSON va matnlar 5–10 barobar kichrayadi). 'npm install' dan keyin ishlaydi.
+try {
+  app.use(require('compression')());
+} catch (e) {
+  console.warn("compression o'rnatilmagan — 'npm install' qiling");
+}
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '27', mediaLinks: true };
+const BUILD = { version: '28', mediaLinks: true };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));

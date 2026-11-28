@@ -54,11 +54,12 @@ function stopLivePoll() {
 function startLivePoll() {
   stopLivePoll();
   refreshLive();
-  LIVE_POLL = setInterval(refreshLive, 3000);
+  LIVE_POLL = setInterval(refreshLive, 6000);
 }
 
 async function refreshLive() {
   if (!$('#onlineBar')) return stopLivePoll(); // boshqa tabga o'tilgan
+  if (document.hidden) return; // ilova fonda bo'lsa so'rov yubormaymiz
   try {
     const [on, ch] = await Promise.all([api('/match/online'), api('/match/challenges')]);
     if (!$('#onlineBar')) return stopLivePoll();

@@ -97,7 +97,7 @@ async function hydrateAvatars() {
 // O'yinchi kartasi: rasm butun kartani egallaydi
 function miniCard(p) {
   return `<div class="pcard ${tier(p.rating)}">
-    <div class="pc-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+    <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     <span class="pc-rating">${p.rating}</span>
     <span class="pc-pos">${esc(p.position)}</span>
     <div class="pc-info"><div class="pc-name">${esc(p.name)}</div></div>
@@ -106,7 +106,7 @@ function miniCard(p) {
 
 function bigCard(p) {
   return `<div class="pcard gold">
-    <div class="pc-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+    <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     <span class="pc-rating">${p.rating}</span>
     <span class="pc-pos">${esc(p.position)}</span>
     <div class="pc-info">
@@ -232,7 +232,7 @@ const flagOf = (p, flags) => p.flagUrl || flags[p.country] || '';
 function flagTile(p, flags) {
   const url = flagOf(p, flags);
   return `<div class="reel-flag">
-    ${url ? `<img src="${esc(url)}" alt="">` : '<div class="rf-none">🏳️</div>'}
+    ${url ? `<img loading="lazy" src="${esc(url)}" alt="">` : '<div class="rf-none">🏳️</div>'}
     <span>${esc(p.country || '—')}</span>
   </div>`;
 }

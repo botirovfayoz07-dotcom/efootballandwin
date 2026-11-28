@@ -210,7 +210,7 @@ async function runStadium(matchId) {
     if (v.finished) break;
 
     renderPending(v, matchId, serverNow());
-    await sleep(500);
+    await sleep(900);
     v = await api(`/match/${matchId}`);
   }
 

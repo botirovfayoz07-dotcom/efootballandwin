@@ -4,6 +4,31 @@ Object.assign(SECTIONS, { formations: 'Taktikalar', managers: 'Murabbiylar' });
 Object.assign(SECTION_RENDER, { formations: secFormations, managers: secManagers });
 
 /* ---------- Yordamchilar ---------- */
+// Rasmni brauzerda kichraytiradi (eng uzun tomoni max px), JPEG sifatida qaytaradi.
+// Shunda bazaga kichik fayl tushadi va sekin internetda tez yuklanadi.
+function shrinkImage(file, maxSide = 384) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const src = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * k));
+      const h = Math.max(1, Math.round(img.height * k));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; // shaffof fon (PNG) JPEG da oq bo'ladi
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(src);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(src); reject(new Error("Rasmni o'qib bo'lmadi")); };
+    img.src = src;
+  });
+}
+
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
@@ -27,9 +52,9 @@ document.addEventListener('change', async (e) => {
   if (!input || !input.files[0]) return;
   const file = input.files[0];
   if (!/^image\//.test(file.type)) return toast('Faqat rasm yuboring');
-  if (file.size > 1.5 * 1024 * 1024) return toast("Rasm 1.5 MB dan kichik bo'lsin");
+  if (file.size > 10 * 1024 * 1024) return toast("Rasm 10 MB dan kichik bo'lsin");
   try {
-    const url = await readFileAsDataUrl(file);
+    const url = await shrinkImage(file);
     const wrap = input.parentElement;
     wrap.querySelector(`input[name="${input.dataset.imgFile}"]`).value = url;
     let img = wrap.querySelector('.img-preview');
