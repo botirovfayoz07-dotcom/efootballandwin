@@ -26,7 +26,7 @@ function pickWeighted(pool) {
 }
 
 // Pack ichidagi o'yinchilar va ularning haqiqiy ehtimolligi (foizda)
-async function getPackPreview(pack) {
+async function getPackPreview(pack, ownedSet = new Set()) {
   const ids = pack.entries.map((e) => e.player);
   const players = await Player.find({ _id: { $in: ids }, isActive: true }).lean();
   const byId = new Map(players.map((p) => [String(p._id), p]));
@@ -40,7 +40,11 @@ async function getPackPreview(pack) {
 
   const total = items.reduce((s, i) => s + i.weight, 0) || 1;
   return items
-    .map((i) => ({ ...serializePlayer(i.player), chance: Math.round((i.weight / total) * 10000) / 100 }))
+    .map((i) => ({
+      ...serializePlayer(i.player),
+      chance: Math.round((i.weight / total) * 10000) / 100,
+      owned: ownedSet.has(String(i.player._id)), // foydalanuvchida allaqachon bor
+    }))
     .sort((a, b) => b.rating - a.rating);
 }
 
@@ -82,10 +86,14 @@ async function countryFlags(names, session) {
   return Object.fromEntries(list.filter((c) => c.flagUrl).map((c) => [c.name, c.flagUrl]));
 }
 
-async function getPackDetails(packId) {
+async function getPackDetails(packId, userId) {
   const pack = await Pack.findById(packId).lean();
   if (!pack || !pack.isActive) throw new AppError(404, 'Pack topilmadi');
-  const players = await getPackPreview(pack);
+  const ids = pack.entries.map((e) => e.player);
+  const owned = userId
+    ? await OwnedPlayer.find({ owner: userId, player: { $in: ids } }).select('player').lean()
+    : [];
+  const players = await getPackPreview(pack, new Set(owned.map((o) => String(o.player))));
   return {
     id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
     currency: packCurrency(pack),

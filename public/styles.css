@@ -205,3 +205,12 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .friend-row .btn[disabled] { opacity: .45; }
 .rel-btn { font-size: 16px; padding: 2px 6px; cursor: pointer; margin-left: 4px; }
 .rel-badge { font-size: 14px; margin-left: 4px; color: var(--gold-2); }
+
+/* Pack ko'rish: allaqachon bor o'yinchilar xiraroq */
+.mini.owned-dim { filter: grayscale(.8) brightness(.45); }
+.mini.owned-dim .chance { color: var(--gold-2); }
+
+/* Sotuv: pozitsiya filtri */
+.pos-filter { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px 10px; scrollbar-width: none; }
+.pos-filter::-webkit-scrollbar { display: none; }
+.pos-filter .chip { flex-shrink: 0; }

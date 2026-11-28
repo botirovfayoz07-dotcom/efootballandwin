@@ -13,7 +13,7 @@ router.get('/', asyncHandler(async (req, res) => {
 
 // GET /api/packs/:id  — preview (lupa tugmasi)
 router.get('/:id', asyncHandler(async (req, res) => {
-  res.json(await packService.getPackDetails(req.params.id));
+  res.json(await packService.getPackDetails(req.params.id, req.user._id));
 }));
 
 // POST /api/packs/:id/open  — body: { useBonus?: boolean, count?: 1|5|10 }, header: Idempotency-Key

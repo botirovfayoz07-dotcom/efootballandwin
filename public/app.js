@@ -201,7 +201,7 @@ async function showPreview(packId) {
     <h3>${esc(pack.name)}</h3>
     <p class="muted">Har bir o'yinchi tushish ehtimoli bilan</p>
     <div class="preview-grid">
-      ${pack.players.map((p) => `<div class="mini">${miniCard(p)}<span class="chance">${p.chance}%</span></div>`).join('')}
+      ${pack.players.map((p) => `<div class="mini ${p.owned ? 'owned-dim' : ''}">${miniCard(p)}<span class="chance">${p.owned ? '✓ Sizda bor · ' : ''}${p.chance}%</span></div>`).join('')}
     </div>`);
 }
 
@@ -323,15 +323,23 @@ function playOpening(players, pool, flags = {}) {
 
 /* ---------- SOTUV: o'yinchilar ---------- */
 // renderMarket (coins.js) sub-tab tanlaganda shu funksiyani chaqiradi
+// O'yinchilar tabidagi pozitsiya filtri
+let MARKET_POS = 'ALL';
+const MARKET_POS_LIST = ['ALL', 'GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+
 async function renderMarketPlayers() {
   await refreshMe();
-  const items = await api('/market');
+  const all = await api('/market');
+  const items = MARKET_POS === 'ALL' ? all : all.filter((l) => l.player.position === MARKET_POS);
   setView(`
     <header class="page-head">
       <h2>Sotuv</h2>
       ${balancePill()}
     </header>
     ${marketChips('players')}
+    <div class="pos-filter">
+      ${MARKET_POS_LIST.map((p) => `<button class="chip ${MARKET_POS === p ? 'on' : ''}" data-action="posFilter" data-id="${p}">${p === 'ALL' ? 'Hammasi' : p}</button>`).join('')}
+    </div>
     <div class="grid">
       ${items.map((l) => `
         <div class="market-item">
@@ -424,6 +432,7 @@ document.addEventListener('click', async (e) => {
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
       case 'open': return startOpen(id, 1, Number(price), bonus === 'true');
+      case 'posFilter': MARKET_POS = id; return renderMarketPlayers();
       case 'buy': return buyListing(id, Number(price), el.dataset.currency || 'coin');
       case 'profile': return showUserProfile(id);
       case 'link': return openLink(id);
