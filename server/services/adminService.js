@@ -1,3 +1,4 @@
+const { defaultListingCurrency } = require('./currency');
 const Player = require('../models/Player');
 const Pack = require('../models/Pack');
 const User = require('../models/User');
@@ -166,16 +167,18 @@ async function deletePlayer({ actorId, playerId, idempotencyKey }) {
   });
 }
 
-async function createListing({ actorId, playerId, price, idempotencyKey }) {
+async function createListing({ actorId, playerId, price, currency, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
     type: 'admin_market_list',
     userId: actorId,
     run: async (session) => {
-      const player = await Player.findById(playerId).session(session);
+      const player = await Player.findById(playerId).select('category').session(session).lean();
       if (!player) throw new AppError(404, "O'yinchi topilmadi");
-      const [listing] = await MarketListing.create([{ player: playerId, price, listedBy: actorId }], { session });
-      return { meta: { playerId: String(playerId), price }, result: { listingId: String(listing._id) } };
+      if (!['coin', 'gold'].includes(currency || defaultListingCurrency(player.category))) throw new AppError(400, "Valyuta noto'g'ri");
+      const cur = currency || defaultListingCurrency(player.category);
+      const [listing] = await MarketListing.create([{ player: playerId, price, currency: cur, listedBy: actorId }], { session });
+      return { meta: { playerId: String(playerId), price, currency: cur }, result: { listingId: String(listing._id) } };
     },
   });
 }

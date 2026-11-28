@@ -150,6 +150,7 @@ function packForm(pack = {}) {
         ${field('price5', "Narx: 5x (bo'sh = yo'q)", pack.price5 ?? '', 'number')}
         ${field('price10', "Narx: 10x (bo'sh = yo'q)", pack.price10 ?? '', 'number')}
       </div>
+      <p class="muted">Valyuta: standart (box) packlar — 🪙 coin, qolgan turlar — 🥇 oltin coin (avtomatik). Ochish narxlari shu valyutada.</p>
       ${textArea('description', 'Tavsif', pack.description)}
       ${check('isActive', "Faol (faol packda 6–20 o'yinchi bo'lishi kerak)", pack.id ? pack.isActive : true)}
       <h4>O'yinchilar — ehtimolni qo'lda berish ixtiyoriy (bo'sh = avtomatik)</h4>
@@ -244,11 +245,15 @@ async function secMarket() {
         ${active.map((p) => `<option value="${p.id}">#${p.code} ${esc(p.name)} (${p.rating})</option>`).join('')}
       </select></label>
       <label class="field"><span>Narx</span><input name="price" type="number" min="0" value="1000"></label>
+      <label class="field"><span>Valyuta</span><select name="currency">
+        <option value="coin" ${(active[0]?.category || 'box') === 'box' ? 'selected' : ''}>🪙 Coin</option>
+        <option value="gold" ${(active[0]?.category || 'box') !== 'box' ? 'selected' : ''}>🥇 Oltin coin</option>
+      </select></label>
       <button class="btn small" type="submit">Sotuvga qo'yish</button>
     </form>
     <div class="list">${listings.map((l) => `
       <div class="row-card ${l.status === 'active' ? '' : 'off'}">
-        <div><b>${esc(l.player.name)}</b><small>${l.status} · 🪙 ${l.price} · ${l.player.rating}</small></div>
+        <div><b>${esc(l.player.name)}</b><small>${l.status} · ${l.currency === 'gold' ? '🥇' : '🪙'} ${l.price} · ${l.player.rating}</small></div>
         ${l.status === 'active' ? `<button class="btn small danger" data-admin="cancelListing" data-id="${l.id}">Bekor</button>` : ''}
       </div>`).join('') || '<div class="empty">Sotuvda hech narsa yo\'q</div>'}</div>`;
 }
@@ -394,7 +399,7 @@ const FORMS = {
 
   async listing(form) {
     const f = readForm(form);
-    await api('/admin/market', { method: 'POST', body: { playerId: f.playerId, price: f.price }, key: newKey() });
+    await api('/admin/market', { method: 'POST', body: { playerId: f.playerId, price: f.price, currency: f.currency }, key: newKey() });
     toast("Sotuvga qo'yildi ✅");
     reload();
   },

@@ -9,10 +9,10 @@ async function secReferral() {
     <h3>Taklif bonusi</h3>
     <p class="muted">Do'stini taklif qilib, botga birinchi marta kirgan har bir yangi user uchun taklif qilgan kishiga beriladigan coin.</p>
     <form class="admin-form" data-admin-form="referralSettings">
-      ${field('reward', 'Har bir taklif uchun bonus (coin)', s.reward, 'number')}
+      ${field('reward', 'Har bir taklif uchun bonus (oltin coin)', s.reward, 'number')}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
-    <div class="row-card"><div><b>${Number(s.reward).toLocaleString('uz-UZ')} coin</b><small>Joriy bonus · 0 bo'lsa bonus berilmaydi</small></div></div>`;
+    <div class="row-card"><div><b>${Number(s.reward).toLocaleString('uz-UZ')} oltin coin</b><small>Joriy bonus · 0 bo'lsa bonus berilmaydi</small></div></div>`;
 }
 
 Object.assign(FORMS, {

@@ -1,4 +1,4 @@
-const { parseCurrency, spend } = require('./currency');
+const { spend } = require('./currency');
 const Boost = require('../models/Boost');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
@@ -38,8 +38,8 @@ async function inventory(userId) {
   };
 }
 
-async function buy({ userId, boostId, currency, idempotencyKey }) {
-  const cur = parseCurrency(currency);
+async function buy({ userId, boostId, idempotencyKey }) {
+  const cur = 'coin'; // kuchaytirgichlar faqat coin bilan
   return runIdempotent({
     key: idempotencyKey,
     type: 'boost_buy',

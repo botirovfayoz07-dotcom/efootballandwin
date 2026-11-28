@@ -1,4 +1,4 @@
-const { parseCurrency, spend } = require('./currency');
+const { spend } = require('./currency');
 const MarketListing = require('../models/MarketListing');
 const Player = require('../models/Player');
 const User = require('../models/User');
@@ -18,12 +18,12 @@ async function listActive() {
     .map((l) => ({
       id: String(l._id),
       price: l.price,
+      currency: l.currency || 'coin',
       player: serializePlayer(byId.get(String(l.player))),
     }));
 }
 
-async function buyListing({ userId, listingId, currency, idempotencyKey }) {
-  const cur = parseCurrency(currency);
+async function buyListing({ userId, listingId, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
     type: 'market_buy',
@@ -36,6 +36,7 @@ async function buyListing({ userId, listingId, currency, idempotencyKey }) {
         { new: false, session }
       );
       if (!listing) throw new AppError(409, "Bu o'yinchi sotilgan yoki mavjud emas");
+      const cur = listing.currency || 'coin'; // sotuvdagi valyuta (admin tanlagan)
 
       const already = await OwnedPlayer.exists({ owner: userId, player: listing.player }).session(session);
       if (already) throw new AppError(409, "Bu o'yinchi sizda allaqachon bor");

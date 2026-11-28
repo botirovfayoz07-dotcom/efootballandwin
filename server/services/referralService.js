@@ -4,7 +4,7 @@ const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 const { getStartValues } = require('./generalSettings');
 
-const DEFAULT_REWARD = 100; // standart: har bir taklif qilingan yangi user uchun coin
+const DEFAULT_REWARD = 100; // standart: har bir taklif qilingan yangi user uchun oltin coin
 const REWARD_RANGE = [0, 10000000];
 
 async function getReferralReward() {
@@ -53,12 +53,12 @@ async function handleReferral({ inviteeTg, referrerTg }) {
         { session }
       );
       if (reward > 0) {
-        await User.updateOne({ _id: referrer._id }, { $inc: { coins: reward } }, { session });
+        await User.updateOne({ _id: referrer._id }, { $inc: { goldCoins: reward } }, { session });
       }
 
       return {
-        coinsDelta: reward,
-        meta: { inviteeTg, referrerTg },
+        coinsDelta: 0,
+        meta: { inviteeTg, referrerTg, currency: 'gold', amount: reward },
         result: { rewarded: reward > 0, referrerId: String(referrer._id), amount: reward },
       };
     },

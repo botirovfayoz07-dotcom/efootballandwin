@@ -26,4 +26,9 @@ function credit(user, currency, amount) {
   user[cur.field] = (user[cur.field] || 0) + amount;
 }
 
-module.exports = { CURRENCIES, parseCurrency, spend, credit };
+// Pack valyutasi kategoriyadan: standart (box) — coin, qolganlari — oltin coin
+const packCurrency = (pack) => (pack.category === 'box' ? 'coin' : 'gold');
+// Sotuvdagi o'yinchi uchun standart valyuta (admin o'zgartirishi mumkin)
+const defaultListingCurrency = (playerCategory) => (playerCategory === 'box' ? 'coin' : 'gold');
+
+module.exports = { CURRENCIES, parseCurrency, spend, credit, packCurrency, defaultListingCurrency };

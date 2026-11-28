@@ -22,12 +22,10 @@ async function renderBoostShop() {
 }
 
 async function buyBoost(id, price, name) {
-  const cur = await askCurrency(price);
-  if (!cur) return;
-  const label = cur === 'gold' ? 'oltin coin' : 'coin';
-  const ok = await confirmDialog(`${name} — ${Number(price).toLocaleString('uz-UZ')} ${label}. Sotib olasizmi?`);
+  if (state.me.coins < price) return toast('Coin yetarli emas');
+  const ok = await confirmDialog(`${name} — ${Number(price).toLocaleString('uz-UZ')} coin. Sotib olasizmi?`);
   if (!ok) return;
-  const r = await api('/boost/buy', { method: 'POST', body: { boostId: id, currency: cur }, key: newKey() });
+  const r = await api('/boost/buy', { method: 'POST', body: { boostId: id }, key: newKey() });
   state.me.coins = r.coins;
   state.me.goldCoins = r.goldCoins ?? state.me.goldCoins;
   toast('Sotib olindi ✅');

@@ -8,7 +8,7 @@ const { runIdempotent } = require('./idempotency');
 const { serializePlayer } = require('./serializers');
 const { recalcUsers } = require('./pointsService');
 const Country = require('../models/Country');
-const { parseCurrency, spend } = require('./currency');
+const { spend, packCurrency } = require('./currency');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
@@ -60,6 +60,7 @@ async function listPacks({ category, userId }) {
     const availableCount = p.entries.filter((e) => active.has(String(e.player)) && !owned.has(String(e.player))).length;
     return {
       availableCount,
+      currency: packCurrency(p),
       id: String(p._id),
       name: p.name,
       category: p.category,
@@ -90,6 +91,7 @@ async function getPackDetails(packId) {
   return {
     id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
     price5: pack.price5 ?? null, price10: pack.price10 ?? null,
+    currency: packCurrency(pack),
     players,
     flags: await countryFlags(players.map((p) => p.country)),
   };
@@ -131,9 +133,8 @@ async function pickDrops(pack, userId, count, session) {
   return picked;
 }
 
-async function openPack({ userId, packId, useBonus, count = 1, currency, idempotencyKey }) {
+async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey }) {
   if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Ochish soni 1, 5 yoki 10 bo'lishi kerak");
-  const cur = parseCurrency(currency);
 
   return runIdempotent({
     key: idempotencyKey,
@@ -142,6 +143,7 @@ async function openPack({ userId, packId, useBonus, count = 1, currency, idempot
     run: async (session) => {
       const pack = await Pack.findById(packId).session(session);
       if (!pack || !pack.isActive) throw new AppError(404, 'Pack topilmadi');
+      const cur = packCurrency(pack);
 
       const user = await User.findById(userId).session(session);
       if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
@@ -180,6 +182,7 @@ async function openPack({ userId, packId, useBonus, count = 1, currency, idempot
           flags,
           coins: user.coins,
           goldCoins: user.goldCoins || 0,
+          currency: cur,
         },
       };
     },

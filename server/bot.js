@@ -16,7 +16,7 @@ function createBot() {
         if (result?.rewarded) {
           await ctx.telegram.sendMessage(
             referrerTg,
-            `🎉 Do'stingiz klubga qo'shildi! Sizga ${result.amount} coin berildi.`
+            `🎉 Do'stingiz klubga qo'shildi! Sizga ${result.amount} oltin coin berildi.`
           ).catch(() => {});
         }
       } catch (err) {
@@ -39,7 +39,7 @@ function createBot() {
 
     await ctx.reply(
       `🎁 <b>Do'stlaringizni taklif qiling!</b>\n` +
-        `Har bir taklif qilgan do'stingiz uchun sizga <b>${reward} coin</b> beriladi.\n\n` +
+        `Har bir taklif qilgan do'stingiz uchun sizga <b>${reward} oltin coin</b> beriladi.\n\n` +
         `🔗 Taklif havolangiz:\n<code>${inviteLink}</code>`,
       {
         parse_mode: 'HTML',

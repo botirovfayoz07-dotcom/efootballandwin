@@ -167,7 +167,7 @@ router.get('/users/:id/players', asyncHandler(async (req, res) => {
 /* ----- Market ----- */
 router.get('/market', asyncHandler(async (req, res) => {
   const listings = await MarketListing.find().sort({ createdAt: -1 }).limit(200).populate('player').lean();
-  res.json(listings.filter((l) => l.player).map((l) => ({ id: String(l._id), status: l.status, price: l.price, player: serializePlayer(l.player) })));
+  res.json(listings.filter((l) => l.player).map((l) => ({ id: String(l._id), status: l.status, price: l.price, currency: l.currency || 'coin', player: serializePlayer(l.player) })));
 }));
 
 router.post('/market', asyncHandler(async (req, res) => {
@@ -175,6 +175,7 @@ router.post('/market', asyncHandler(async (req, res) => {
     actorId: req.user._id,
     playerId: req.body.playerId,
     price: Number(req.body.price),
+    currency: req.body.currency,
     idempotencyKey: idempotencyKey(req),
   }));
 }));

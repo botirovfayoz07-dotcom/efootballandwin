@@ -14,7 +14,6 @@ router.post('/:listingId/buy', asyncHandler(async (req, res) => {
   res.json(await marketService.buyListing({
     userId: req.user._id,
     listingId: req.params.listingId,
-    currency: req.body?.currency,
     idempotencyKey: idempotencyKey(req),
   }));
 }));
