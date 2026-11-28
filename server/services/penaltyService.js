@@ -7,6 +7,7 @@ const MatchQueue = require('../models/MatchQueue');
 const Friendship = require('../models/Friendship');
 const PenaltyChallenge = require('../models/PenaltyChallenge');
 const { isOnline } = require('./friendService');
+const { mediaUrl } = require('./mediaService');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const { AppError } = require('../errors');
 const { penaltyOrder, isOutOfPosition, OUT_OF_POSITION_PENALTY } = require('./formationLayout');
@@ -120,7 +121,7 @@ function decideWinner(kicks, s) {
 
 /* ---------- Tomon ma'lumoti ---------- */
 const playerSnap = (p) => ({
-  name: p.name, code: p.code, position: p.position, rating: p.rating, mood: p.mood || 'Normal', photoUrl: p.photoUrl,
+  name: p.name, code: p.code, position: p.position, rating: p.rating, mood: p.mood || 'Normal', photoUrl: mediaUrl('player', p._id, p.photoUrl),
   outOfPosition: !!p.outOfPosition,
 });
 

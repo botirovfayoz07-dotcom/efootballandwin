@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
+const { mediaUrl } = require('./mediaService');
 const Pack = require('../models/Pack');
 const Player = require('../models/Player');
 const User = require('../models/User');
@@ -90,7 +91,7 @@ async function countryFlags(names, session) {
   if (!unique.length) return {};
   const q = Country.find({ name: { $in: unique } }).select('name flagUrl');
   const list = await (session ? q.session(session) : q).lean();
-  return Object.fromEntries(list.filter((c) => c.flagUrl).map((c) => [c.name, c.flagUrl]));
+  return Object.fromEntries(list.filter((c) => c.flagUrl).map((c) => [c.name, mediaUrl('flag', c._id, c.flagUrl)]));
 }
 
 async function getPackDetails(packId, userId) {

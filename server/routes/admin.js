@@ -23,6 +23,14 @@ router.use(requireAuth, requireAdmin);
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
+const { isMediaUrl } = require('../services/mediaService');
+
+// Forma ro'yxatdagi rasm havolasini qaytarib yuborsa — rasm o'zgarmagan, qayta yozilmaydi
+const playerBody = (body) => {
+  const b = { ...(body || {}) };
+  if (isMediaUrl(b.photoUrl)) delete b.photoUrl;
+  return b;
+};
 
 /* ----- O'yinchilar katalogi ----- */
 router.get('/players', asyncHandler(async (req, res) => {
@@ -33,14 +41,14 @@ router.get('/players', asyncHandler(async (req, res) => {
 
 router.post('/players', asyncHandler(async (req, res) => {
   const code = await admin.nextPlayerCode();
-  const player = await Player.create({ ...pick(req.body, PLAYER_FIELDS), code });
+  const player = await Player.create({ ...pick(playerBody(req.body), PLAYER_FIELDS), code });
   res.status(201).json(serializePlayer(player));
 }));
 
 router.put('/players/:id', asyncHandler(async (req, res) => {
   const player = await Player.findById(req.params.id);
   if (!player) throw new AppError(404, "O'yinchi topilmadi");
-  Object.assign(player, pick(req.body, PLAYER_FIELDS));
+  Object.assign(player, pick(playerBody(req.body), PLAYER_FIELDS));
   await player.save();
   // O'yinchi bali o'zgarsa, uning egalari reytingi ham yangilanadi
   await pointsService.recalcForPlayer(player._id);

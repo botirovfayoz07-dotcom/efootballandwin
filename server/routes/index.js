@@ -13,8 +13,10 @@ const boostRoutes = require('./boost');
 const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
 const friendRoutes = require('./friends');
+const mediaRoutes = require('./media');
 
 const router = express.Router();
+router.use('/media', mediaRoutes);
 router.use('/', meRoutes);
 router.use('/packs', packRoutes);
 router.use('/club', clubRoutes);

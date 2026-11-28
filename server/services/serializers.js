@@ -1,9 +1,11 @@
+const { mediaUrl } = require('./mediaService');
+
 function serializePlayer(p) {
   return {
     id: String(p._id),
     code: p.code,
     name: p.name,
-    photoUrl: p.photoUrl,
+    photoUrl: mediaUrl('player', p._id, p.photoUrl),
     club: p.club,
     country: p.country,
     position: p.position,
