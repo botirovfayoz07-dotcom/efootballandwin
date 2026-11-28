@@ -29,16 +29,23 @@ Object.assign(SECTIONS, { general: 'Umumiy' });
 Object.assign(SECTION_RENDER, { general: secGeneral });
 
 async function secGeneral() {
-  const s = await api('/admin/general-settings');
+  const [s, packs] = await Promise.all([api('/admin/general-settings'), api('/admin/packs')]);
   adminBody().innerHTML = `
-    <h3>Yangi user coini</h3>
-    <p class="muted">Botga yangi kirgan (birinchi marta ro'yxatdan o'tgan) foydalanuvchiga beriladigan boshlang'ich coin. Botga birinchi /start uchun alohida bonus ham bor.</p>
+    <h3>Yangi user sovg'alari</h3>
+    <p class="muted">Botga birinchi marta kirgan foydalanuvchiga beriladigan boshlang'ich balans va bepul pack ochishlar.</p>
     <form class="admin-form" data-admin-form="generalSettings">
       ${field('startCoins', "Boshlang'ich coin", s.startCoins, 'number')}
       ${field('startGoldCoins', "Boshlang'ich oltin coin", s.startGoldCoins, 'number')}
+      <label class="field"><span>Bepul ochish uchun pack</span>
+        <select name="startPackId">
+          <option value="">— yo'q —</option>
+          ${packs.map((p) => `<option value="${p.id}" ${p.id === s.startPackId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+        </select></label>
+      ${field('startPackCount', 'Bepul ochishlar soni', s.startPackCount, 'number')}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
-    <div class="row-card"><div><b>${Number(s.startCoins).toLocaleString('uz-UZ')} coin · ${Number(s.startGoldCoins).toLocaleString('uz-UZ')} oltin</b><small>Joriy boshlang'ich balans</small></div></div>`;
+    <div class="row-card"><div><b>${Number(s.startCoins).toLocaleString('uz-UZ')} coin · ${Number(s.startGoldCoins).toLocaleString('uz-UZ')} oltin</b><small>Joriy boshlang'ich balans</small></div></div>
+    <div class="row-card"><div><b>${s.startPackId ? s.startPackCount + ' ta bepul ochish' : 'Bepul ochish yo\'q'}</b><small>${s.startPackId ? esc((packs.find((p) => p.id === s.startPackId) || {}).name || '') : ''}</small></div></div>`;
 }
 
 /* ---------- Kategoriya tanlash (pack va o'yinchi uchun) ---------- */
@@ -58,7 +65,10 @@ function categorySelect(name, label, current) {
 Object.assign(FORMS, {
   async generalSettings(form) {
     const f = readForm(form);
-    const r = await api('/admin/general-settings', { method: 'PUT', body: { startCoins: f.startCoins, startGoldCoins: f.startGoldCoins } });
+    const r = await api('/admin/general-settings', {
+      method: 'PUT',
+      body: { startCoins: f.startCoins, startGoldCoins: f.startGoldCoins, startPackId: f.startPackId || '', startPackCount: f.startPackCount ?? 0 },
+    });
     toast(`Boshlang'ich coin saqlandi: ${Number(r.startCoins).toLocaleString('uz-UZ')} ✅`);
     reload();
   },

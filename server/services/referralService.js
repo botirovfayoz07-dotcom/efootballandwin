@@ -2,7 +2,7 @@ const User = require('../models/User');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
-const { getStartValues } = require('./generalSettings');
+const { getStartValues, startBonusPacks } = require('./generalSettings');
 
 const DEFAULT_REWARD = 100; // standart: har bir taklif qilingan yangi user uchun oltin coin
 const REWARD_RANGE = [0, 10000000];
@@ -49,7 +49,7 @@ async function handleReferral({ inviteeTg, referrerTg }) {
     run: async (session) => {
       const start = await getStartValues();
       await User.create(
-        [{ telegramId: inviteeTg, referredBy: referrer._id, coins: start.startCoins, goldCoins: start.startGoldCoins }],
+        [{ telegramId: inviteeTg, referredBy: referrer._id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) }],
         { session }
       );
       if (reward > 0) {
