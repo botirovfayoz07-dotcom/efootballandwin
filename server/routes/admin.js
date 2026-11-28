@@ -11,6 +11,7 @@ const referralService = require('../services/referralService');
 const generalSettings = require('../services/generalSettings');
 const pointsService = require('../services/pointsService');
 const newsBroadcast = require('../services/newsBroadcastService');
+const notify = require('../services/notifyService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
@@ -90,13 +91,17 @@ router.delete('/packs/:id', asyncHandler(async (req, res) => {
 
 // Bonus pack berish — body: { userId, quantity }
 router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
-  res.json(await admin.grantBonusPack({
+  const quantity = Math.max(1, Math.min(100, Number(req.body.quantity) || 1));
+  const result = await admin.grantBonusPack({
     actorId: req.user._id,
     targetId: req.body.userId,
     packId: req.params.id,
-    quantity: Math.max(1, Math.min(100, Number(req.body.quantity) || 1)),
+    quantity,
     idempotencyKey: idempotencyKey(req),
-  }));
+  });
+  const pack = await Pack.findById(req.params.id).select('name').lean();
+  if (pack) notify.notifyPackGift(req.body.userId, pack.name, quantity);
+  res.json(result);
 }));
 
 /* ----- Foydalanuvchilar ----- */
@@ -108,24 +113,32 @@ router.get('/users', asyncHandler(async (req, res) => {
 
 // Balans o'zgartirish — body: { coinsDelta?, pointsDelta? }
 router.patch('/users/:id/balance', asyncHandler(async (req, res) => {
-  res.json(await admin.adjustBalance({
+  const coinsDelta = Number(req.body.coinsDelta) || 0;
+  const goldDelta = Number(req.body.goldDelta) || 0;
+  const result = await admin.adjustBalance({
     actorId: req.user._id,
     targetId: req.params.id,
-    coinsDelta: Number(req.body.coinsDelta) || 0,
-    goldDelta: Number(req.body.goldDelta) || 0,
+    coinsDelta,
+    goldDelta,
     pointsDelta: Number(req.body.pointsDelta) || 0,
     idempotencyKey: idempotencyKey(req),
-  }));
+  });
+  // Faqat qo'shish (sovg'a) haqida xabar; ayirish bo'lsa xabar yo'q
+  notify.notifyCoinGift(req.params.id, { coins: coinsDelta, gold: goldDelta });
+  res.json(result);
 }));
 
 // O'yinchi berish — body: { playerId }
 router.post('/users/:id/players', asyncHandler(async (req, res) => {
-  res.json(await admin.grantPlayer({
+  const result = await admin.grantPlayer({
     actorId: req.user._id,
     targetId: req.params.id,
     playerId: req.body.playerId,
     idempotencyKey: idempotencyKey(req),
-  }));
+  });
+  const player = await Player.findById(req.body.playerId).select('name').lean();
+  if (player) notify.notifyPlayerGift(req.params.id, player.name);
+  res.json(result);
 }));
 
 router.delete('/users/:id/players/:ownedId', asyncHandler(async (req, res) => {
