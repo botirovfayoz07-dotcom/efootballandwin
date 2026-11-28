@@ -1,11 +1,11 @@
 // Rasmlar (o'yinchi foto, davlat bayrog'i) ma'lumotlar bazasida data URL ko'rinishida saqlanadi.
-// API javoblarida esa ularning o'rniga qisqa havola beriladi: brauzer uni keshlaydi va javoblar yengil bo'ladi.
-const DATA_RE = /^data:(image\/[a-z+]+);base64,(.+)$/;
+// API javoblarida esa qisqa havola beriladi: /api/media/... — brauzer uni keshlaydi.
+// Base64 ichidagi bo'shliq/yangi qatorlarga chidamli (ba'zi manbalar 76 belgidan keyin qator tashlaydi).
+const DATA_RE = /^data:(image\/[a-z+.-]+);base64,([\s\S]+)$/;
 
-// raw — bazadagi qiymat. Data URL bo'lsa, media havolasiga almashtiriladi; https havola bo'lsa — o'zi.
 function mediaUrl(kind, id, raw) {
   if (!raw) return '';
-  if (!DATA_RE.test(raw)) return raw;
+  if (!/^data:image\//.test(raw)) return raw; // https havola yoki boshqa qiymat — o'zgarishsiz
   // ?v= — rasm o'zgarsa, keshdagi eski nusxa ishlatilmasligi uchun
   return `/api/media/${kind}/${String(id)}?v=${raw.length}`;
 }

@@ -25,7 +25,13 @@
         }
         d.textContent += t + '\n';
       }
-      window.addEventListener('error', function (e) { show('JS xato: ' + e.message + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')'); });
+      window.addEventListener('error', function (e) {
+        if (e.target && e.target.tagName === 'IMG') {
+          show('Rasm yuklanmadi: ' + String(e.target.getAttribute('src') || '').slice(0, 120));
+          return;
+        }
+        show('JS xato: ' + e.message + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')');
+      }, true);
       window.addEventListener('unhandledrejection', function (e) { show('So\'rov xatosi: ' + (e.reason && (e.reason.message || e.reason))); });
     })();
   </script>

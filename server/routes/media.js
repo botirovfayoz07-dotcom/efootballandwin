@@ -9,11 +9,13 @@ const { asyncHandler } = require('../utils/asyncHandler');
 const router = express.Router();
 
 function send(res, raw) {
-  const m = DATA_RE.exec(raw || '');
+  const m = DATA_RE.exec(String(raw || '').trim());
   if (!m) return res.status(404).end();
+  const bytes = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
   res.set('Content-Type', m[1]);
+  res.set('Content-Length', String(bytes.length));
   res.set('Cache-Control', 'public, max-age=86400');
-  return res.end(Buffer.from(m[2], 'base64'));
+  return res.end(bytes);
 }
 
 router.get('/player/:id', asyncHandler(async (req, res) => {
