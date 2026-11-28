@@ -57,6 +57,9 @@ const penaltyMatchSchema = new Schema(
     endAt: { type: Date, required: true, index: true },
     kickDurationMs: { type: Number, required: true },
     forfeit: { type: Boolean, default: false }, // biror jamoada tepadigan futbolchi qolmagan
+    status: { type: String, enum: ['lobby', 'live'], default: 'live' }, // lobby — tayyorgarlik bosqichi
+    lobbyEndsAt: { type: Date, default: null },
+    ready: { type: [Boolean], default: [false, false] },
     playedAt: { type: Date, default: Date.now, index: true },
   },
   { timestamps: true }

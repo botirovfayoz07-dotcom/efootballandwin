@@ -77,3 +77,25 @@
   .pl-label { font-size: 9px; }
   .banner { font-size: 32px; }
 }
+
+/* Tayyorgarlik ekrani */
+.stadium.lobby { justify-content: flex-start; overflow-y: auto; }
+.lobby-body { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 10px; padding: 12px 4px 24px; }
+.lobby-body h3 { text-align: center; color: var(--gold); margin: 6px 0 0; }
+.lobby-body h4 { color: var(--gold-2); margin-top: 6px; }
+.lobby-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lobby-team { display: flex; flex-direction: column; align-items: center; gap: 4px; background: rgba(0,0,0,.3); border: 1px solid var(--line); border-radius: 14px; padding: 10px 8px; min-width: 0; text-align: center; font-size: 12px; }
+.lobby-team .avatar { width: 40px; height: 40px; font-size: 15px; }
+.lobby-team b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order { list-style: none; width: 100%; margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.order li { display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 4px; background: rgba(255,255,255,.06); border-radius: 8px; padding: 3px 5px; text-align: left; }
+.order li small { grid-column: 2; color: var(--muted); font-size: 10px; }
+.kn { font-weight: 900; color: var(--gold); font-size: 13px; text-align: center; }
+.kname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-status { text-align: center; font-size: 14px; color: var(--gold-2); }
+.lobby-status b { font-size: 20px; color: var(--gold); }
+.pairs { display: flex; flex-direction: column; gap: 4px; }
+.pair { display: grid; grid-template-columns: 44px 1fr 48px; align-items: center; gap: 6px; background: rgba(0,0,0,.28); border-radius: 10px; padding: 6px 8px; font-size: 12px; }
+.pair .pn { font-weight: 900; color: var(--gold); }
+.pair .pt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pair .pc { text-align: right; font-weight: 900; color: #7cc7ff; }

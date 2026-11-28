@@ -49,7 +49,7 @@ function lineupStatus() {
   if (filled < MIN_LINEUP) hint = `Kamida ${MIN_LINEUP} ta o'yinchi kerak`;
   else if (!gkAtZero) hint = "Darvozabon (GK) 1-o'rinda bo'lsin";
   else if (gkCount !== 1) hint = 'Aynan bitta darvozabon bo\'lsin';
-  else hint = '✅ Lineup faol';
+  else hint = '✅ Faol · avtomatik saqlanadi';
   return { filled, ready: filled >= MIN_LINEUP && gkAtZero && gkCount === 1, hint };
 }
 
@@ -84,7 +84,6 @@ function paintClub() {
 
     <div class="lineup-bar ${st.ready ? 'active' : ''}">
       <span>${st.filled}/11 · ${st.hint}</span>
-      <button class="btn small" data-club="save" ${st.ready ? '' : 'disabled'}>Lineupni saqlash</button>
     </div>
 
     <h3 class="section-title">Zaxira (${bench.length}) — bosib o'ringa qo'ying</h3>
@@ -122,6 +121,7 @@ function setFormation(f) {
   CLUB.formation = f;
   CLUB.slots = next;
   paintClub();
+  autoSave();
 }
 
 function openSlotSheet(i) {
@@ -147,6 +147,7 @@ function placeAt(i, ownedId) {
   CLUB.slots[i] = ownedId;
   closeSheet();
   paintClub();
+  autoSave();
 }
 
 function benchQuickPlace(ownedId) {
@@ -158,15 +159,25 @@ function benchQuickPlace(ownedId) {
   placeAt(idx, ownedId);
 }
 
-async function saveLineup() {
-  const entries = CLUB.slots
-    .map((id, slot) => (id ? { ownedId: id, slot } : null))
-    .filter(Boolean);
-  await api('/club/lineup', { method: 'PUT', body: { lineup: entries, formation: CLUB.formation } });
-  CLUB.data.lineup = entries;
-  CLUB.data.formation = CLUB.formation;
-  toast('Lineup saqlandi ✅');
-  paintClub();
+let SAVE_CHAIN = Promise.resolve();
+
+// Tarkib to'liq bo'lsa, o'zgarish darhol serverga yoziladi. To'liq bo'lmasa — oxirgi to'g'ri tarkib saqlanib turadi.
+function autoSave() {
+  SAVE_CHAIN = SAVE_CHAIN.then(async () => {
+    const st = lineupStatus();
+    if (!st.ready) return;
+    const entries = CLUB.slots
+      .map((id, slot) => (id ? { ownedId: id, slot } : null))
+      .filter(Boolean);
+    try {
+      await api('/club/lineup', { method: 'PUT', body: { lineup: entries, formation: CLUB.formation } });
+      CLUB.data.lineup = entries;
+      CLUB.data.formation = CLUB.formation;
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  return SAVE_CHAIN;
 }
 
 document.addEventListener('click', async (e) => {
@@ -178,9 +189,8 @@ document.addEventListener('click', async (e) => {
       case 'formation': return setFormation(id);
       case 'slot': return openSlotSheet(Number(id));
       case 'place': return placeAt(Number(el.dataset.index), id);
-      case 'remove': CLUB.slots[Number(id)] = null; closeSheet(); return paintClub();
+      case 'remove': CLUB.slots[Number(id)] = null; closeSheet(); paintClub(); return autoSave();
       case 'bench': return benchQuickPlace(id);
-      case 'save': return saveLineup();
     }
   } catch (err) {
     toast(err.message);

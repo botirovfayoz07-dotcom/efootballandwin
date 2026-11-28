@@ -14,6 +14,7 @@ const PENALTY_FIELDS = [
   ['countdownMs', 'Boshlanish sanog‘i (ms)', ''],
   ['winRankingPoints', "G'alaba reyting ballari", 'G‘alaba uchun'],
   ['lossRankingPoints', "Mag'lubiyat reyting ballari", 'Mag‘lubiyat uchun'],
+  ['lobbyMs', 'Tayyorgarlik vaqti (ms)', '60000 = 60 soniya'],
 ];
 
 // Jadval: foizlar namunasi (joriy sozlamalar bo'yicha)
@@ -39,7 +40,7 @@ async function secPenaltySettings() {
         ${PENALTY_FIELDS.slice(3, 6).map(([k, l]) => field(k, l, s[k], 'number')).join('')}
       </div>
       <div class="row">
-        ${PENALTY_FIELDS.slice(6, 10).map(([k, l]) => field(k, l, s[k], 'number')).join('')}
+        ${PENALTY_FIELDS.slice(6, 11).map(([k, l]) => field(k, l, s[k], 'number')).join('')}
       </div>
       ${check('animationsEnabled', 'Animatsiyalar yoqilgan', s.animationsEnabled)}
       <button class="btn full" type="submit">Saqlash</button>

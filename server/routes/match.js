@@ -30,6 +30,10 @@ router.get('/active', asyncHandler(async (req, res) => {
   res.json(await penalty.activeMatch(req.user._id));
 }));
 
+router.post('/:matchId/ready', asyncHandler(async (req, res) => {
+  res.json(await penalty.setReady(req.user._id, req.params.matchId));
+}));
+
 router.get('/:matchId', asyncHandler(async (req, res) => {
   res.json(await penalty.matchView(req.user._id, req.params.matchId));
 }));

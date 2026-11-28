@@ -208,17 +208,86 @@ function stadiumShell() {
   </div>`;
 }
 
+// Tayyorgarlik ekrani (lobby): raqibni ko'rish, zarba tartibi va tahlil
+function lobbyShell() {
+  return `<div class="stadium lobby">
+    <div class="lobby-body" id="lobbyBody"><div class="loading">Yuklanmoqda…</div></div>
+    <button class="sk-close" id="skClose">✕</button>
+  </div>`;
+}
+
+function lobbyTeam(s, i) {
+  return `<div class="lobby-team">
+    <div class="avatar" data-avatar="${esc(s.user)}">${letter(s.username || s.firstName)}</div>
+    <b>${esc(s.clubName)}</b>
+    <small class="muted">${esc(s.username ? '@' + s.username : s.firstName)}</small>
+    <ol class="order">${s.kickers.map((k, j) => `
+      <li><span class="kn">${i === 0 ? 2 * j + 1 : 2 * j + 2}</span>
+        <span class="kname">${esc(k.name)}</span>
+        <small>${esc(k.position)} · ${k.rating}</small></li>`).join('')}
+    </ol>
+  </div>`;
+}
+
+function paintLobby(v, matchId) {
+  const body = $('#lobbyBody');
+  if (!body) return;
+  const offset = v.serverTime - Date.now();
+  const left = Math.max(0, Math.ceil((Date.parse(v.lobbyEndsAt) - (Date.now() + offset)) / 1000));
+  const readyCount = v.ready.filter(Boolean).length;
+  const myReady = v.ready[v.myIndex];
+
+  body.innerHTML = `
+    <h3>Match tayyorgarligi</h3>
+    <div class="lobby-teams">${v.sides.map(lobbyTeam).join('')}</div>
+    <div class="lobby-status">⏱ <b>${left}</b> soniya · tayyor: ${readyCount}/2</div>
+    ${myReady
+      ? '<button class="btn full" disabled>⏳ Raqib kutilmoqda…</button>'
+      : `<button class="btn full" data-pen="ready" data-id="${matchId}">✅ Tayyorman</button>`}
+    <h4>Zarbalar tahlili (birinchi raundlar)</h4>
+    <div class="pairs">${v.pairings.map((p) => `
+      <div class="pair">
+        <span class="pn">${p.n}-chi</span>
+        <span class="pt">${esc(p.shooter)} (${p.shooterRating}) → ${esc(p.gk)} (${p.gkRating})</span>
+        <span class="pc">${p.saveChance}%</span>
+      </div>`).join('')}
+    </div>
+    <p class="muted" style="text-align:center">Ko'rsatilgan foiz — darvozabon qaytarish ehtimoli.</p>`;
+  hydrateAvatars();
+}
+
 async function openStadium(matchId) {
   PEN.id = matchId;
-  $('#fx').innerHTML = stadiumShell();
+  $('#fx').innerHTML = lobbyShell();
   $('#skClose').onclick = closeStadium;
   try {
-    await runStadium(matchId);
+    while (PEN.id === matchId) {
+      const v = await api(`/match/${matchId}`);
+      if (v.status === 'live') {
+        $('#fx').innerHTML = stadiumShell();
+        $('#skClose').onclick = closeStadium;
+        return await runStadium(matchId);
+      }
+      paintLobby(v, matchId);
+      await sleep(1000);
+    }
   } catch (err) {
     if (PEN.id === matchId) toast(err.message);
     closeStadium();
   }
 }
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-pen="ready"]');
+  if (!el) return;
+  try {
+    const v = await api(`/match/${el.dataset.id}/ready`, { method: 'POST' });
+    paintLobby(v, el.dataset.id);
+    if (v.ready.every(Boolean)) toast('Ikkalasi tayyor, match boshlanmoqda ⚽');
+  } catch (err) {
+    toast(err.message);
+  }
+});
 
 function closeStadium() {
   PEN.id = null;
