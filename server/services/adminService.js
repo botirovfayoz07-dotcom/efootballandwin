@@ -1,4 +1,3 @@
-const mongoose = require('mongoose');
 const Player = require('../models/Player');
 const Pack = require('../models/Pack');
 const User = require('../models/User');
@@ -6,13 +5,14 @@ const OwnedPlayer = require('../models/OwnedPlayer');
 const MarketListing = require('../models/MarketListing');
 const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
+const { recalcUsers } = require('./pointsService');
 
 async function nextPlayerCode() {
   const last = await Player.findOne().sort({ code: -1 }).select('code').lean();
   return (last?.code || 0) + 1;
 }
 
-// Balans (coin/ball) o'zgartirish — manfiy bo'lishi mumkin, lekin balans 0 dan past tushmaydi
+// Coin — to'g'ridan-to'g'ri. Ball — bonusPoints orqali (o'yinchi ballaridan tashqari qo'shimcha)
 async function adjustBalance({ actorId, targetId, coinsDelta = 0, pointsDelta = 0, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
@@ -21,17 +21,19 @@ async function adjustBalance({ actorId, targetId, coinsDelta = 0, pointsDelta = 
     run: async (session) => {
       const user = await User.findById(targetId).session(session);
       if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
-      if (user.coins + coinsDelta < 0 || user.points + pointsDelta < 0) {
-        throw new AppError(400, "Balans manfiy bo'lib qolishi mumkin emas");
-      }
+      if (user.coins + coinsDelta < 0) throw new AppError(400, "Coin manfiy bo'lib qolishi mumkin emas");
+
       user.coins += coinsDelta;
-      user.points += pointsDelta;
+      user.bonusPoints = (user.bonusPoints || 0) + pointsDelta;
       await user.save({ session });
+      await recalcUsers([targetId], session);
+
+      const fresh = await User.findById(targetId).select('coins points').session(session).lean();
       return {
         coinsDelta,
         pointsDelta,
         meta: { targetId: String(targetId) },
-        result: { coins: user.coins, points: user.points },
+        result: { coins: fresh.coins, points: fresh.points },
       };
     },
   });
@@ -47,10 +49,15 @@ async function grantPlayer({ actorId, targetId, playerId, idempotencyKey }) {
       if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
       const player = await Player.findById(playerId).session(session);
       if (!player) throw new AppError(404, "O'yinchi topilmadi");
+
+      const exists = await OwnedPlayer.exists({ owner: targetId, player: playerId }).session(session);
+      if (exists) throw new AppError(409, "Bu o'yinchi foydalanuvchida allaqachon bor");
+
       const [owned] = await OwnedPlayer.create(
         [{ owner: targetId, player: playerId, source: 'admin', sourceRef: String(actorId) }],
         { session }
       );
+      await recalcUsers([targetId], session);
       return { meta: { targetId: String(targetId), playerId: String(playerId) }, result: { ownedId: String(owned._id) } };
     },
   });
@@ -65,6 +72,7 @@ async function revokePlayer({ actorId, targetId, ownedId, idempotencyKey }) {
       const owned = await OwnedPlayer.findOneAndDelete({ _id: ownedId, owner: targetId }, { session });
       if (!owned) throw new AppError(404, "Bu o'yinchi nusxasi topilmadi");
       await User.updateOne({ _id: targetId }, { $pull: { lineup: owned._id } }, { session });
+      await recalcUsers([targetId], session);
       return { meta: { targetId: String(targetId), ownedId: String(ownedId) }, result: { removed: true } };
     },
   });
@@ -91,7 +99,6 @@ async function grantBonusPack({ actorId, targetId, packId, quantity, idempotency
   });
 }
 
-// Bitta foydalanuvchining kolleksiyasini tozalash
 async function resetUserCollection({ actorId, targetId, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
@@ -100,12 +107,13 @@ async function resetUserCollection({ actorId, targetId, idempotencyKey }) {
     run: async (session) => {
       const { deletedCount } = await OwnedPlayer.deleteMany({ owner: targetId }, { session });
       await User.updateOne({ _id: targetId }, { $set: { lineup: [] } }, { session });
+      await recalcUsers([targetId], session);
       return { meta: { targetId: String(targetId) }, result: { deleted: deletedCount } };
     },
   });
 }
 
-// Hamma foydalanuvchilarning kolleksiyasini tozalash
+// Hamma kolleksiyalarni tozalash. Ballar faqat bonusPoints qoladi.
 async function resetAllCollections({ actorId, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
@@ -113,8 +121,45 @@ async function resetAllCollections({ actorId, idempotencyKey }) {
     userId: actorId,
     run: async (session) => {
       const { deletedCount } = await OwnedPlayer.deleteMany({}, { session });
-      await User.updateMany({}, { $set: { lineup: [] } }, { session });
+      await User.updateMany(
+        {},
+        [{ $set: { lineup: [], points: { $max: [0, { $ifNull: ['$bonusPoints', 0] }] } } }],
+        { session }
+      );
       return { meta: { scope: 'all' }, result: { deleted: deletedCount } };
+    },
+  });
+}
+
+// O'yinchini butunlay o'chirish: egalaridan olinadi, packlardan chiqariladi, sotuvdan olinadi
+async function deletePlayer({ actorId, playerId, idempotencyKey }) {
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'admin_delete_player',
+    userId: actorId,
+    run: async (session) => {
+      const player = await Player.findById(playerId).session(session);
+      if (!player) throw new AppError(404, "O'yinchi topilmadi");
+
+      const owned = await OwnedPlayer.find({ player: playerId }).select('_id owner').session(session).lean();
+      const ownedIds = owned.map((o) => o._id);
+      const owners = [...new Set(owned.map((o) => String(o.owner)))];
+
+      await OwnedPlayer.deleteMany({ player: playerId }, { session });
+      if (ownedIds.length) {
+        await User.updateMany({ lineup: { $in: ownedIds } }, { $pull: { lineup: { $in: ownedIds } } }, { session });
+      }
+      await Pack.updateMany({ 'entries.player': playerId }, { $pull: { entries: { player: playerId } } }, { session });
+      await Pack.updateMany(
+        { isActive: true, $expr: { $lt: [{ $size: '$entries' }, 6] } },
+        { $set: { isActive: false } },
+        { session }
+      );
+      await MarketListing.updateMany({ player: playerId, status: 'active' }, { $set: { status: 'cancelled' } }, { session });
+      await Player.deleteOne({ _id: playerId }, { session });
+      await recalcUsers(owners, session);
+
+      return { meta: { playerId: String(playerId) }, result: { deleted: true, removedFrom: owners.length } };
     },
   });
 }
@@ -127,10 +172,7 @@ async function createListing({ actorId, playerId, price, idempotencyKey }) {
     run: async (session) => {
       const player = await Player.findById(playerId).session(session);
       if (!player) throw new AppError(404, "O'yinchi topilmadi");
-      const [listing] = await MarketListing.create(
-        [{ player: playerId, price, listedBy: actorId }],
-        { session }
-      );
+      const [listing] = await MarketListing.create([{ player: playerId, price, listedBy: actorId }], { session });
       return { meta: { playerId: String(playerId), price }, result: { listingId: String(listing._id) } };
     },
   });
@@ -161,6 +203,7 @@ module.exports = {
   grantBonusPack,
   resetUserCollection,
   resetAllCollections,
+  deletePlayer,
   createListing,
   cancelListing,
 };

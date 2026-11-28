@@ -6,6 +6,7 @@ const OwnedPlayer = require('../models/OwnedPlayer');
 const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 const { serializePlayer } = require('./serializers');
+const { recalcUsers } = require('./pointsService');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
@@ -68,19 +69,23 @@ async function getPackDetails(packId) {
   return { id: String(pack._id), name: pack.name, category: pack.category, price: pack.price, players: await getPackPreview(pack) };
 }
 
-async function pickDrop(pack, session) {
+// Foydalanuvchida allaqachon bor o'yinchilar tushmaydi
+async function pickDrop(pack, userId, session) {
   const ids = pack.entries.map((e) => e.player);
   const players = await Player.find({ _id: { $in: ids }, isActive: true }).session(session);
   const byId = new Map(players.map((p) => [String(p._id), p]));
 
+  const owned = await OwnedPlayer.find({ owner: userId, player: { $in: ids } }).select('player').session(session).lean();
+  const ownedIds = new Set(owned.map((o) => String(o.player)));
+
   const pool = pack.entries
-    .filter((e) => byId.has(String(e.player)))
+    .filter((e) => byId.has(String(e.player)) && !ownedIds.has(String(e.player)))
     .map((e) => {
       const player = byId.get(String(e.player));
       return { player, weight: e.weight ?? dropWeight(player) };
     });
 
-  if (!pool.length) throw new AppError(409, "Packda faol o'yinchi yo'q");
+  if (!pool.length) throw new AppError(409, "Bu packdagi barcha o'yinchilar sizda allaqachon bor");
   return pickWeighted(pool);
 }
 
@@ -107,12 +112,13 @@ async function openPack({ userId, packId, useBonus, idempotencyKey }) {
         coinsDelta = -pack.price;
       }
 
-      const drop = await pickDrop(pack, session);
+      const drop = await pickDrop(pack, user._id, session);
       const [owned] = await OwnedPlayer.create(
         [{ owner: user._id, player: drop.player._id, source: useBonus ? 'bonus' : 'pack', sourceRef: String(pack._id) }],
         { session }
       );
       await user.save({ session });
+      await recalcUsers([user._id], session);
 
       return {
         coinsDelta,

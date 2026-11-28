@@ -13,5 +13,7 @@ const ownedPlayerSchema = new Schema(
 );
 
 ownedPlayerSchema.index({ owner: 1, createdAt: -1 });
+// Bir user bir o'yinchini faqat bir marta oladi
+ownedPlayerSchema.index({ owner: 1, player: 1 }, { unique: true });
 
 module.exports = mongoose.model('OwnedPlayer', ownedPlayerSchema);

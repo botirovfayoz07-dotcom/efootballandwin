@@ -5,6 +5,7 @@ const OwnedPlayer = require('../models/OwnedPlayer');
 const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 const { serializePlayer } = require('./serializers');
+const { recalcUsers } = require('./pointsService');
 
 async function listActive() {
   const listings = await MarketListing.find({ status: 'active' }).sort({ createdAt: -1 }).lean();
@@ -34,6 +35,9 @@ async function buyListing({ userId, listingId, idempotencyKey }) {
       );
       if (!listing) throw new AppError(409, "Bu o'yinchi sotilgan yoki mavjud emas");
 
+      const already = await OwnedPlayer.exists({ owner: userId, player: listing.player }).session(session);
+      if (already) throw new AppError(409, "Bu o'yinchi sizda allaqachon bor");
+
       const user = await User.findById(userId).session(session);
       if (user.coins < listing.price) throw new AppError(400, 'Coin yetarli emas');
       user.coins -= listing.price;
@@ -44,6 +48,7 @@ async function buyListing({ userId, listingId, idempotencyKey }) {
         [{ owner: userId, player: listing.player, source: 'market', sourceRef: String(listing._id) }],
         { session }
       );
+      await recalcUsers([userId], session);
 
       return {
         coinsDelta: -listing.price,

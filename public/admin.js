@@ -89,7 +89,8 @@ async function secPlayers() {
           <td>#${p.code}</td>
           <td>${esc(p.name)}<small>${esc(p.club)} · ${esc(p.position)}</small></td>
           <td>${p.rating}</td><td>${p.price}</td><td>${p.category}</td>
-          <td><button class="icon-btn sm" data-admin="playerEdit" data-id="${p.id}">✏️</button></td>
+          <td><button class="icon-btn sm" data-admin="playerEdit" data-id="${p.id}">✏️</button>
+          <button class="icon-btn sm" data-admin="playerDelete" data-id="${p.id}" title="O'chirish">🗑️</button></td>
         </tr>`).join('') || '<tr><td colspan="6">Bo\'sh</td></tr>'}
       </tbody>
     </table></div>`;
@@ -131,6 +132,7 @@ async function secPacks() {
         <div class="row-actions">
           <button class="icon-btn sm" data-admin="packEdit" data-id="${p.id}">✏️</button>
           <button class="icon-btn sm" data-admin="packGrant" data-id="${p.id}" title="Bonus berish">🎁</button>
+          <button class="icon-btn sm" data-admin="packDelete" data-id="${p.id}" title="O'chirish">🗑️</button>
         </div>
       </div>`).join('') || '<div class="empty">Pack yo\'q</div>'}</div>`;
 }

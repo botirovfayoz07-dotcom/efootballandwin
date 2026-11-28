@@ -5,6 +5,9 @@ const User = require('../models/User');
 const MarketListing = require('../models/MarketListing');
 const News = require('../models/News');
 const OwnedPlayer = require('../models/OwnedPlayer');
+const CoinPackage = require('../models/CoinPackage');
+const coinService = require('../services/coinService');
+const pointsService = require('../services/pointsService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
@@ -35,14 +38,18 @@ router.put('/players/:id', asyncHandler(async (req, res) => {
   if (!player) throw new AppError(404, "O'yinchi topilmadi");
   Object.assign(player, pick(req.body, PLAYER_FIELDS));
   await player.save();
+  // O'yinchi bali o'zgarsa, uning egalari reytingi ham yangilanadi
+  await pointsService.recalcForPlayer(player._id);
   res.json(serializePlayer(player));
 }));
 
-// O'chirish = deaktivatsiya (egalari va tarixi saqlanadi)
+// Butunlay o'chirish: egalaridan, packlardan va sotuvdan olinadi
 router.delete('/players/:id', asyncHandler(async (req, res) => {
-  const player = await Player.findByIdAndUpdate(req.params.id, { $set: { isActive: false } });
-  if (!player) throw new AppError(404, "O'yinchi topilmadi");
-  res.json({ deactivated: true });
+  res.json(await admin.deletePlayer({
+    actorId: req.user._id,
+    playerId: req.params.id,
+    idempotencyKey: idempotencyKey(req),
+  }));
 }));
 
 /* ----- Packlar ----- */
@@ -170,6 +177,58 @@ router.post('/market', asyncHandler(async (req, res) => {
 
 router.delete('/market/:id', asyncHandler(async (req, res) => {
   res.json(await admin.cancelListing({ actorId: req.user._id, listingId: req.params.id, idempotencyKey: idempotencyKey(req) }));
+}));
+
+/* ----- Coin paketlari, to'lovlar, karta sozlamalari ----- */
+router.get('/coin-packages', asyncHandler(async (req, res) => {
+  const list = await CoinPackage.find().sort({ priceUzs: 1 }).lean();
+  res.json(list.map((c) => ({ ...c, id: String(c._id) })));
+}));
+
+router.post('/coin-packages', asyncHandler(async (req, res) => {
+  const pkg = await CoinPackage.create(pick(req.body, ['title', 'coins', 'priceUzs', 'isActive']));
+  res.status(201).json({ id: String(pkg._id) });
+}));
+
+router.put('/coin-packages/:id', asyncHandler(async (req, res) => {
+  const pkg = await CoinPackage.findById(req.params.id);
+  if (!pkg) throw new AppError(404, 'Paket topilmadi');
+  Object.assign(pkg, pick(req.body, ['title', 'coins', 'priceUzs', 'isActive']));
+  await pkg.save();
+  res.json({ id: String(pkg._id) });
+}));
+
+router.delete('/coin-packages/:id', asyncHandler(async (req, res) => {
+  await CoinPackage.findByIdAndDelete(req.params.id);
+  res.json({ deleted: true });
+}));
+
+router.get('/payments', asyncHandler(async (req, res) => {
+  res.json(await coinService.listPayments(req.query.status || 'pending'));
+}));
+
+router.post('/payments/:id/approve', asyncHandler(async (req, res) => {
+  res.json(await coinService.approvePayment({
+    actorId: req.user._id,
+    requestId: req.params.id,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+router.post('/payments/:id/reject', asyncHandler(async (req, res) => {
+  res.json(await coinService.rejectPayment({
+    actorId: req.user._id,
+    requestId: req.params.id,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
+router.get('/settings', asyncHandler(async (req, res) => {
+  res.json(await coinService.getSettings());
+}));
+
+router.put('/settings', asyncHandler(async (req, res) => {
+  res.json(await coinService.saveSettings(req.body || {}));
 }));
 
 /* ----- Yangiliklar ----- */

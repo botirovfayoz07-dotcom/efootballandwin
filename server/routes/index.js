@@ -5,6 +5,7 @@ const clubRoutes = require('./club');
 const marketRoutes = require('./market');
 const rankingRoutes = require('./rankings');
 const newsRoutes = require('./news');
+const coinRoutes = require('./coins');
 const adminRoutes = require('./admin');
 
 const router = express.Router();
@@ -14,6 +15,7 @@ router.use('/club', clubRoutes);
 router.use('/market', marketRoutes);
 router.use('/rankings', rankingRoutes);
 router.use('/news', newsRoutes);
+router.use('/coins', coinRoutes);
 router.use('/admin', adminRoutes);
 
 module.exports = router;

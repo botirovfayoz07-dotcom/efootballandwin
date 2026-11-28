@@ -5,6 +5,7 @@ function errorHandler(err, req, res, next) {
     return res.status(400).json({ error: msg });
   }
   if (err.name === 'CastError') return res.status(400).json({ error: "Noto'g'ri ID" });
+  if (err.code === 11000) return res.status(409).json({ error: "Bu ma'lumot allaqachon mavjud" });
   console.error('Server xatosi:', err);
   res.status(500).json({ error: 'Serverda xatolik yuz berdi' });
 }

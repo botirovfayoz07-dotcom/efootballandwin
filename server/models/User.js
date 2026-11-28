@@ -10,7 +10,8 @@ const userSchema = new Schema(
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
 
     coins: { type: Number, default: 5000, min: 0 },
-    points: { type: Number, default: 0, min: 0, index: true },
+    points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints
+    bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
 
     club: { name: { type: String, default: 'Mening klubim', maxlength: 24 } },
 

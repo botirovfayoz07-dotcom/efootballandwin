@@ -300,7 +300,7 @@ async function renderClub() {
 }
 
 /* ---------- SOTUV ---------- */
-async function renderMarket() {
+async function renderMarketPlayers() {
   await refreshMe();
   const items = await api('/market');
   setView(`
@@ -308,6 +308,7 @@ async function renderMarket() {
       <h2>Sotuv</h2>
       <span class="coin-pill">🪙 ${state.me.coins}</span>
     </header>
+    ${marketChips('players')}
     <div class="grid">
       ${items.map((l) => `
         <div class="market-item">
@@ -362,7 +363,7 @@ async function showUserProfile(userId) {
 const RENDER = {
   profile: renderProfile,
   club: renderClub,
-  market: renderMarket,
+  market: () => renderMarket(),
   rankings: renderRankings,
   admin: () => renderAdmin(),
 };

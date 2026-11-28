@@ -45,3 +45,20 @@
 
 .danger-zone { background: rgba(255,80,80,.08); border: 1px solid rgba(255,107,107,.4); border-radius: 16px; padding: 16px; }
 .danger-zone p { margin: 6px 0 12px; }
+
+/* Sotuv: coin sotib olish */
+.market-chips { margin-bottom: 12px; }
+.coin-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.coin-pack { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 18px 10px; border-radius: 18px; background: linear-gradient(160deg, rgba(245,197,66,.2), var(--panel)); border: 1px solid rgba(245,197,66,.35); transition: transform .15s; }
+.coin-pack:active { transform: scale(.96); }
+.coin-ico { font-size: 30px; }
+.coin-pack b { font-size: 20px; color: var(--gold); }
+.coin-pack small { color: var(--muted); }
+.coin-pack .price { margin-top: 4px; font-weight: 700; color: var(--gold-2); font-size: 13px; }
+
+/* To'lov oynasi */
+.pay-box { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; background: rgba(0,0,0,.3); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 10px 0; }
+.pay-box small { color: var(--muted); }
+.pay-box b { text-align: right; }
+.card-no { font-size: 17px; letter-spacing: 1px; color: var(--gold-2); }
+.pay-box .amount { color: var(--gold); }
