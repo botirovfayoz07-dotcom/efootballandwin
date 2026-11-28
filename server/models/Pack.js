@@ -1,11 +1,14 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
+const { PACK_CATEGORIES } = require('../utils/categories');
 
 const packSchema = new Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60 },
-    category: { type: String, enum: ['box', 'icon'], required: true },
-    price: { type: Number, required: true, min: 0 },
+    category: { type: String, enum: PACK_CATEGORIES, required: true },
+    price: { type: Number, required: true, min: 0 }, // 1 ta ochish narxi
+    price5: { type: Number, min: 0, default: null }, // 5 marta ochish narxi (null = yo'q)
+    price10: { type: Number, min: 0, default: null }, // 10 marta ochish narxi (null = yo'q)
     description: { type: String, default: '', maxlength: 300 },
     imageUrl: { type: String, default: '' },
     isActive: { type: Boolean, default: true, index: true },

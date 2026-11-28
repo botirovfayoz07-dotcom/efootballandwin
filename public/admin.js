@@ -105,7 +105,7 @@ function playerForm(p = {}) {
       ${nameSelect('country', 'Davlat', (ADMIN.data.countries || []).map((c) => c.name), p.country)}
       <div class="row">
         ${select('position', 'Pozitsiya', POSITIONS, p.position || 'ST')}
-        ${select('category', 'Turi', ['box', 'icon'], p.category || 'box')}
+        ${categorySelect('category', 'Turi', p.category || 'box')}
       </div>
       <div class="row">
         ${field('rating', 'Reyting', p.rating ?? 80, 'number')}
@@ -143,8 +143,12 @@ function packForm(pack = {}) {
     <form class="admin-form" data-admin-form="pack" data-id="${pack.id || ''}">
       ${field('name', 'Nomi', pack.name)}
       <div class="row">
-        ${select('category', 'Turi', ['box', 'icon'], pack.category || 'box')}
-        ${field('price', 'Narx (coin)', pack.price ?? 500, 'number')}
+        ${categorySelect('category', 'Turi', pack.category || 'box')}
+        ${field('price', 'Narx: 1x (coin)', pack.price ?? 500, 'number')}
+      </div>
+      <div class="row">
+        ${field('price5', "Narx: 5x (bo'sh = yo'q)", pack.price5 ?? '', 'number')}
+        ${field('price10', "Narx: 10x (bo'sh = yo'q)", pack.price10 ?? '', 'number')}
       </div>
       ${textArea('description', 'Tavsif', pack.description)}
       ${check('isActive', "Faol (faol packda 6–20 o'yinchi bo'lishi kerak)", pack.id ? pack.isActive : true)}
@@ -345,7 +349,10 @@ const FORMS = {
       playerId: cb.value,
       weight: f[`w_${cb.value}`] ?? null,
     }));
-    const body = { name: f.name, category: f.category, price: f.price, description: f.description, isActive: f.isActive, entries };
+    const body = {
+      name: f.name, category: f.category, price: f.price, price5: f.price5, price10: f.price10,
+      description: f.description, isActive: f.isActive, entries,
+    };
     if (id) await api(`/admin/packs/${id}`, { method: 'PUT', body });
     else await api('/admin/packs', { method: 'POST', body });
     toast('Pack saqlandi ✅');

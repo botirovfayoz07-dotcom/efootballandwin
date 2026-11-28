@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const { getStartCoins } = require('../services/generalSettings');
 const { verifyInitData } = require('../utils/telegramAuth');
 const { asyncHandler } = require('../utils/asyncHandler');
 
@@ -25,7 +26,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
         lastName: tg.last_name || '',
         role,
       },
-      $setOnInsert: { telegramId: tg.id },
+      $setOnInsert: { telegramId: tg.id, coins: await getStartCoins() },
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );

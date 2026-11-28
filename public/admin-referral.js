@@ -1,4 +1,4 @@
-// Admin: taklif havolasi bonusi (do'st taklif qilganda beriladigan coin)
+// Admin: taklif bonusi, yangi user boshlang'ich coini, pack kategoriyalari
 Object.assign(SECTIONS, { referral: 'Taklif bonusi' });
 Object.assign(SECTION_RENDER, { referral: secReferral });
 
@@ -20,6 +20,45 @@ Object.assign(FORMS, {
     const f = readForm(form);
     const r = await api('/admin/referral-settings', { method: 'PUT', body: { reward: f.reward } });
     toast(`Taklif bonusi saqlandi: ${Number(r.reward).toLocaleString('uz-UZ')} coin ✅`);
+    reload();
+  },
+});
+
+/* ---------- Umumiy: yangi user boshlang'ich coini ---------- */
+Object.assign(SECTIONS, { general: 'Umumiy' });
+Object.assign(SECTION_RENDER, { general: secGeneral });
+
+async function secGeneral() {
+  const s = await api('/admin/general-settings');
+  adminBody().innerHTML = `
+    <h3>Yangi user coini</h3>
+    <p class="muted">Botga yangi kirgan (birinchi marta ro'yxatdan o'tgan) foydalanuvchiga beriladigan boshlang'ich coin. Botga birinchi /start uchun alohida bonus ham bor.</p>
+    <form class="admin-form" data-admin-form="generalSettings">
+      ${field('startCoins', "Boshlang'ich coin", s.startCoins, 'number')}
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>
+    <div class="row-card"><div><b>${Number(s.startCoins).toLocaleString('uz-UZ')} coin</b><small>Joriy boshlang'ich coin</small></div></div>`;
+}
+
+/* ---------- Kategoriya tanlash (pack va o'yinchi uchun) ---------- */
+const CATEGORY_OPTIONS = [
+  ['box', 'Standart'],
+  ['icon', 'Icon'],
+  ['potw', 'POTW'],
+  ['selection', 'Selection'],
+];
+
+function categorySelect(name, label, current) {
+  return `<label class="field"><span>${label}</span>
+    <select name="${name}">${CATEGORY_OPTIONS.map(([v, t]) =>
+      `<option value="${v}" ${v === current ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+}
+
+Object.assign(FORMS, {
+  async generalSettings(form) {
+    const f = readForm(form);
+    const r = await api('/admin/general-settings', { method: 'PUT', body: { startCoins: f.startCoins } });
+    toast(`Boshlang'ich coin saqlandi: ${Number(r.startCoins).toLocaleString('uz-UZ')} ✅`);
     reload();
   },
 });

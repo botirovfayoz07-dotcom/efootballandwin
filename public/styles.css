@@ -182,3 +182,16 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .reel .reel-flag img { width: 100%; height: 72px; object-fit: cover; border-radius: 8px; }
 .reel .reel-flag .rf-none { font-size: 40px; height: 72px; display: flex; align-items: center; justify-content: center; }
 .reel .reel-flag span { font-size: 11px; font-weight: 800; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* Pack: 1x / 5x / 10x tugmalari */
+.pack-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.pack-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.pack-btns .btn.small { white-space: nowrap; }
+
+/* Ochilish: qolgan o'yinchilar */
+.opening { overflow-y: auto; }
+.rv-steps { max-width: min(340px, 92vw); }
+.rv-rest { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: min(320px, 90vw); max-height: 26vh; overflow-y: auto; padding: 2px; }
+.rv-rest .pcard .pc-name { font-size: 8px; }
+.rv-rest .pcard .pc-rating { font-size: 12px; top: 4px; left: 5px; }
+.rv-rest .pcard .pc-pos { font-size: 7px; top: 19px; left: 6px; }

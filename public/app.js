@@ -121,10 +121,16 @@ async function renderProfile() {
     </section>
     <section class="sections">
       <button class="sec-card" data-action="section" data-id="box">
-        <span class="sec-ico">📦</span><b>Box Draw</b><small>Packlarni oching</small>
+        <span class="sec-ico">📦</span><b>Standart</b><small>Packlarni oching</small>
       </button>
       <button class="sec-card icons" data-action="section" data-id="icons">
         <span class="sec-ico">⭐</span><b>Icon Players</b><small>Maxsus packlar</small>
+      </button>
+      <button class="sec-card" data-action="section" data-id="potw">
+        <span class="sec-ico">🏆</span><b>POTW</b><small>Haftaning eng yaxshisi</small>
+      </button>
+      <button class="sec-card" data-action="section" data-id="selection">
+        <span class="sec-ico">🎯</span><b>Selection</b><small>Tanlangan o'yinchilar</small>
       </button>
       <button class="sec-card upgrade" data-action="section" data-id="upgrade">
         <span class="sec-ico">🔧</span><b>Kuchaytirish</b><small>O'yinchilarni kuchaytiring</small>
@@ -139,20 +145,32 @@ async function renderProfile() {
 }
 
 /* ---------- PACKLAR (Box / Icon) ---------- */
+const PACK_ICON = { box: '📦', icon: '⭐', potw: '🏆', selection: '🎯' };
+const PACK_TITLE = { box: 'Standart', icon: 'Icon Players', potw: 'POTW', selection: 'Selection' };
+
 function packCard(p) {
-  const free = p.bonusQuantity > 0;
+  const opts = [
+    { count: 1, price: p.price },
+    { count: 5, price: p.price5 },
+    { count: 10, price: p.price10 },
+  ].filter((o) => o.price != null);
+
+  const btns = opts.map((o) => {
+    const free = p.bonusQuantity >= o.count;
+    return `<button class="btn small" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}">
+      ${free ? `🎁 ${o.count}x bepul` : `${o.count}x · 🪙 ${o.price}`}</button>`;
+  }).join('');
+
   return `<article class="pack ${p.category}">
-    <div class="pack-art">${p.category === 'box' ? '📦' : '⭐'}</div>
+    <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
       <b>${esc(p.name)}</b>
       <small>${p.playerCount} ta o'yinchi${p.description ? ' · ' + esc(p.description) : ''}</small>
-      <div class="pack-price">${free ? `🎁 ${p.bonusQuantity} ta bepul` : `🪙 ${p.price}`}</div>
+      ${p.bonusQuantity ? `<div class="pack-price">🎁 ${p.bonusQuantity} ta bepul</div>` : ''}
     </div>
     <div class="pack-actions">
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
-      <button class="btn small" data-action="open" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">
-        ${free ? 'Bepul' : 'Ochish'}
-      </button>
+      <div class="pack-btns">${btns}</div>
     </div>
   </article>`;
 }
@@ -161,7 +179,7 @@ async function renderPacks(section) {
   // "icons" — bo'lim nomi (menyu kartasi); serverda pack turi "icon"
   const category = section === 'icons' ? 'icon' : section;
   await refreshMe();
-  const title = category === 'box' ? 'Box Draw' : 'Icon Players';
+  const title = PACK_TITLE[category] || 'Packlar';
   const packs = await api(`/packs?category=${category}`);
   setView(`
     <header class="page-head">
@@ -182,14 +200,14 @@ async function showPreview(packId) {
     </div>`);
 }
 
-async function startOpen(packId, price, useBonus) {
+async function startOpen(packId, count, price, useBonus) {
   if (!useBonus && state.me.coins < price) return toast('Coin yetarli emas');
 
   const pack = await api(`/packs/${packId}`);
   const key = newKey();
-  const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus }, key });
+  const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus, count }, key });
 
-  await playOpening(result.player, pack.players.length ? pack.players : [result.player], pack.flags || {});
+  await playOpening(result.players, pack.players.length ? pack.players : result.players, { ...pack.flags, ...result.flags });
   state.me.coins = result.coins;
   renderPacks(pack.category);
 }
@@ -206,19 +224,33 @@ function flagTile(p, flags) {
   </div>`;
 }
 
-// Bosqichlar: har bir "Davom etish" bosilganda bittasi almashadi
-function openingSteps(won, flags) {
+// Katta bayroq (bosqich ko'rinishi)
+function rvFlagBig(p, flags) {
+  const url = flagOf(p, flags);
+  return url
+    ? `<img class="rv-flag" src="${esc(url)}" alt="">`
+    : `<div class="rv-flag rv-flag-none">🏳️</div>`;
+}
+
+// Bosqichlar (eng yuqori reytingli o'yinchi uchun). Oxirgi bosqichda qolgan o'yinchilar ham chiqadi.
+function openingSteps(won, flags, rest) {
+  const restHtml = rest.length
+    ? `<div class="rv-rest">${rest.map((p) => miniCard(p)).join('')}</div>`
+    : '';
   return [
     `<div class="rv-label">Davlat</div>${rvFlagBig(won, flags)}<div class="rv-country">${esc(won.country || '—')}</div>`,
     `<div class="rv-label">Klub</div><div class="rv-chip">${esc(won.club || '—')}</div>`,
     `<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`,
-    `<div class="rv-card">${bigCard(won)}</div>`,
+    `<div class="rv-card">${bigCard(won)}</div>${restHtml}`,
   ];
 }
 
-function playOpening(won, pool, flags = {}) {
+// players — ochilgan o'yinchilar (reyting bo'yicha, birinchisi animatsiyada)
+function playOpening(players, pool, flags = {}) {
   return new Promise((resolve) => {
     const fx = $('#fx');
+    const won = players[0];
+    const rest = players.slice(1);
     const CARD = 104; // 96px tayl + 8px oraliq
     const items = [...Array.from({ length: 28 }, () => pool[Math.floor(Math.random() * pool.length)]), won];
 
@@ -230,7 +262,7 @@ function playOpening(won, pool, flags = {}) {
         </div>
         <div class="reveal" id="reveal" hidden>
           <div class="rv-steps" id="rvSteps"></div>
-          <p class="reveal-title" id="rvTitle" hidden>Yangi o'yinchi!</p>
+          <p class="reveal-title" id="rvTitle" hidden>${players.length > 1 ? `${players.length} ta yangi o'yinchi!` : "Yangi o'yinchi!"}</p>
           <button class="btn" id="fxNext">Davom etish</button>
         </div>
       </div>`;
@@ -246,7 +278,7 @@ function playOpening(won, pool, flags = {}) {
 
     if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 
-    const steps = openingSteps(won, flags);
+    const steps = openingSteps(won, flags, rest);
     let idx = 0;
     const show = (i) => {
       const box = $('#rvSteps');
@@ -278,14 +310,6 @@ function playOpening(won, pool, flags = {}) {
       resolve();
     };
   });
-}
-
-// Katta bayroq (bosqich ko'rinishi)
-function rvFlagBig(p, flags) {
-  const url = flagOf(p, flags);
-  return url
-    ? `<img class="rv-flag" src="${esc(url)}" alt="">`
-    : `<div class="rv-flag rv-flag-none">🏳️</div>`;
 }
 
 /* ---------- SOTUV: o'yinchilar ---------- */
@@ -384,7 +408,7 @@ document.addEventListener('click', async (e) => {
       case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
-      case 'open': return startOpen(id, Number(price), bonus === 'true');
+      case 'open': return startOpen(id, Number(el.dataset.count) || 1, Number(price), bonus === 'true');
       case 'buy': return buyListing(id, Number(price));
       case 'profile': return showUserProfile(id);
       case 'link': return openLink(id);

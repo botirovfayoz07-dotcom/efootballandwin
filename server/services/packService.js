@@ -56,6 +56,8 @@ async function listPacks({ category, userId }) {
       name: p.name,
       category: p.category,
       price: p.price,
+      price5: p.price5 ?? null,
+      price10: p.price10 ?? null,
       description: p.description,
       imageUrl: p.imageUrl,
       playerCount: p.entries.length,
@@ -65,10 +67,11 @@ async function listPacks({ category, userId }) {
 }
 
 // Davlat nomi → bayroq rasmi (har bir davlat bir marta yuboriladi)
-async function countryFlags(names) {
+async function countryFlags(names, session) {
   const unique = [...new Set(names.filter(Boolean))];
   if (!unique.length) return {};
-  const list = await Country.find({ name: { $in: unique } }).select('name flagUrl').lean();
+  const q = Country.find({ name: { $in: unique } }).select('name flagUrl');
+  const list = await (session ? q.session(session) : q).lean();
   return Object.fromEntries(list.filter((c) => c.flagUrl).map((c) => [c.name, c.flagUrl]));
 }
 
@@ -78,13 +81,22 @@ async function getPackDetails(packId) {
   const players = await getPackPreview(pack);
   return {
     id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
+    price5: pack.price5 ?? null, price10: pack.price10 ?? null,
     players,
     flags: await countryFlags(players.map((p) => p.country)),
   };
 }
 
-// Foydalanuvchida allaqachon bor o'yinchilar tushmaydi
-async function pickDrop(pack, userId, session) {
+const OPEN_COUNTS = [1, 5, 10];
+
+// Ochish soni uchun narx (null bo'lsa, bu tur yo'q)
+function priceFor(pack, count) {
+  if (count === 1) return pack.price;
+  return count === 5 ? pack.price5 : pack.price10;
+}
+
+// Foydalanuvchida allaqachon bor o'yinchilar tushmaydi; bitta ochishda takrorlanmaydi
+async function pickDrops(pack, userId, count, session) {
   const ids = pack.entries.map((e) => e.player);
   const players = await Player.find({ _id: { $in: ids }, isActive: true }).session(session);
   const byId = new Map(players.map((p) => [String(p._id), p]));
@@ -100,10 +112,20 @@ async function pickDrop(pack, userId, session) {
     });
 
   if (!pool.length) throw new AppError(409, "Bu packdagi barcha o'yinchilar sizda allaqachon bor");
-  return pickWeighted(pool);
+  if (pool.length < count) throw new AppError(409, `Bu packda ${count} ta yangi o'yinchi qolmagan`);
+
+  const picked = [];
+  for (let i = 0; i < count; i++) {
+    const drop = pickWeighted(pool);
+    picked.push(drop.player);
+    pool.splice(pool.indexOf(drop), 1);
+  }
+  return picked;
 }
 
-async function openPack({ userId, packId, useBonus, idempotencyKey }) {
+async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey }) {
+  if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Ochish soni 1, 5 yoki 10 bo'lishi kerak");
+
   return runIdempotent({
     key: idempotencyKey,
     type: 'pack_open',
@@ -118,33 +140,36 @@ async function openPack({ userId, packId, useBonus, idempotencyKey }) {
       let coinsDelta = 0;
       if (useBonus) {
         const bonus = user.bonusPacks.find((b) => String(b.pack) === String(pack._id));
-        if (!bonus || bonus.quantity < 1) throw new AppError(400, "Bonus pack yo'q");
-        bonus.quantity -= 1;
+        if (!bonus || bonus.quantity < count) throw new AppError(400, "Bonus pack yetarli emas");
+        bonus.quantity -= count;
       } else {
-        if (user.coins < pack.price) throw new AppError(400, 'Coin yetarli emas');
-        user.coins -= pack.price;
-        coinsDelta = -pack.price;
+        const cost = priceFor(pack, count);
+        if (cost == null) throw new AppError(400, "Bu ochish turi mavjud emas");
+        if (user.coins < cost) throw new AppError(400, 'Coin yetarli emas');
+        user.coins -= cost;
+        coinsDelta = -cost;
       }
 
-      const drop = await pickDrop(pack, user._id, session);
-      const [owned] = await OwnedPlayer.create(
-        [{ owner: user._id, player: drop.player._id, source: useBonus ? 'bonus' : 'pack', sourceRef: String(pack._id) }],
+      const drops = await pickDrops(pack, user._id, count, session);
+      const owned = await OwnedPlayer.create(
+        drops.map((p) => ({ owner: user._id, player: p._id, source: useBonus ? 'bonus' : 'pack', sourceRef: String(pack._id) })),
         { session }
       );
       await user.save({ session });
       await recalcUsers([user._id], session);
 
-      // Davlat bayrog'i (admin paneldan): ochilish animatsiyasining birinchi bosqichi
-      const country = drop.player.country
-        ? await Country.findOne({ name: drop.player.country }).select('flagUrl').session(session).lean()
-        : null;
+      // Eng yuqori reytingli o'yinchi animatsiyada birinchi chiqadi
+      const players = drops.map(serializePlayer).sort((a, b) => b.rating - a.rating);
+      const flags = await countryFlags(players.map((p) => p.country), session);
 
       return {
         coinsDelta,
-        meta: { packId: String(pack._id), useBonus: !!useBonus },
+        meta: { packId: String(pack._id), useBonus: !!useBonus, count },
         result: {
-          ownedId: String(owned._id),
-          player: { ...serializePlayer(drop.player), flagUrl: country?.flagUrl || '' },
+          ownedIds: owned.map((o) => String(o._id)),
+          player: players[0],
+          players,
+          flags,
           coins: user.coins,
         },
       };
@@ -152,4 +177,4 @@ async function openPack({ userId, packId, useBonus, idempotencyKey }) {
   });
 }
 
-module.exports = { dropWeight, listPacks, getPackDetails, getPackPreview, openPack };
+module.exports = { dropWeight, listPacks, getPackDetails, getPackPreview, openPack, OPEN_COUNTS };

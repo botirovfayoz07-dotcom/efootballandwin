@@ -8,6 +8,7 @@ const OwnedPlayer = require('../models/OwnedPlayer');
 const CoinPackage = require('../models/CoinPackage');
 const coinService = require('../services/coinService');
 const referralService = require('../services/referralService');
+const generalSettings = require('../services/generalSettings');
 const pointsService = require('../services/pointsService');
 const newsBroadcast = require('../services/newsBroadcastService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
@@ -67,7 +68,7 @@ function normalizeEntries(entries) {
 
 router.post('/packs', asyncHandler(async (req, res) => {
   const pack = await Pack.create({
-    ...pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']),
+    ...pick(req.body, ['name', 'category', 'price', 'price5', 'price10', 'description', 'imageUrl', 'isActive']),
     entries: normalizeEntries(req.body.entries),
   });
   res.status(201).json({ id: String(pack._id) });
@@ -76,7 +77,7 @@ router.post('/packs', asyncHandler(async (req, res) => {
 router.put('/packs/:id', asyncHandler(async (req, res) => {
   const pack = await Pack.findById(req.params.id);
   if (!pack) throw new AppError(404, 'Pack topilmadi');
-  Object.assign(pack, pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']));
+  Object.assign(pack, pick(req.body, ['name', 'category', 'price', 'price5', 'price10', 'description', 'imageUrl', 'isActive']));
   if (req.body.entries) pack.entries = normalizeEntries(req.body.entries);
   await pack.save();
   res.json({ id: String(pack._id) });
@@ -231,6 +232,15 @@ router.get('/settings', asyncHandler(async (req, res) => {
 
 router.put('/settings', asyncHandler(async (req, res) => {
   res.json(await coinService.saveSettings(req.body || {}));
+}));
+
+/* ----- Umumiy: yangi userga beriladigan boshlang'ich coin ----- */
+router.get('/general-settings', asyncHandler(async (req, res) => {
+  res.json(await generalSettings.getGeneralSettings());
+}));
+
+router.put('/general-settings', asyncHandler(async (req, res) => {
+  res.json(await generalSettings.saveGeneralSettings(req.body || {}));
 }));
 
 /* ----- Taklif bonusi (do'st taklif qilganda beriladigan coin) ----- */

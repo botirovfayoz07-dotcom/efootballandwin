@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const { runIdempotent } = require('./idempotency');
+const { getStartCoins } = require('./generalSettings');
 
 const START_BONUS = 300000; // botga birinchi marta /start bosgan userga coin
 
@@ -19,6 +20,7 @@ async function grantStartBonus(from) {
         username: from.username || '',
         firstName: from.first_name || '',
         lastName: from.last_name || '',
+        coins: await getStartCoins(),
       });
       user = { _id: created._id, startBonusGiven: false };
     } catch (err) {
