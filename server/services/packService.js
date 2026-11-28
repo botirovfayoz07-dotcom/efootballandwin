@@ -65,8 +65,6 @@ async function listPacks({ category, userId }) {
       name: p.name,
       category: p.category,
       price: p.price,
-      price5: p.price5 ?? null,
-      price10: p.price10 ?? null,
       description: p.description,
       imageUrl: p.imageUrl,
       playerCount: p.entries.length,
@@ -90,19 +88,17 @@ async function getPackDetails(packId) {
   const players = await getPackPreview(pack);
   return {
     id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
-    price5: pack.price5 ?? null, price10: pack.price10 ?? null,
     currency: packCurrency(pack),
     players,
     flags: await countryFlags(players.map((p) => p.country)),
   };
 }
 
-const OPEN_COUNTS = [1, 5, 10];
+const OPEN_COUNTS = [1]; // faqat 1 tadan ochish
 
-// Ochish soni uchun narx (null bo'lsa, bu tur yo'q)
-function priceFor(pack, count) {
-  if (count === 1) return pack.price;
-  return count === 5 ? pack.price5 : pack.price10;
+// Ochish narxi (1 ta pack)
+function priceFor(pack) {
+  return pack.price;
 }
 
 // Foydalanuvchida allaqachon bor o'yinchilar tushmaydi; bitta ochishda takrorlanmaydi
@@ -134,7 +130,7 @@ async function pickDrops(pack, userId, count, session) {
 }
 
 async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey }) {
-  if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Ochish soni 1, 5 yoki 10 bo'lishi kerak");
+  if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Pack faqat bittadan ochiladi");
 
   return runIdempotent({
     key: idempotencyKey,
@@ -154,7 +150,7 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
         if (!bonus || bonus.quantity < count) throw new AppError(400, "Bonus pack yetarli emas");
         bonus.quantity -= count;
       } else {
-        const cost = priceFor(pack, count);
+        const cost = priceFor(pack);
         if (cost == null) throw new AppError(400, "Bu ochish turi mavjud emas");
         spend(user, cur, cost);
         if (cur === 'coin') coinsDelta = -cost;

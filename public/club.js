@@ -28,11 +28,31 @@ async function renderClub() {
   paintClub();
 }
 
+// Formatsiya bo'yicha pozitsiya kodlari (GK, LB, CB, RB, LM, CM, RM, LW, ST, RW …)
+function positionCodes(formation) {
+  const rows = formation.split('-').map(Number);
+  const codes = ['GK'];
+  rows.forEach((n, r) => {
+    const first = r === 0;
+    const last = r === rows.length - 1;
+    for (let i = 0; i < n; i++) {
+      const edge = i === 0 ? 'L' : i === n - 1 ? 'R' : '';
+      let c;
+      if (first) c = n === 1 ? 'CB' : i === 0 ? 'LB' : i === n - 1 ? 'RB' : 'CB';
+      else if (last) c = n <= 2 ? 'ST' : i === 0 ? 'LW' : i === n - 1 ? 'RW' : 'ST';
+      else c = n === 1 ? 'CDM' : n === 2 ? 'CM' : edge ? `${edge}M` : 'CM';
+      codes.push(c);
+    }
+  });
+  return codes;
+}
+
 function slotHtml(s, i, o) {
   const style = `left:${s.x}%;top:${s.y}%`;
   if (!o) {
+    const code = positionCodes(CLUB.formation)[i] || ROLE_LABEL[s.role];
     return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
-      <span class="slot-empty">+</span><span class="slot-role">${ROLE_LABEL[s.role]}</span></button>`;
+      <span class="slot-empty">+</span><span class="slot-role">${code}</span></button>`;
   }
   const last = esc(o.player.name.split(' ').slice(-1)[0]);
   // Pozitsiya o'ringa mos kelmasa: match reytingi −2 (cheklov yo'q, faqat ogohlantirish)

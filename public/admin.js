@@ -146,10 +146,6 @@ function packForm(pack = {}) {
         ${categorySelect('category', 'Turi', pack.category || 'box')}
         ${field('price', 'Narx: 1x (coin)', pack.price ?? 500, 'number')}
       </div>
-      <div class="row">
-        ${field('price5', "Narx: 5x (bo'sh = yo'q)", pack.price5 ?? '', 'number')}
-        ${field('price10', "Narx: 10x (bo'sh = yo'q)", pack.price10 ?? '', 'number')}
-      </div>
       <p class="muted">Valyuta: standart (box) packlar — 🪙 coin, qolgan turlar — 🥇 oltin coin (avtomatik). Ochish narxlari shu valyutada.</p>
       ${textArea('description', 'Tavsif', pack.description)}
       ${check('isActive', "Faol (faol packda 6–20 o'yinchi bo'lishi kerak)", pack.id ? pack.isActive : true)}
@@ -356,7 +352,7 @@ const FORMS = {
       weight: f[`w_${cb.value}`] ?? null,
     }));
     const body = {
-      name: f.name, category: f.category, price: f.price, price5: f.price5, price10: f.price10,
+      name: f.name, category: f.category, price: f.price,
       description: f.description, isActive: f.isActive, entries,
     };
     if (id) await api(`/admin/packs/${id}`, { method: 'PUT', body });

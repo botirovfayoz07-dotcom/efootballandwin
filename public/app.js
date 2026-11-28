@@ -157,20 +157,13 @@ async function renderProfile() {
 const PACK_ICON = { box: '📦', icon: '⭐', potw: '🏆', selection: '🎯' };
 const PACK_TITLE = { box: 'Standart', icon: 'Icon Players', potw: 'POTW', selection: 'Selection' };
 
-// Pack ro'yxati (ochish tanlash oynasi uchun)
+// Pack ro'yxati (ochish uchun narx va valyuta ma'lumoti)
 let PACK_CACHE = {};
 
-// Ochish turlari: 1x, 5x, 10x (narxi bor bo'lsa)
-function packOpenOptions(p) {
-  return [
-    { count: 1, price: p.price },
-    { count: 5, price: p.price5 },
-    { count: 10, price: p.price10 },
-  ].filter((o) => o.price != null);
-}
-
+// Pack kartasi: bitta "Ochish" tugmasi (1 ta pack)
 function packCard(p) {
-  const free = p.bonusQuantity > 0;
+  const free = (p.bonusQuantity || 0) >= 1;
+  const price = Number(p.price).toLocaleString('uz-UZ');
   return `<article class="pack ${p.category}">
     <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
@@ -180,41 +173,10 @@ function packCard(p) {
     </div>
     <div class="pack-actions">
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
-      <button class="btn small" data-action="openMenu" data-id="${p.id}">Ochish</button>
+      <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}">
+        ${free ? '🎁 Ochish' : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`}</button>
     </div>
   </article>`;
-}
-
-// "Ochish" bosilganda: 1x, 5x yoki 10x tanlash
-function openPackMenu(packId) {
-  const p = PACK_CACHE[packId];
-  if (!p) return toast("Pack topilmadi, qayta urinib ko'ring");
-  const opts = packOpenOptions(p);
-  if (!opts.length) return toast("Bu pack hozircha ochilmaydi");
-  const cur = packCur(p);
-  const bal = cur === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
-  const fmt = (n) => Number(n).toLocaleString('uz-UZ');
-  openSheet(`
-    <h3>${esc(p.name)}</h3>
-    <p class="muted">Nechta pack ochishni tanlang · balans: ${CUR_ICON_OF(cur)} ${fmt(bal)}</p>
-    <div class="pick-list">
-      ${opts.map((o) => {
-        const free = (p.bonusQuantity || 0) >= o.count;
-        const enoughPlayers = (p.availableCount ?? Infinity) >= o.count;
-        const enoughCoins = free || bal >= o.price;
-        const disabled = !enoughPlayers || !enoughCoins;
-        const reason = !enoughPlayers
-          ? `Yangi o‘yinchi yetarli emas (${p.availableCount ?? 0} ta bor)`
-          : !enoughCoins
-            ? `${CUR_LABEL_OF(cur)} yetarli emas (kerak ${fmt(o.price)})`
-            : '';
-        const label = free ? `🎁 ${o.count} ta bepul` : `${CUR_ICON_OF(cur)} ${fmt(o.price)}`;
-        return `<button class="pick-opt" data-action="open" data-id="${p.id}" data-count="${o.count}" data-price="${o.price}" data-bonus="${free}" ${disabled ? 'disabled' : ''}>
-          <b>${o.count}x</b><span>${disabled ? reason : label}</span>
-        </button>`;
-      }).join('')}
-    </div>
-    <p class="muted">Sizda yo‘q yangi o‘yinchilar: ${p.availableCount ?? 0} ta</p>`);
 }
 
 async function renderPacks(section) {
@@ -461,8 +423,7 @@ document.addEventListener('click', async (e) => {
       case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
-      case 'openMenu': return openPackMenu(id);
-      case 'open': return startOpen(id, Number(el.dataset.count) || 1, Number(price), bonus === 'true');
+      case 'open': return startOpen(id, 1, Number(price), bonus === 'true');
       case 'buy': return buyListing(id, Number(price), el.dataset.currency || 'coin');
       case 'profile': return showUserProfile(id);
       case 'link': return openLink(id);
