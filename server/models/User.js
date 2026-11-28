@@ -12,6 +12,7 @@ const userSchema = new Schema(
     coins: { type: Number, default: 5000, min: 0 },
     points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints
     bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
+    matchPoints: { type: Number, default: 0 }, // match natijalari uchun ballar (g'alaba/mag'lubiyat)
     referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan
     formation: { type: String, default: '4-3-3' },
     gameStyle: { type: Schema.Types.ObjectId, ref: 'GameStyle', default: null },

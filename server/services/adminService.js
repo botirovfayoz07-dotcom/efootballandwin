@@ -123,7 +123,7 @@ async function resetAllCollections({ actorId, idempotencyKey }) {
       const { deletedCount } = await OwnedPlayer.deleteMany({}, { session });
       await User.updateMany(
         {},
-        [{ $set: { lineup: [], points: { $max: [0, { $ifNull: ['$bonusPoints', 0] }] } } }],
+        [{ $set: { lineup: [], points: { $max: [0, { $add: [{ $ifNull: ['$matchPoints', 0] }, { $ifNull: ['$bonusPoints', 0] }] }] } } }],
         { session }
       );
       return { meta: { scope: 'all' }, result: { deleted: deletedCount } };

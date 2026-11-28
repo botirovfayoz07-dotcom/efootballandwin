@@ -174,7 +174,7 @@ async function isBusy(userId, session) {
 }
 
 async function bumpStats(userId, result, rankingPoints, session) {
-  const inc = { 'matchStats.played': 1, points: rankingPoints, bonusPoints: rankingPoints };
+  const inc = { 'matchStats.played': 1, points: rankingPoints, matchPoints: rankingPoints };
   if (result === 'win') inc['matchStats.wins'] = 1;
   else inc['matchStats.losses'] = 1;
   await User.updateOne({ _id: userId }, { $inc: inc }, { session });
