@@ -1,0 +1,226 @@
+// Penalti stadioni: server hisoblagan natijalar animatsiya bilan ko'rsatiladi.
+// Natijani klient o'zgartira olmaydi: zarbalar server vaqtiga qarab ochiladi.
+const PEN = { id: null };
+const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+const KICK_ICON = { goal: '⚽', saved: '🧤', missed: '❌' };
+const KICK_TEXT = { goal: 'Gol', saved: 'Qaytardi', missed: 'Aut' };
+const xFor = (dir) => 50 + dir * 22;
+
+function teamAvatar(s) {
+  return `<div class="avatar" data-avatar="${esc(s.user)}">${letter(s.username || s.firstName)}</div>`;
+}
+
+// Yakuniy natija (stadion oxirida va tarix tafsilotida)
+function summaryHtml(m) {
+  const goals = [0, 0];
+  const saves = [0, 0];
+  m.kicks.forEach((k) => {
+    if (k.result === 'goal') goals[k.side]++;
+    if (k.result === 'saved') saves[1 - k.side]++;
+  });
+  const w = m.winnerSide;
+  const list = (side) => m.kicks
+    .filter((k) => k.side === side)
+    .map((k) => `<div class="kick-row"><span>${k.n}. ${esc(k.shooterName)}</span><span class="k-res">${KICK_ICON[k.result]} ${KICK_TEXT[k.result]}</span></div>`)
+    .join('');
+
+  return `
+    <div class="pen-score">
+      <div class="pen-team ${w === 0 ? 'win' : ''}">${teamAvatar(m.sides[0])}<b>${esc(m.sides[0].clubName)}</b>
+        <small class="muted">${esc(m.sides[0].username ? '@' + m.sides[0].username : m.sides[0].firstName)}</small></div>
+      <div class="pen-num">${goals[0]} : ${goals[1]}</div>
+      <div class="pen-team ${w === 1 ? 'win' : ''}">${teamAvatar(m.sides[1])}<b>${esc(m.sides[1].clubName)}</b>
+        <small class="muted">${esc(m.sides[1].username ? '@' + m.sides[1].username : m.sides[1].firstName)}</small></div>
+    </div>
+    <div class="pen-winner">${w == null ? 'Hali aniqlanmagan' : `🏆 G‘olib: ${esc(m.sides[w].clubName)}`}</div>
+    <div class="gk-note">🧤 ${esc(m.sides[0].gk.name)}: ${saves[0]} ta qaytargan · 🧤 ${esc(m.sides[1].gk.name)}: ${saves[1]} ta qaytargan</div>
+    <div class="kick-list">${list(0)}</div>
+    <div class="kick-list">${list(1)}</div>`;
+}
+
+function setBadge(el, p) {
+  const b = el.querySelector('.pl-badge');
+  b.style.backgroundImage = p.photoUrl ? `url("${p.photoUrl}")` : '';
+  b.textContent = p.photoUrl ? '' : letter(p.name);
+  el.querySelector('.pl-label').textContent = p.name.split(' ').slice(-1)[0];
+  el.classList.toggle('gk', p.position === 'GK');
+}
+
+function resetField() {
+  ['#sh', '#gk', '#ball'].forEach((sel) => $(sel)?.getAnimations?.().forEach((a) => a.cancel()));
+  $('#sh').style.cssText = 'left:50%;top:92%';
+  $('#gk').style.cssText = 'left:50%;top:14%';
+  $('#ball').style.cssText = 'left:50%;top:72%;opacity:1';
+  $('#banner').className = 'banner';
+}
+
+function paintScoreboard(m, count) {
+  const goals = [0, 0];
+  m.kicks.slice(0, count).forEach((k) => { if (k.result === 'goal') goals[k.side]++; });
+  $('#scT0').innerHTML = `${teamAvatar(m.sides[0])}<b>${esc(m.sides[0].clubName)}</b>`;
+  $('#scT1').innerHTML = `${teamAvatar(m.sides[1])}<b>${esc(m.sides[1].clubName)}</b>`;
+  $('#scScore').textContent = `${goals[0]} : ${goals[1]}`;
+  $('#scKick').textContent = count ? `Penalti ${count}/${m.totalKicks}` : 'Seriya boshlanmoqda';
+  hydrateAvatars();
+}
+
+const anim = (el, frames, opts = {}) =>
+  el.animate(frames, { fill: 'forwards', easing: 'ease-in-out', ...opts }).finished;
+
+// Bitta penalti: yugurish → zarba → to'p uchishi → darvozabon → natija
+async function playKick(m, k, idx) {
+  const shooterSide = m.sides[k.side];
+  const shooter = shooterSide.kickers[k.shooter];
+  const keeper = m.sides[1 - k.side].gk;
+  const sh = $('#sh');
+  const gk = $('#gk');
+  const ball = $('#ball');
+  const banner = $('#banner');
+
+  resetField();
+  setBadge(sh, shooter);
+  setBadge(gk, keeper);
+  $('#caption').textContent = `${shooter.name} — ${shooterSide.clubName}`;
+  paintScoreboard(m, idx);
+
+  if (!m.animationsEnabled) {
+    banner.textContent = k.result === 'goal' ? 'GOAL!' : k.result === 'saved' ? 'SAVED!' : 'MISSED';
+    banner.className = `banner show ${k.result}`;
+    await sleep(900);
+    paintScoreboard(m, idx + 1);
+    return;
+  }
+
+  // 1. Futbolchi o'z joyidan yugurib keladi, darvozabon tayyor turadi
+  await Promise.all([
+    anim(sh, [{ left: '50%', top: '92%' }, { left: '50%', top: '72%' }], { duration: 900 }),
+    anim(gk, [{ top: '14%' }, { top: '16%' }, { top: '14%' }], { duration: 900, easing: 'linear' }),
+  ]);
+
+  // 2. Zarba: futbolchi oldinga engashadi
+  await anim(sh.querySelector('.pl-badge'), [{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 230 });
+
+  // 3. To'p darvoza tomon uchadi, darvozabon sakraydi / ketadi
+  const tx = k.result === 'missed' ? xFor(k.dir) * 1.25 - 12 : k.result === 'saved' ? xFor(k.gkDir) * 0.92 : xFor(k.dir);
+  const ty = k.result === 'missed' ? 2 : k.result === 'saved' ? 20 : 11;
+  const gkX = 50 + k.gkDir * 20;
+  const gkY = k.result === 'goal' && k.gkDir === 0 ? 8 : 16;
+
+  await Promise.all([
+    anim(ball, [
+      { left: '50%', top: '72%', transform: 'translate(-50%,-50%) scale(1)' },
+      { left: `${tx}%`, top: `${ty}%`, transform: 'translate(-50%,-50%) scale(0.55)' },
+    ], { duration: 620, easing: 'cubic-bezier(.25,.6,.35,1)' }),
+    anim(gk, [{ top: '16%', left: '50%' }, { top: `${gkY}%`, left: `${gkX}%` }], { duration: 430, delay: 130, easing: 'ease-out' }),
+  ]);
+
+  // 4. Natija
+  if (k.result === 'goal') {
+    anim($('.net'), [{ transform: 'translate(0,0)' }, { transform: 'translate(0,5px)' }, { transform: 'translate(0,0)' }], { duration: 260 });
+  }
+  if (k.result === 'saved') {
+    anim(ball, [{ transform: 'translate(-50%,-50%) scale(.55)' }, { transform: 'translate(-50%,-80%) scale(.55)' }, { transform: 'translate(-50%,-50%) scale(.55)' }], { duration: 300 });
+  }
+  banner.textContent = k.result === 'goal' ? 'GOAL!' : k.result === 'saved' ? 'SAVED!' : 'MISSED';
+  banner.className = `banner show ${k.result}`;
+  $('#caption').textContent = `${shooter.name}: ${KICK_TEXT[k.result]}`;
+  if (k.result === 'goal' && navigator.vibrate) navigator.vibrate(60);
+  if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred(k.result === 'goal' ? 'success' : 'warning');
+
+  await sleep(1100);
+  paintScoreboard(m, idx + 1);
+}
+
+async function runStadium(matchId) {
+  let m = await api(`/match/${matchId}`);
+  const offset = m.serverTime - Date.now(); // server vaqti − klient vaqti
+  const start = Date.parse(m.startAt);
+  const dur = m.kickDurationMs;
+  const serverNow = () => Date.now() + offset;
+  const alive = () => PEN.id === matchId;
+
+  paintScoreboard(m, 0);
+
+  // Sanoq
+  let t = start - serverNow();
+  while (t > 0 && alive()) {
+    $('#caption').innerHTML = `<span class="countdown">${Math.ceil(t / 1000)}</span>`;
+    await sleep(Math.min(250, t));
+    t = start - serverNow();
+  }
+  $('#caption').textContent = '';
+
+  for (let k = 0; k < m.totalKicks && alive(); k++) {
+    const slotStart = start + k * dur;
+    if (serverNow() < slotStart) await sleep(slotStart - serverNow());
+    if (!alive()) return;
+
+    // Natija hali ochilmagan bo'lsa, kutamiz (tarmoq kechikishi)
+    while (m.kicks.length <= k && !m.finished && alive()) {
+      await sleep(250);
+      m = await api(`/match/${matchId}`);
+    }
+    if (!alive()) return;
+
+    if (serverNow() >= slotStart + dur) { // uzilishdan keyin: o'tib ketgan zarbalarni shunchaki ko'rsatish
+      paintScoreboard(m, k + 1);
+      continue;
+    }
+    await playKick(m, m.kicks[k], k);
+  }
+
+  if (!alive()) return;
+  const finalView = await api(`/match/${matchId}`);
+  showFinal(finalView);
+}
+
+function showFinal(m) {
+  const box = document.querySelector('.stadium');
+  if (!box) return;
+  box.innerHTML = `
+    <div class="final">
+      ${summaryHtml(m)}
+      <button class="btn full" id="finClose">Yopish</button>
+    </div>`;
+  $('#finClose').onclick = closeStadium;
+  hydrateAvatars();
+}
+
+function stadiumShell() {
+  return `<div class="stadium">
+    <div class="sc">
+      <div class="sc-team" id="scT0"></div>
+      <div class="sc-mid"><small id="scKick">Penalti seriyasi</small><b id="scScore">0 : 0</b></div>
+      <div class="sc-team" id="scT1"></div>
+    </div>
+    <div class="pitch-field">
+      <div class="box-area"></div>
+      <div class="goal"><div class="net"></div></div>
+      <div class="spot"></div>
+      <div class="pl gk" id="gk"><div class="pl-badge"></div><span class="pl-label"></span></div>
+      <div class="pl" id="sh"><div class="pl-badge"></div><span class="pl-label"></span></div>
+      <div class="ball" id="ball">⚽</div>
+      <div class="banner" id="banner"></div>
+    </div>
+    <div class="caption" id="caption"></div>
+    <button class="sk-close" id="skClose">✕</button>
+  </div>`;
+}
+
+async function openStadium(matchId) {
+  PEN.id = matchId;
+  $('#fx').innerHTML = stadiumShell();
+  $('#skClose').onclick = closeStadium;
+  try {
+    await runStadium(matchId);
+  } catch (err) {
+    if (PEN.id === matchId) toast(err.message);
+    closeStadium();
+  }
+}
+
+function closeStadium() {
+  PEN.id = null;
+  $('#fx').innerHTML = '';
+  if (typeof renderMatch === 'function' && state.tab !== 'admin') renderMatch();
+}

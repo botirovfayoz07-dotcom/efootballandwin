@@ -105,22 +105,6 @@ function paintClub() {
       <button class="btn small" data-club="save" ${ready ? '' : 'disabled'}>Lineupni saqlash</button>
     </div>
 
-    <h3 class="section-title">O'yin uslubi</h3>
-    <div class="opt-row">
-      <button class="opt ${!styleId ? 'on' : ''}" data-club="style" data-id="">
-        <span class="opt-ico">🚫</span><b>Yo'q</b><small>Bonus yo'q</small>
-      </button>
-      ${options.gameStyles.map((s) => styleCard(s, s.id === styleId)).join('')}
-    </div>
-
-    <h3 class="section-title">Murabbiy</h3>
-    <div class="opt-row">
-      <button class="opt ${!managerId ? 'on' : ''}" data-club="manager" data-id="">
-        <span class="opt-ico">🚫</span><b>Yo'q</b><small>Murabbiysiz</small>
-      </button>
-      ${options.managers.map((m) => managerCard(m, styleId, m.id === managerId)).join('')}
-    </div>
-
     <h3 class="section-title">Zaxira (${bench.length}) — bosib o'ringa qo'ying</h3>
     <div class="grid">
       ${bench.map((o) => `<div class="pick" data-club="bench" data-id="${o.ownedId}">${miniCard(o.player)}</div>`).join('')

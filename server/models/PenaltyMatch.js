@@ -1,0 +1,64 @@
+const mongoose = require('mongoose');
+const { Schema } = mongoose;
+
+// Penalti matchi. Natija server tomonida bir marta hisoblanadi va saqlanadi.
+const playerSnap = new Schema(
+  {
+    _id: false,
+    name: String,
+    code: Number,
+    position: String,
+    rating: Number,
+    points: Number,
+    photoUrl: String,
+  },
+  { _id: false }
+);
+
+const kickSchema = new Schema(
+  {
+    _id: false,
+    n: Number,
+    side: Number, // zarba beruvchi tomon (0 yoki 1)
+    shooter: Number, // shu tomon kickers ro'yxatidagi indeks
+    shooterName: String,
+    gkName: String,
+    result: { type: String, enum: ['goal', 'saved', 'missed'] },
+    dir: Number, // zarba yo'nalishi: -1 chap, 0 o'rta, 1 o'ng
+    gkDir: Number, // darvozabon harakati
+    high: Boolean,
+    saveChance: Number,
+  },
+  { _id: false }
+);
+
+const sideSchema = new Schema(
+  {
+    _id: false,
+    user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    username: { type: String, default: '' },
+    firstName: { type: String, default: '' },
+    clubName: { type: String, default: '' },
+    kickers: { type: [playerSnap], default: [] }, // penalti tartibi, darvozabon oxirida
+    gk: playerSnap,
+    goals: { type: Number, default: 0 },
+    saves: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+const penaltyMatchSchema = new Schema(
+  {
+    sides: { type: [sideSchema], validate: { validator: (v) => v.length === 2, message: '2 tomon kerak' } },
+    kicks: { type: [kickSchema], default: [] },
+    userIds: [{ type: Schema.Types.ObjectId, ref: 'User', index: true }],
+    winnerSide: { type: Number, enum: [0, 1], required: true },
+    startAt: { type: Date, required: true },
+    endAt: { type: Date, required: true, index: true },
+    kickDurationMs: { type: Number, required: true },
+    playedAt: { type: Date, default: Date.now, index: true },
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model('PenaltyMatch', penaltyMatchSchema);

@@ -2,7 +2,6 @@ const express = require('express');
 const Formation = require('../models/Formation');
 const GameStyle = require('../models/GameStyle');
 const Manager = require('../models/Manager');
-const Match = require('../models/Match');
 const Player = require('../models/Player');
 const User = require('../models/User');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
@@ -102,23 +101,35 @@ router.delete('/managers/:id', asyncHandler(async (req, res) => {
   res.json({ deleted: true });
 }));
 
-/* ----- Matchlar: ko'rish va statistika ----- */
-router.get('/matches', asyncHandler(async (req, res) => {
-  const filter = req.query.userId ? { userIds: req.query.userId } : {};
-  const list = await Match.find(filter).sort({ playedAt: -1 }).limit(100).lean();
+/* ----- Penalti sozlamalari ----- */
+const penaltyService = require('../services/penaltyService');
+const PenaltyMatch = require('../models/PenaltyMatch');
+
+router.get('/penalty-settings', asyncHandler(async (req, res) => {
+  res.json(await penaltyService.getSettings());
+}));
+
+router.put('/penalty-settings', asyncHandler(async (req, res) => {
+  res.json(await penaltyService.saveSettings(req.body || {}));
+}));
+
+/* ----- Penalti matchlari: ko'rish va statistika ----- */
+router.get('/penalty-matches', asyncHandler(async (req, res) => {
+  const list = await PenaltyMatch.find().sort({ playedAt: -1 }).limit(200).lean();
   res.json(list);
 }));
 
-router.get('/matches/stats', asyncHandler(async (req, res) => {
-  const [total, draws] = await Promise.all([
-    Match.countDocuments(),
-    Match.countDocuments({ outcome: 'draw' }),
+router.get('/penalty-matches/stats', asyncHandler(async (req, res) => {
+  const total = await PenaltyMatch.countDocuments();
+  const [goals] = await PenaltyMatch.aggregate([
+    { $unwind: '$kicks' },
+    { $group: { _id: null, goals: { $sum: { $cond: [{ $eq: ['$kicks.result', 'goal'] }, 1, 0] } }, kicks: { $sum: 1 } } },
   ]);
-  res.json({ total, draws, decisive: total - draws });
+  res.json({ total, goals: goals?.goals || 0, kicks: goals?.kicks || 0 });
 }));
 
-router.get('/matches/:id', asyncHandler(async (req, res) => {
-  const m = await Match.findById(req.params.id).lean();
+router.get('/penalty-matches/:id', asyncHandler(async (req, res) => {
+  const m = await PenaltyMatch.findById(req.params.id).lean();
   if (!m) throw new AppError(404, 'Match topilmadi');
   res.json(m);
 }));

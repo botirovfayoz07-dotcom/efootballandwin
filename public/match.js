@@ -1,6 +1,6 @@
-// Match tab: online match qidiruvi, natija, tarix va statistika
+// Match tab: Online Penalty, tarix va statistika
 let MATCH_TIMER = null;
-const RESULT_LABEL = { win: ['G‘alaba', 'win'], loss: ['Mag‘lubiyat', 'loss'], draw: ['Durang', 'draw'] };
+const RESULT_LABEL = { win: ['G‘alaba', 'win'], loss: ['Mag‘lubiyat', 'loss'] };
 
 function stopMatchTimer() {
   if (MATCH_TIMER) {
@@ -12,7 +12,11 @@ function stopMatchTimer() {
 async function renderMatch() {
   stopMatchTimer();
   await refreshMe();
-  const [data, queue] = await Promise.all([api('/match/summary'), api('/match/queue')]);
+  const [data, active, queue] = await Promise.all([
+    api('/match/summary'),
+    api('/match/active'),
+    api('/match/queue'),
+  ]);
   const s = data.stats;
 
   setView(`
@@ -20,23 +24,24 @@ async function renderMatch() {
     <section class="match-stats">
       <div><b>${s.played}</b><span>O'yinlar</span></div>
       <div><b>${s.wins}</b><span>G'alaba</span></div>
-      <div><b>${s.draws}</b><span>Durang</span></div>
       <div><b>${s.losses}</b><span>Mag'lubiyat</span></div>
+      <div><b>${s.played ? Math.round((s.wins / s.played) * 100) : 0}%</b><span>G'alaba %</span></div>
     </section>
     <div id="matchHub"></div>
     <h3 class="section-title">Match tarixi</h3>
     <div class="list">
-      ${data.history.map(historyRow).join('') || '<div class="empty">Hali o\'yin yo\'q. Birinchi matchni boshlang!</div>'}
+      ${data.history.map(historyRow).join('') || '<div class="empty">Hali o\'yin yo\'q. Birinchi penalti matchini boshlang!</div>'}
     </div>`);
 
+  if (active.status === 'active') return openStadium(active.matchId); // uzilib qolgan matchni davom ettirish
   if (queue.status === 'waiting') startSearching(new Date(Date.now() - 600000).toISOString());
   else showOnlineButton();
 }
 
 function showOnlineButton() {
   $('#matchHub').innerHTML = `
-    <button class="online-btn" data-match="join">⚡ Online Match</button>
-    <p class="online-hint">Klubingizda 11 ta o'yinchi, taktika va darvozabon bo'lishi kerak. Raqib avtomatik topiladi.</p>`;
+    <button class="online-btn" data-match="join">⚽ Online Penalty</button>
+    <p class="online-hint">Klubingizda 11 ta o'yinchi va darvozabon (GK) bo'lishi kerak. Raqib avtomatik topiladi.</p>`;
 }
 
 function startSearching(since) {
@@ -53,7 +58,7 @@ function startSearching(since) {
     if (Date.now() - started > 180000) {
       stopMatchTimer();
       await api('/match/queue', { method: 'DELETE' }).catch(() => {});
-      toast('Raqib topilmadi, qayta urinib ko\'ring');
+      toast("Raqib topilmadi, qayta urinib ko'ring");
       return renderMatch();
     }
     try {
@@ -61,8 +66,7 @@ function startSearching(since) {
       if (r.status === 'matched') {
         stopMatchTimer();
         toast('Raqib topildi ⚽');
-        await openMatchDetail(r.matchId);
-        return renderMatch();
+        return openStadium(r.matchId);
       }
       if (r.status === 'idle') {
         stopMatchTimer();
@@ -79,11 +83,7 @@ function startSearching(since) {
 async function joinOnline() {
   const since = new Date(Date.now() - 2000).toISOString();
   const r = await api('/match/queue', { method: 'POST' });
-  if (r.status === 'matched') {
-    toast('Raqib topildi ⚽');
-    await openMatchDetail(r.matchId);
-    return renderMatch();
-  }
+  if (r.status === 'matched') return openStadium(r.matchId);
   startSearching(since);
 }
 
@@ -101,49 +101,15 @@ function historyRow(h) {
       <span class="res ${cls}">${label}</span>
       <span class="match-info">
         <b>${esc(h.opponent.clubName)}</b>
-        <small>${esc(oppName)} · ${h.myTotal} : ${h.oppTotal}</small>
+        <small>${esc(oppName)} · ${h.myScore} : ${h.oppScore}</small>
         <small>${new Date(h.playedAt).toLocaleString('uz-UZ')}</small>
       </span>
-      <span class="fmt">${esc(h.myFormation)}</span>
     </button>`;
 }
 
 async function openMatchDetail(id) {
   const m = await api(`/match/${id}`);
-  const mineId = state.me?.id;
-
-  const sideCard = (s) => `
-    <div class="side ${s.result}">
-      <div class="side-head">
-        <b>${esc(s.clubName)}</b>
-        <small>${esc(s.username ? '@' + s.username : s.firstName)}</small>
-      </div>
-      <div class="side-meta">
-        ${esc(s.formation.key)} · ${esc(s.gameStyle?.name || 'Uslub yo\'q')} · ${esc(s.manager?.name || 'Murabbiy yo\'q')}
-      </div>
-      <table class="bd">
-        <tr><td>Formatsiya</td><td>${s.breakdown.formationPoints}</td></tr>
-        <tr><td>O'yinchilar</td><td>${s.breakdown.playerPoints}</td></tr>
-        <tr><td>O'yin uslubi</td><td>${s.breakdown.gameStylePoints}</td></tr>
-        <tr><td>Moslik bonusi</td><td>${s.breakdown.compatBonus}</td></tr>
-        <tr><td>Murabbiy</td><td>${s.breakdown.managerPoints}</td></tr>
-        <tr class="total"><td>Jami</td><td>${s.total}</td></tr>
-      </table>
-      <div class="lineup-mini">
-        ${s.lineup.map((p) => `<span>${p.rating} ${esc(p.name.split(' ').slice(-1)[0])}</span>`).join('')}
-      </div>
-    </div>`;
-
-  const verdict = m.outcome === 'draw'
-    ? 'Durang'
-    : (m.winner === mineId ? 'Siz g‘alaba qozondingiz 🏆' : 'Mag‘lubiyat');
-
-  openSheet(`
-    <h3>Match natijasi</h3>
-    <p class="verdict">${verdict}</p>
-    <div class="sides">${m.sides.map(sideCard).join('')}</div>
-    <p class="muted" style="text-align:center;margin-top:10px">${new Date(m.playedAt).toLocaleString('uz-UZ')}</p>
-  `);
+  openSheet(`<h3>Penalti matchi</h3>${summaryHtml(m)}`);
 }
 
 document.addEventListener('click', async (e) => {

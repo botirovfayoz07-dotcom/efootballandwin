@@ -50,6 +50,9 @@ async function setLineup(userId, ownedIds, formation) {
   const owned = await OwnedPlayer.find({ _id: { $in: ids }, owner: userId }).populate('player', 'position').lean();
   if (owned.length !== LINEUP_SIZE) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
 
+  const gkCount = owned.filter((o) => o.player.position === 'GK').length;
+  if (gkCount !== 1) throw new AppError(400, "Asosiy tarkibda aynan bitta darvozabon (GK) bo'lishi kerak");
+
   const byId = new Map(owned.map((o) => [String(o._id), o]));
   if (byId.get(ids[0]).player.position !== 'GK') {
     throw new AppError(400, "Birinchi o'rin darvozabon (GK) uchun bo'lishi kerak");

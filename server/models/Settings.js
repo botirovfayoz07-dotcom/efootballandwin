@@ -8,6 +8,7 @@ const settingsSchema = new Schema(
     cardNumber: { type: String, default: '' },
     cardHolder: { type: String, default: '' },
     instructions: { type: String, default: '' },
+    values: { type: Schema.Types.Mixed, default: {} }, // boshqa sozlamalar (masalan, penalti)
   },
   { timestamps: true }
 );

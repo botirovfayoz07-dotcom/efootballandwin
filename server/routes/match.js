@@ -1,33 +1,37 @@
 const express = require('express');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
-const matchService = require('../services/matchService');
+const penalty = require('../services/penaltyService');
 
 const router = express.Router();
 router.use(requireAuth);
 
 // Statistika va tarix
 router.get('/summary', asyncHandler(async (req, res) => {
-  res.json(await matchService.summary(req.user._id));
+  res.json(await penalty.summary(req.user._id));
 }));
 
-// Online qidiruvga kirish
+// Online Penalty qidiruviga kirish
 router.post('/queue', asyncHandler(async (req, res) => {
-  res.json(await matchService.joinQueue(req.user._id));
+  res.json(await penalty.joinQueue(req.user._id));
 }));
 
-// Holatni tekshirish (?since=ISO vaqt)
+// Qidiruv holati (?since=ISO)
 router.get('/queue', asyncHandler(async (req, res) => {
-  res.json(await matchService.queueStatus(req.user._id, req.query.since));
+  res.json(await penalty.queueStatus(req.user._id, req.query.since));
 }));
 
-// Qidiruvdan chiqish
 router.delete('/queue', asyncHandler(async (req, res) => {
-  res.json(await matchService.leaveQueue(req.user._id));
+  res.json(await penalty.leaveQueue(req.user._id));
+}));
+
+// Uzilib qolgan faol matchni tiklash
+router.get('/active', asyncHandler(async (req, res) => {
+  res.json(await penalty.activeMatch(req.user._id));
 }));
 
 router.get('/:matchId', asyncHandler(async (req, res) => {
-  res.json(await matchService.matchDetail(req.user._id, req.params.matchId));
+  res.json(await penalty.matchView(req.user._id, req.params.matchId));
 }));
 
 module.exports = router;
