@@ -5,13 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Futbol Klub</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="cards.css" />
-  <link rel="stylesheet" href="admin.css" />
-  <link rel="stylesheet" href="match.css" />
-  <link rel="stylesheet" href="penalty.css" />
+  <link rel="stylesheet" href="styles.css?v=23" />
+  <link rel="stylesheet" href="cards.css?v=23" />
+  <link rel="stylesheet" href="admin.css?v=23" />
+  <link rel="stylesheet" href="match.css?v=23" />
+  <link rel="stylesheet" href="penalty.css?v=23" />
 </head>
 <body>
+  <script>
+    // Xatolar ekranning pastida ko'rinadi (ilova qotib qolganda sababini bilish uchun)
+    (function () {
+      function show(t) {
+        var d = document.getElementById('errBox');
+        if (!d) {
+          d = document.createElement('div');
+          d.id = 'errBox';
+          d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:35vh;overflow:auto;background:#3a0a0a;color:#fff;font:12px/1.4 monospace;padding:8px;z-index:9999;white-space:pre-wrap';
+          document.body.appendChild(d);
+        }
+        d.textContent += t + '\n';
+      }
+      window.addEventListener('error', function (e) { show('JS xato: ' + e.message + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')'); });
+      window.addEventListener('unhandledrejection', function (e) { show('So\'rov xatosi: ' + (e.reason && (e.reason.message || e.reason))); });
+    })();
+  </script>
   <main id="view" class="view"></main>
 
   <nav class="tabbar">
@@ -27,20 +44,20 @@
   <div id="sheet" class="sheet-root" hidden></div>
   <div id="fx"></div>
 
-  <script src="app.js"></script>
-  <script src="club.js"></script>
-  <script src="penalty.js"></script>
-  <script src="match.js"></script>
-  <script src="friends.js"></script>
-  <script src="news.js"></script>
-  <script src="coins.js"></script>
-  <script src="admin.js"></script>
-  <script src="admin-extra.js"></script>
-  <script src="admin-match.js"></script>
-  <script src="admin-penalty.js"></script>
-  <script src="admin-lists.js"></script>
-  <script src="boosts.js"></script>
-  <script src="admin-boosts.js"></script>
-  <script src="admin-referral.js"></script>
+  <script src="app.js?v=23"></script>
+  <script src="club.js?v=23"></script>
+  <script src="penalty.js?v=23"></script>
+  <script src="match.js?v=23"></script>
+  <script src="friends.js?v=23"></script>
+  <script src="news.js?v=23"></script>
+  <script src="coins.js?v=23"></script>
+  <script src="admin.js?v=23"></script>
+  <script src="admin-extra.js?v=23"></script>
+  <script src="admin-match.js?v=23"></script>
+  <script src="admin-penalty.js?v=23"></script>
+  <script src="admin-lists.js?v=23"></script>
+  <script src="boosts.js?v=23"></script>
+  <script src="admin-boosts.js?v=23"></script>
+  <script src="admin-referral.js?v=23"></script>
 </body>
 </html>
