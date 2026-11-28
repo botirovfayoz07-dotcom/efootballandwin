@@ -25,11 +25,6 @@ router.put('/lineup', asyncHandler(async (req, res) => {
   res.json(await clubService.setLineup(req.user._id, req.body?.lineup, req.body?.formation));
 }));
 
-// body: { styleId }
-router.put('/style', asyncHandler(async (req, res) => {
-  res.json(await clubService.setGameStyle(req.user._id, req.body?.styleId || null));
-}));
-
 // body: { managerId }
 router.put('/manager', asyncHandler(async (req, res) => {
   res.json(await clubService.setManager(req.user._id, req.body?.managerId || null));

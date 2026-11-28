@@ -9,7 +9,7 @@ const playerSnap = new Schema(
     code: Number,
     position: String,
     rating: Number,
-    points: Number,
+    mood: String,
     photoUrl: String,
   },
   { _id: false }

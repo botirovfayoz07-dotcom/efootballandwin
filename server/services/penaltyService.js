@@ -10,6 +10,10 @@ const { penaltyOrder } = require('./formationLayout');
 const { lineupIsValid, MIN_LINEUP } = require('./clubService');
 
 const ABORT = Symbol('abort');
+
+// Holat (mood) reytingga ta'siri: Great +2 … Terrible −2
+const MOOD_BONUS = { Great: 2, Good: 1, Normal: 0, Poor: -1, Terrible: -2 };
+const effRating = (p) => (p.rating || 0) + (MOOD_BONUS[p.mood] || 0);
 const q = (query, session) => (session ? query.session(session) : query);
 
 /* ---------- Sozlamalar (admin paneldan) ---------- */
@@ -80,7 +84,7 @@ function simulateShootout(sides, s) {
   const shoot = (side, idx) => {
     const shooter = sides[side].kickers[idx];
     const keeper = sides[1 - side].gk;
-    const chance = saveChance(keeper.rating, shooter.rating, s);
+    const chance = saveChance(effRating(keeper), effRating(shooter), s);
 
     const missed = roll() < s.missChance;
     const saved = !missed && roll() < chance;
@@ -135,7 +139,7 @@ function simulateShootout(sides, s) {
 
 /* ---------- Tomon ma'lumoti ---------- */
 const playerSnap = (p) => ({
-  name: p.name, code: p.code, position: p.position, rating: p.rating, points: p.points, photoUrl: p.photoUrl,
+  name: p.name, code: p.code, position: p.position, rating: p.rating, mood: p.mood || 'Normal', photoUrl: p.photoUrl,
 });
 
 async function buildSide(userId, session) {
@@ -149,7 +153,8 @@ async function buildSide(userId, session) {
     OwnedPlayer.find({ _id: { $in: user.lineup.map((l) => l.owned) }, owner: userId }).populate('player'),
     session
   ).lean();
-  const byId = new Map(owned.filter((o) => o.player).map((o) => [String(o._id), o.player]));
+  // Kuchaytirgich reytingi qo'shilgan holda (penalti hisobi uchun)
+  const byId = new Map(owned.filter((o) => o.player).map((o) => [String(o._id), { ...o.player, rating: o.player.rating + (o.ratingBonus || 0) }]));
   const entries = user.lineup.map((l) => ({ slot: l.slot, player: byId.get(String(l.owned)) }));
   if (entries.some((e) => !e.player)) throw new AppError(400, "Lineupda sizga tegishli bo'lmagan o'yinchi bor");
 
@@ -279,9 +284,9 @@ function buildPairings(sides, s) {
       out.push({
         n: i * 2 + side + 1,
         shooter: sh.name,
-        shooterRating: sh.rating,
+        shooterRating: effRating(sh),
         gk: gk.name,
-        gkRating: gk.rating,
+        gkRating: effRating(gk),
       });
     }
   }

@@ -59,6 +59,7 @@ async function secPenaltyMatches() {
       <div><b>${stats.goals}</b><span>Gollar</span></div>
       <div><b>${stats.kicks ? Math.round((stats.goals / stats.kicks) * 100) : 0}%</b><span>Gol %</span></div>
     </div>
+    <div class="toolbar"><button class="btn small danger" data-admin="matchesClear">🧹 Eski o'yinlarni tozalash</button></div>
     <form class="search" data-admin-form="matchSearch">
       <input name="q" placeholder="Foydalanuvchi @username bo'yicha">
       <button class="btn small" type="submit">Qidirish</button>
@@ -89,6 +90,14 @@ async function penaltyDetailSheet(id) {
 
 Object.assign(ACTIONS, {
   matchView: (el, id) => penaltyDetailSheet(id),
+
+  matchesClear: async () => {
+    if (!(await confirmDialog("Tugagan penalti o'yinlari o'chirilsinmi? Qaytarib bo'lmaydi."))) return;
+    const reset = await confirmDialog("Foydalanuvchilarning o'yin statistikasi (g'alaba/mag'lubiyat, match ballari) ham nolga tushirilsinmi?");
+    const r = await api(`/admin/penalty-matches?resetStats=${reset ? 1 : 0}`, { method: 'DELETE' });
+    toast(`${r.deleted} ta o'yin o'chirildi`);
+    reload();
+  },
 });
 
 Object.assign(FORMS, {

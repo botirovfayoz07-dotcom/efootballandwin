@@ -2,7 +2,6 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const Formation = require('../models/Formation');
-const GameStyle = require('../models/GameStyle');
 const Manager = require('../models/Manager');
 const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
@@ -20,7 +19,12 @@ async function listOwned(userId) {
   const owned = await OwnedPlayer.find({ owner: userId }).sort({ createdAt: -1 }).populate('player').lean();
   return owned
     .filter((o) => o.player)
-    .map((o) => ({ ownedId: String(o._id), acquiredFrom: o.source, player: serializePlayer(o.player) }));
+    .map((o) => ({
+      ownedId: String(o._id),
+      acquiredFrom: o.source,
+      boost: o.ratingBonus || 0,
+      player: serializePlayer({ ...o.player, rating: o.player.rating + (o.ratingBonus || 0) }),
+    }));
 }
 
 async function getClub(userId) {
@@ -29,7 +33,6 @@ async function getClub(userId) {
   return {
     lineup: user.lineup.map((l) => ({ ownedId: String(l.owned), slot: l.slot })),
     formation: user.formation || '4-3-3',
-    gameStyle: user.gameStyle ? String(user.gameStyle) : null,
     manager: user.manager ? String(user.manager) : null,
     lineupSize: MAX_LINEUP,
     minLineup: MIN_LINEUP,
@@ -80,14 +83,6 @@ async function setLineup(userId, entries, formation) {
   return { lineup, formation, lineupActive: true };
 }
 
-async function setGameStyle(userId, styleId) {
-  if (styleId && !(await GameStyle.exists({ _id: styleId, isActive: true }))) {
-    throw new AppError(400, "O'yin uslubi topilmadi yoki faol emas");
-  }
-  await User.updateOne({ _id: userId }, { $set: { gameStyle: styleId || null } });
-  return { gameStyle: styleId || null };
-}
-
 async function setManager(userId, managerId) {
   if (managerId && !(await Manager.exists({ _id: managerId, isActive: true }))) {
     throw new AppError(400, 'Murabbiy topilmadi yoki faol emas');
@@ -104,6 +99,6 @@ async function renameClub(userId, name) {
 }
 
 module.exports = {
-  listOwned, getClub, setLineup, setGameStyle, setManager, renameClub,
+  listOwned, getClub, setLineup, setManager, renameClub,
   lineupIsValid, LINEUP_SIZE: MAX_LINEUP, MIN_LINEUP,
 };

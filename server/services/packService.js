@@ -10,7 +10,7 @@ const { recalcUsers } = require('./pointsService');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
-  return Math.max(1, Math.round(10000 / (p.rating ** 2)) - Math.floor(p.points / 500));
+  return Math.max(1, Math.round(10000 / (p.rating ** 2)));
 }
 
 function pickWeighted(pool) {

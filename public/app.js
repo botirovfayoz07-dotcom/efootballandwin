@@ -126,6 +126,9 @@ async function renderProfile() {
       <button class="sec-card icons" data-action="section" data-id="icons">
         <span class="sec-ico">⭐</span><b>Icon Players</b><small>Maxsus packlar</small>
       </button>
+      <button class="sec-card upgrade" data-action="section" data-id="upgrade">
+        <span class="sec-ico">🔧</span><b>Kuchaytirish</b><small>O'yinchilarni kuchaytiring</small>
+      </button>
     </section>
     <section class="stats-row">
       <div><b>${me.coins}</b><span>Coin</span></div>
@@ -325,7 +328,7 @@ document.addEventListener('click', async (e) => {
 
   try {
     switch (action) {
-      case 'section': return renderPacks(id);
+      case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
       case 'open': return startOpen(id, Number(price), bonus === 'true');

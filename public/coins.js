@@ -6,11 +6,13 @@ function marketChips(active) {
   return `<nav class="chips market-chips">
     <button class="chip ${active === 'players' ? 'on' : ''}" data-coin="tab" data-id="players">O'yinchilar</button>
     <button class="chip ${active === 'coins' ? 'on' : ''}" data-coin="tab" data-id="coins">Coin sotib olish</button>
+    <button class="chip ${active === 'boosts' ? 'on' : ''}" data-coin="tab" data-id="boosts">Kuchaytirgichlar</button>
   </nav>`;
 }
 
 async function renderMarket(sub = 'players') {
   if (sub === 'players') return renderMarketPlayers();
+  if (sub === 'boosts') return renderBoostShop();
 
   await refreshMe();
   const [packages, mine] = await Promise.all([api('/coins/packages'), api('/coins/requests')]);

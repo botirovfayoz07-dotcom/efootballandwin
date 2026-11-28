@@ -108,3 +108,6 @@
 .pick-opt { all: unset; box-sizing: border-box; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
 .pick-opt.on { border-color: var(--gold); }
 .pick-opt b { color: var(--gold); }
+
+/* Tanlab-almashtirish */
+.order li.selected { outline: 2px solid var(--gold); background: rgba(245,197,66,.28); }

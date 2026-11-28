@@ -8,6 +8,7 @@ const ownedPlayerSchema = new Schema(
     player: { type: Schema.Types.ObjectId, ref: 'Player', required: true },
     source: { type: String, enum: ['pack', 'bonus', 'market', 'admin'], required: true },
     sourceRef: { type: String, default: '' },
+    ratingBonus: { type: Number, default: 0, min: 0 }, // kuchaytirgichlardan qo'shilgan reyting
   },
   { timestamps: true }
 );

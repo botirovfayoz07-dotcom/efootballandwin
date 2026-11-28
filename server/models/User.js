@@ -15,7 +15,6 @@ const userSchema = new Schema(
     matchPoints: { type: Number, default: 0 }, // match natijalari uchun ballar (g'alaba/mag'lubiyat)
     referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan
     formation: { type: String, default: '4-3-3' },
-    gameStyle: { type: Schema.Types.ObjectId, ref: 'GameStyle', default: null },
     manager: { type: Schema.Types.ObjectId, ref: 'Manager', default: null },
     matchStats: {
       played: { type: Number, default: 0 },
@@ -39,6 +38,8 @@ const userSchema = new Schema(
         quantity: { type: Number, default: 0, min: 0 },
       },
     ],
+    // Kuchaytirgichlar zaxirasi
+    boosts: [{ _id: false, boost: { type: Schema.Types.ObjectId, ref: 'Boost' }, quantity: { type: Number, default: 0, min: 0 } }],
   },
   { timestamps: true }
 );

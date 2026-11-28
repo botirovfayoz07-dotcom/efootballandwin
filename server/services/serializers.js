@@ -9,7 +9,6 @@ function serializePlayer(p) {
     position: p.position,
     rating: p.rating,
     price: p.price,
-    points: p.points,
     mood: p.mood,
     category: p.category,
   };

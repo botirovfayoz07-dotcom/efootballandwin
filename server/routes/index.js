@@ -8,6 +8,9 @@ const newsRoutes = require('./news');
 const coinRoutes = require('./coins');
 const matchRoutes = require('./match');
 const adminMatchRoutes = require('./adminMatch');
+const adminListRoutes = require('./adminLists');
+const boostRoutes = require('./boost');
+const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
 
 const router = express.Router();
@@ -19,6 +22,9 @@ router.use('/rankings', rankingRoutes);
 router.use('/news', newsRoutes);
 router.use('/coins', coinRoutes);
 router.use('/match', matchRoutes);
+router.use('/boost', boostRoutes);
+router.use('/admin', adminBoostRoutes);
+router.use('/admin', adminListRoutes);
 router.use('/admin', adminMatchRoutes);
 router.use('/admin', adminRoutes);
 

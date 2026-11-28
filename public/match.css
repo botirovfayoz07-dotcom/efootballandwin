@@ -77,3 +77,15 @@
 .news-card img { width: 100%; max-height: 200px; object-fit: cover; display: block; }
 .news-body { padding: 12px; }
 .news-body p { white-space: pre-line; font-size: 14px; line-height: 1.45; margin-top: 6px; color: #e5efe8; }
+
+/* Kuchaytirgichlar */
+.boost-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.boost-card { background: var(--panel); border: 1px solid rgba(245,197,66,.35); border-radius: 16px; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.boost-ico { width: 56px; height: 56px; border-radius: 50%; background: rgba(0,0,0,.3); display: flex; align-items: center; justify-content: center; font-size: 26px; overflow: hidden; }
+.boost-ico img { width: 100%; height: 100%; object-fit: cover; }
+.boost-card .price { color: var(--gold-2); font-weight: 700; }
+.boost-badge { position: absolute; left: 6px; top: 6px; background: #7cc7ff; color: #05233a; font-weight: 900; font-size: 11px; padding: 2px 6px; border-radius: 8px; z-index: 3; }
+.inv-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.inv-chip { background: var(--panel); border: 1px solid rgba(124,199,255,.5); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+.sec-card.upgrade { border-color: rgba(124,199,255,.45); background: linear-gradient(160deg, rgba(124,199,255,.18), var(--panel)); }
+.sec-card.upgrade b { color: #cfe8ff; }

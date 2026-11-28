@@ -14,15 +14,9 @@ const playerSchema = new Schema(
     position: { type: String, enum: POSITIONS, required: true },
     rating: { type: Number, required: true, min: 1, max: 120 },
     price: { type: Number, required: true, min: 0 },
-    points: { type: Number, default: 0, min: 0 },
     mood: { type: String, enum: MOODS, default: 'Normal' },
     category: { type: String, enum: ['box', 'icon'], required: true },
     isActive: { type: Boolean, default: true, index: true },
-    // O'yin uslubi moslik bonuslari: tanlangan uslub mos kelsa, shu bonus qo'shiladi
-    compat: {
-      type: [{ _id: false, style: { type: Schema.Types.ObjectId, ref: 'GameStyle', required: true }, bonus: { type: Number, default: 0 } }],
-      default: [],
-    },
   },
   { timestamps: true }
 );
