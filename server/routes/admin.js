@@ -22,11 +22,15 @@ const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
-const PLAYER_FIELDS = ['name', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive']; // rasm qo'shish yo'q
+const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');
 
 // Forma ro'yxatdagi rasm havolasini qaytarib yuborsa — rasm o'zgarmagan, qayta yozilmaydi
-const playerBody = (body) => ({ ...(body || {}) });
+const playerBody = (body) => {
+  const b = { ...(body || {}) };
+  if (isMediaUrl(b.photoUrl)) delete b.photoUrl;
+  return b;
+};
 
 /* ----- O'yinchilar katalogi ----- */
 router.get('/players', asyncHandler(async (req, res) => {
