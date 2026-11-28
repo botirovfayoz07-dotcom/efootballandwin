@@ -41,7 +41,7 @@ async function renderMatch() {
 function showOnlineButton() {
   $('#matchHub').innerHTML = `
     <button class="online-btn" data-match="join">⚽ Online Penalty</button>
-    <p class="online-hint">Klubingizda 11 ta o'yinchi va darvozabon (GK) bo'lishi kerak. Raqib avtomatik topiladi.</p>`;
+    <p class="online-hint">Klubingizda kamida 6 ta o'yinchi va darvozabon o'rni (1-o'rin) to'ldirilgan bo'lishi kerak. Raqib avtomatik topiladi.</p>`;
 }
 
 function startSearching(since) {

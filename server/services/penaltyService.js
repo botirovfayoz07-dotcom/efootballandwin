@@ -6,7 +6,7 @@ const Settings = require('../models/Settings');
 const MatchQueue = require('../models/MatchQueue');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const { AppError } = require('../errors');
-const { penaltyOrder } = require('./formationLayout');
+const { penaltyOrder, isOutOfPosition, OUT_OF_POSITION_PENALTY } = require('./formationLayout');
 const { lineupIsValid, MIN_LINEUP } = require('./clubService');
 
 const ABORT = Symbol('abort');
@@ -140,13 +140,14 @@ function simulateShootout(sides, s) {
 /* ---------- Tomon ma'lumoti ---------- */
 const playerSnap = (p) => ({
   name: p.name, code: p.code, position: p.position, rating: p.rating, mood: p.mood || 'Normal', photoUrl: p.photoUrl,
+  outOfPosition: !!p.outOfPosition,
 });
 
 async function buildSide(userId, session) {
   const user = await q(User.findById(userId), session).lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   if (!lineupIsValid(user.lineup)) {
-    throw new AppError(400, `Match uchun asosiy tarkibda kamida ${MIN_LINEUP} ta o'yinchi va darvozabon (GK) bo'lishi kerak`);
+    throw new AppError(400, `Match uchun asosiy tarkibda kamida ${MIN_LINEUP} ta o'yinchi va darvozabon o'rni bo'lishi kerak`);
   }
 
   const owned = await q(
@@ -155,15 +156,21 @@ async function buildSide(userId, session) {
   ).lean();
   // Kuchaytirgich reytingi qo'shilgan holda (penalti hisobi uchun)
   const byId = new Map(owned.filter((o) => o.player).map((o) => [String(o._id), { ...o.player, rating: o.player.rating + (o.ratingBonus || 0) }]));
-  const entries = user.lineup.map((l) => ({ slot: l.slot, player: byId.get(String(l.owned)) }));
+  const formation = user.formation || '4-3-3';
+  const entries = user.lineup.map((l) => {
+    const p = byId.get(String(l.owned));
+    if (!p) return { slot: l.slot, player: null };
+    // Pozitsiyasi o'ringa mos kelmasa, match reytingi −2 (pozitsiya cheklovi yo'q)
+    const outOfPosition = isOutOfPosition(p.position, formation, l.slot);
+    const penalty = outOfPosition ? OUT_OF_POSITION_PENALTY : 0;
+    return { slot: l.slot, player: { ...p, rating: Math.max(0, p.rating - penalty), outOfPosition } };
+  });
   if (entries.some((e) => !e.player)) throw new AppError(400, "Lineupda sizga tegishli bo'lmagan o'yinchi bor");
 
   const gkIdx = entries.findIndex((e) => e.slot === 0);
-  if (entries.filter((e) => e.player.position === 'GK').length !== 1 || entries[gkIdx].player.position !== 'GK') {
-    throw new AppError(400, "Asosiy tarkibda aynan bitta darvozabon (GK) bo'lishi kerak");
-  }
+  if (gkIdx === -1) throw new AppError(400, "Darvozabon (GK) o'rni to'ldirilmagan");
 
-  const order = penaltyOrder(user.formation || '4-3-3', entries.map((e) => e.slot));
+  const order = penaltyOrder(formation, entries.map((e) => e.slot));
   return {
     user: user._id,
     username: user.username,

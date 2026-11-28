@@ -43,7 +43,8 @@ async function getClub(userId) {
 
 /**
  * entries: [{ ownedId, slot }] — o'yinchi va uning formatsiyadagi o'rni (0–10).
- * Qoidalar: 6–11 ta o'yinchi, darvozabon 0-o'rinda, tarkibda aynan bitta GK.
+ * Qoidalar: 6–11 ta o'yinchi, 0-o'rin (darvozabon o'rni) to'ldirilgan bo'lishi kerak.
+ * Pozitsiya cheklovi yo'q: pozitsiyasi o'ringa mos kelmasa, match reytingi −2 bo'ladi.
  */
 async function setLineup(userId, entries, formation) {
   if (!FORMATION_RE.test(formation || '')) throw new AppError(400, "Formatsiya noto'g'ri");
@@ -62,21 +63,13 @@ async function setLineup(userId, entries, formation) {
   if (!ownedIds.every((id) => mongoose.isValidObjectId(id)) || new Set(ownedIds).size !== entries.length) {
     throw new AppError(400, "Tarkibda takroriy yoki noto'g'ri o'yinchi bor");
   }
-  if (slots.some((s) => !Number.isInteger(s) || s < 0 || s > MAX_LINEUP - 2) || new Set(slots).size !== slots.length) {
+  if (slots.some((s) => !Number.isInteger(s) || s < 0 || s > MAX_LINEUP - 1) || new Set(slots).size !== slots.length) {
     throw new AppError(400, "O'yinchilar o'rinlari noto'g'ri");
   }
   if (!slots.includes(0)) throw new AppError(400, "Darvozabon (GK) o'rni majburiy");
 
-  const owned = await OwnedPlayer.find({ _id: { $in: ownedIds }, owner: userId }).populate('player', 'position').lean();
-  if (owned.length !== entries.length) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
-
-  const gkCount = owned.filter((o) => o.player.position === 'GK').length;
-  if (gkCount !== 1) throw new AppError(400, "Asosiy tarkibda aynan bitta darvozabon (GK) bo'lishi kerak");
-
-  const byId = new Map(owned.map((o) => [String(o._id), o.player]));
-  if (byId.get(ownedIds[slots.indexOf(0)]).position !== 'GK') {
-    throw new AppError(400, "Darvozabon (GK) 1-o'rinda bo'lishi kerak");
-  }
+  const owned = await OwnedPlayer.countDocuments({ _id: { $in: ownedIds }, owner: userId });
+  if (owned !== entries.length) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
 
   const lineup = entries.map((e) => ({ owned: String(e.ownedId), slot: Number(e.slot) }));
   await User.updateOne({ _id: userId }, { $set: { lineup, formation } });

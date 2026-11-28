@@ -1,13 +1,30 @@
 // Formatsiya bo'yicha o'rinlar joylashuvi (frontend club.js bilan bir xil mantiq).
 // Slot 0 — darvozabon, keyin orqadan oldinga.
+
+// Futbolchi pozitsiyasi → maydon roli (DEF/MID/FWD). Pozitsiya o'rin roliga mos kelmasa, match reytingi −2.
+const POSITION_ROLE = {
+  GK: 'GK', CB: 'DEF', LB: 'DEF', RB: 'DEF',
+  CDM: 'MID', CM: 'MID', CAM: 'MID',
+  LW: 'FWD', RW: 'FWD', ST: 'FWD',
+};
+const OUT_OF_POSITION_PENALTY = 2;
+
 function slotsFor(formation) {
   const rows = formation.split('-').map(Number);
   const slots = [{ role: 'GK', x: 50, y: 90 }];
   rows.forEach((count, r) => {
+    const role = r === 0 ? 'DEF' : r === rows.length - 1 ? 'FWD' : 'MID';
     const y = 70 - (r * (70 - 18)) / (rows.length - 1);
-    for (let i = 0; i < count; i++) slots.push({ x: (100 * (i + 1)) / (count + 1), y });
+    for (let i = 0; i < count; i++) slots.push({ role, x: (100 * (i + 1)) / (count + 1), y });
   });
   return slots;
+}
+
+// Futbolchi shu o'rinda pozitsiyasiga mos emasmi
+function isOutOfPosition(position, formation, slot) {
+  const s = slotsFor(formation)[slot];
+  if (!s) return false;
+  return POSITION_ROLE[position] !== s.role;
 }
 
 /**
@@ -23,4 +40,4 @@ function penaltyOrder(formation, slots) {
   return [...idx, gkIdx];
 }
 
-module.exports = { slotsFor, penaltyOrder };
+module.exports = { slotsFor, penaltyOrder, isOutOfPosition, POSITION_ROLE, OUT_OF_POSITION_PENALTY };

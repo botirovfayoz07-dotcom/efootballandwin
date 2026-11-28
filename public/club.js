@@ -35,22 +35,23 @@ function slotHtml(s, i, o) {
       <span class="slot-empty">+</span><span class="slot-role">${ROLE_LABEL[s.role]}</span></button>`;
   }
   const last = esc(o.player.name.split(' ').slice(-1)[0]);
+  // Pozitsiya o'ringa mos kelmasa: match reytingi −2 (cheklov yo'q, faqat ogohlantirish)
+  const oop = ROLE_OF[o.player.position] !== s.role
+    ? `<span class="oop-badge" title="Pozitsiyaga mos emas: matchda reyting −2" style="position:absolute;top:-6px;right:-6px;background:#e0533d;color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−2</span>`
+    : '';
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
-    ${miniCard(o.player)}<span class="slot-role">${last}</span></button>`;
+    ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
 }
 
-// Saqlash shartlari: 6+ o'yinchi, darvozabon 0-o'rinda, aynan bitta GK
+// Saqlash shartlari: kamida 6 ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
 function lineupStatus() {
-  const { byId, slots } = CLUB;
+  const { slots } = CLUB;
   const filled = slots.filter(Boolean).length;
-  const gkCount = slots.filter((id) => id && byId[id].player.position === 'GK').length;
-  const gkAtZero = !!slots[0] && byId[slots[0]].player.position === 'GK';
   let hint;
   if (filled < MIN_LINEUP) hint = `Kamida ${MIN_LINEUP} ta o'yinchi kerak`;
-  else if (!gkAtZero) hint = "Darvozabon (GK) 1-o'rinda bo'lsin";
-  else if (gkCount !== 1) hint = 'Aynan bitta darvozabon bo\'lsin';
+  else if (!slots[0]) hint = "Darvozabon o'rnini (1-o'rin) to'ldiring";
   else hint = '✅ Faol · avtomatik saqlanadi';
-  return { filled, ready: filled >= MIN_LINEUP && gkAtZero && gkCount === 1, hint };
+  return { filled, ready: filled >= MIN_LINEUP && !!slots[0], hint };
 }
 
 function paintClub() {
@@ -111,12 +112,18 @@ function setFormation(f) {
     role: ROLE_OF[CLUB.byId[id].player.position],
   }));
   const next = Array(11).fill(null);
-  slotsFor(f).forEach((s, i) => {
+  const layout = slotsFor(f);
+  // 1-bosqich: pozitsiyasi mos keladiganlarni o'z o'rniga qo'yish
+  layout.forEach((s, i) => {
     const idx = remaining.findIndex((r) => r.role === s.role);
     if (idx !== -1) {
       next[i] = remaining[idx].id;
       remaining.splice(idx, 1);
     }
+  });
+  // 2-bosqich: qolganlarni bo'sh o'rinlarga (mos bo'lmasa ham) joylash
+  layout.forEach((_, i) => {
+    if (!next[i] && remaining.length) next[i] = remaining.shift().id;
   });
   CLUB.formation = f;
   CLUB.slots = next;
@@ -134,10 +141,11 @@ function openSlotSheet(i) {
   openSheet(`
     <h3>${ROLE_LABEL[role]} o'rni</h3>
     ${CLUB.slots[i] ? `<button class="btn small danger full" data-club="remove" data-id="${i}" style="margin-bottom:12px">O'yinchini chiqarish</button>` : ''}
+    <div class="muted" style="margin-bottom:8px;font-size:12px">Pozitsiyasi mos kelmagan o'yinchi ham qo'yiladi, lekin matchda reytingi −2 bo'ladi.</div>
     <div class="grid">
       ${bench.map((o) => `
-        <div class="pick ${ROLE_OF[o.player.position] === role ? '' : 'blocked'}" data-club="place" data-id="${o.ownedId}" data-index="${i}">
-          ${miniCard(o.player)}
+        <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}">
+          ${miniCard(o.player)}${ROLE_OF[o.player.position] === role ? '' : '<small style="color:#e0533d">−2</small>'}
         </div>`).join('') || '<div class="muted">Zaxirada o\'yinchi yo\'q</div>'}
     </div>`);
 }
