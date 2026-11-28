@@ -1,4 +1,6 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
+const Transaction = require('../models/Transaction');
 const Pack = require('../models/Pack');
 const Player = require('../models/Player');
 const User = require('../models/User');
@@ -59,11 +61,16 @@ async function listPacks({ category, userId }) {
   const active = new Set((await Player.find({ _id: { $in: allIds }, isActive: true }).select('_id').lean()).map((p) => String(p._id)));
   const owned = new Set((await OwnedPlayer.find({ owner: userId }).select('player').lean()).map((o) => String(o.player)));
 
+  const opened = await countOpens(userId, packs.map((p) => p._id));
+
   return packs.map((p) => {
     const bonus = user?.bonusPacks?.find((b) => String(b.pack) === String(p._id));
+    const used = opened.get(String(p._id)) || 0;
     const availableCount = p.entries.filter((e) => active.has(String(e.player)) && !owned.has(String(e.player))).length;
     return {
       availableCount,
+      openLimit: p.openLimit || 0,
+      remainingOpens: p.openLimit > 0 ? Math.max(0, p.openLimit - used) : null,
       currency: packCurrency(p),
       id: String(p._id),
       name: p.name,
@@ -97,12 +104,32 @@ async function getPackDetails(packId, userId) {
   return {
     id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
     currency: packCurrency(pack),
+    remainingOpens: pack.openLimit > 0 && userId
+      ? Math.max(0, pack.openLimit - ((await countOpens(userId, [pack._id])).get(String(pack._id)) || 0))
+      : null,
     players,
     flags: await countryFlags(players.map((p) => p.country)),
   };
 }
 
 const OPEN_COUNTS = [1]; // faqat 1 tadan ochish
+
+// Foydalanuvchi har bir packdan qancha marta ochganini hisoblaydi: { packId -> son }
+async function countOpens(userId, packIds, session) {
+  if (!packIds.length) return new Map();
+  const q = Transaction.aggregate([
+    {
+      $match: {
+        user: new mongoose.Types.ObjectId(String(userId)),
+        type: 'pack_open',
+        'meta.packId': { $in: packIds.map(String) },
+      },
+    },
+    { $group: { _id: '$meta.packId', n: { $sum: { $ifNull: ['$meta.count', 1] } } } },
+  ]);
+  const rows = await (session ? q.session(session) : q);
+  return new Map(rows.map((r) => [String(r._id), r.n]));
+}
 
 // Ochish narxi (1 ta pack)
 function priceFor(pack) {
@@ -151,6 +178,13 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
 
       const user = await User.findById(userId).session(session);
       if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
+
+      if (pack.openLimit > 0) {
+        const used = (await countOpens(user._id, [pack._id], session)).get(String(pack._id)) || 0;
+        if (used + count > pack.openLimit) {
+          throw new AppError(409, `Bu packni ${pack.openLimit} martadan ko'p ocha olmaysiz (ochilgan: ${used})`);
+        }
+      }
 
       let coinsDelta = 0;
       if (useBonus) {

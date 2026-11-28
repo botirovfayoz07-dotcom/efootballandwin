@@ -164,17 +164,20 @@ let PACK_CACHE = {};
 function packCard(p) {
   const free = (p.bonusQuantity || 0) >= 1;
   const price = Number(p.price).toLocaleString('uz-UZ');
+  const limitDone = p.remainingOpens === 0;
+  const limitText = p.remainingOpens != null && !limitDone ? ` · qoldi: ${p.remainingOpens}` : '';
+  const btnText = limitDone ? 'Limit tugagan' : free ? '🎁 Ochish' : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`;
   return `<article class="pack ${p.category}">
     <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
       <b>${esc(p.name)}</b>
-      <small>${p.playerCount} ta o'yinchi${p.description ? ' · ' + esc(p.description) : ''}</small>
+      <small>${p.playerCount} ta o'yinchi${p.description ? ' · ' + esc(p.description) : ''}${limitText}</small>
       ${free ? `<div class="pack-price">🎁 ${p.bonusQuantity} ta bepul</div>` : ''}
     </div>
     <div class="pack-actions">
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
-      <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}">
-        ${free ? '🎁 Ochish' : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`}</button>
+      <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone ? 'disabled' : ''}>
+        ${btnText}</button>
     </div>
   </article>`;
 }
@@ -206,6 +209,7 @@ async function showPreview(packId) {
 }
 
 async function startOpen(packId, count, price, useBonus) {
+  if (PACK_CACHE[packId]?.remainingOpens === 0) return toast('Bu packdan ochish limiti tugagan');
   const currency = packCur(PACK_CACHE[packId] || {});
   const bal = currency === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
   if (!useBonus && bal < price) return toast(`${CUR_LABEL_OF(currency)} yetarli emas`);

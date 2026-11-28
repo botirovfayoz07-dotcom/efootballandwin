@@ -9,6 +9,7 @@ const packSchema = new Schema(
     price: { type: Number, required: true, min: 0 }, // 1 ta ochish narxi
     price5: { type: Number, min: 0, default: null }, // 5 marta ochish narxi (null = yo'q)
     price10: { type: Number, min: 0, default: null }, // 10 marta ochish narxi (null = yo'q)
+    openLimit: { type: Number, min: 0, default: 0 }, // har bir user necha marta ocha oladi (0 = cheksiz)
     description: { type: String, default: '', maxlength: 300 },
     imageUrl: { type: String, default: '' },
     isActive: { type: Boolean, default: true, index: true },

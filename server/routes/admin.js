@@ -69,7 +69,7 @@ function normalizeEntries(entries) {
 
 router.post('/packs', asyncHandler(async (req, res) => {
   const pack = await Pack.create({
-    ...pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']),
+    ...pick(req.body, ['name', 'category', 'price', 'openLimit', 'description', 'imageUrl', 'isActive']),
     entries: normalizeEntries(req.body.entries),
   });
   res.status(201).json({ id: String(pack._id) });
@@ -78,7 +78,7 @@ router.post('/packs', asyncHandler(async (req, res) => {
 router.put('/packs/:id', asyncHandler(async (req, res) => {
   const pack = await Pack.findById(req.params.id);
   if (!pack) throw new AppError(404, 'Pack topilmadi');
-  Object.assign(pack, pick(req.body, ['name', 'category', 'price', 'description', 'imageUrl', 'isActive']));
+  Object.assign(pack, pick(req.body, ['name', 'category', 'price', 'openLimit', 'description', 'imageUrl', 'isActive']));
   if (req.body.entries) pack.entries = normalizeEntries(req.body.entries);
   await pack.save();
   res.json({ id: String(pack._id) });
