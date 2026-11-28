@@ -11,8 +11,7 @@ router.use(requireAuth, requireAdmin);
 // Klublar va davlatlar: ro'yxat, qo'shish, o'chirish
 const LISTS = { clubs: Club, countries: Country };
 const { mediaUrl, isMediaUrl } = require('../services/mediaService');
-const FLAG_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/;
-const MAX_FLAG_CHARS = 2.8e6; // ~2 MB
+const { isPhotoUrl, saveDataUrl, removePhoto } = require('../services/photoStorage');
 
 for (const [path, Model] of Object.entries(LISTS)) {
   router.get(`/${path}`, asyncHandler(async (req, res) => {
@@ -41,14 +40,29 @@ for (const [path, Model] of Object.entries(LISTS)) {
       if (name.length < 2 || name.length > 60) throw new AppError(400, "Nom 2–60 belgi bo'lsin");
       set.name = name;
     }
+    let oldFlag = '';
     if (req.body?.flagUrl !== undefined) {
       if (path !== 'countries') throw new AppError(400, "Bu ro'yxat uchun rasm yo'q");
       const flag = String(req.body.flagUrl || '');
       // Ro'yxatdan olingan havola — o'zgarmagan bayroq, qayta yozilmaydi
       if (!isMediaUrl(flag)) {
-        if (flag && !FLAG_RE.test(flag)) throw new AppError(400, "Bayroq: rasm (PNG/JPG/WEBP/GIF) bo'lsin");
-        if (flag.length > MAX_FLAG_CHARS) throw new AppError(400, "Bayroq rasmi 1.5 MB dan katta bo'lmasin");
-        set.flagUrl = flag;
+        const current = await Model.findById(req.params.id).select('flagUrl').lean();
+        if (!current) throw new AppError(404, 'Topilmadi');
+        if (flag === current.flagUrl) {
+          // o'zgarmagan
+        } else if (flag === '' || isPhotoUrl(flag) || /^https:\/\//.test(flag)) {
+          set.flagUrl = flag; // photos/flags/ dagi fayl yo'li (yoki https havola, yoki bo'sh = olib tashlash)
+        } else if (flag.startsWith('data:image/')) {
+          // Eski usul (base64): faylga aylantirib saqlaymiz
+          try {
+            set.flagUrl = await saveDataUrl(flag, 'flags');
+          } catch (err) {
+            throw new AppError(400, err.message);
+          }
+        } else {
+          throw new AppError(400, "Bayroq: rasm (PNG/JPG/WEBP/GIF) bo'lsin");
+        }
+        oldFlag = current.flagUrl;
       }
     }
     if (!Object.keys(set).length) {
@@ -60,6 +74,8 @@ for (const [path, Model] of Object.entries(LISTS)) {
     try {
       const doc = await Model.findByIdAndUpdate(req.params.id, { $set: set }, { new: true }).lean();
       if (!doc) throw new AppError(404, 'Topilmadi');
+      if (oldFlag && oldFlag !== doc.flagUrl) await removePhoto(oldFlag); // almashtirilgan eski fayl o'chadi
+      if (path === 'countries') doc.flagUrl = mediaUrl('flag', doc._id, doc.flagUrl);
       res.json(doc);
     } catch (err) {
       if (err.code === 11000) throw new AppError(409, 'Bu nom allaqachon bor');
@@ -68,7 +84,8 @@ for (const [path, Model] of Object.entries(LISTS)) {
   }));
 
   router.delete(`/${path}/:id`, asyncHandler(async (req, res) => {
-    await Model.findByIdAndDelete(req.params.id);
+    const gone = await Model.findByIdAndDelete(req.params.id).lean();
+    if (path === 'countries' && gone?.flagUrl) await removePhoto(gone.flagUrl);
     res.json({ deleted: true });
   }));
 }

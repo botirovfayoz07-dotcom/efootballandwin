@@ -12,6 +12,7 @@ const adminListRoutes = require('./adminLists');
 const boostRoutes = require('./boost');
 const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
+const adminUploadRoutes = require('./adminUpload');
 const friendRoutes = require('./friends');
 const mediaRoutes = require('./media');
 
@@ -27,6 +28,7 @@ router.use('/coins', coinRoutes);
 router.use('/match', matchRoutes);
 router.use('/friends', friendRoutes);
 router.use('/boost', boostRoutes);
+router.use('/admin', adminUploadRoutes);
 router.use('/admin', adminBoostRoutes);
 router.use('/admin', adminListRoutes);
 router.use('/admin', adminMatchRoutes);

@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const { createBot } = require('./bot');
 const apiRouter = require('./routes');
 const { errorHandler } = require('./middleware/errorHandler');
+const photoStorage = require('./services/photoStorage');
 
 const PORT = process.env.PORT || 3000;
 const WEBHOOK_PATH = '/tg-webhook';
@@ -20,6 +21,9 @@ app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
 const BUILD = { version: '28', mediaLinks: true };
 app.get('/api/version', (req, res) => res.json(BUILD));
+// Admin yuklagan rasmlar va bayroqlar: photos/ papkasidan beriladi (fayl nomi har safar yangi — uzoq keshlanadi)
+photoStorage.ensureDirs();
+app.use('/photos', express.static(photoStorage.PHOTOS_DIR, { maxAge: '30d', immutable: true }));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
