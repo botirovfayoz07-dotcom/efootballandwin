@@ -22,14 +22,15 @@ const DEFAULTS = {
   regularKicks: 5, // har bir jamoaning asosiy penaltilari
   kickDurationMs: 5500, // bitta penalti vaqt oralig'i
   countdownMs: 3000, // boshlanishdan oldingi sanoq
-  winRankingPoints: 10, // g'olib reytingiga qo'shiladigan ball
+  winRankingPoints: 3, // g'alaba uchun reyting ballari
+  lossRankingPoints: 0, // mag'lubiyat uchun reyting ballari
   animationsEnabled: true,
 };
 
 const NUM_RULES = {
   base: [0, 100], multiplier: [0, 10], minSave: [0, 100], maxSave: [0, 100],
   missChance: [0, 50], regularKicks: [1, 11],
-  kickDurationMs: [2000, 15000], countdownMs: [0, 10000], winRankingPoints: [0, 1000],
+  kickDurationMs: [2000, 15000], countdownMs: [0, 10000], winRankingPoints: [0, 1000], lossRankingPoints: [0, 1000],
 };
 
 async function getSettings() {
@@ -174,14 +175,9 @@ async function isBusy(userId, session) {
 }
 
 async function bumpStats(userId, result, rankingPoints, session) {
-  const inc = { 'matchStats.played': 1 };
-  if (result === 'win') {
-    inc['matchStats.wins'] = 1;
-    inc.points = rankingPoints;
-    inc.bonusPoints = rankingPoints;
-  } else {
-    inc['matchStats.losses'] = 1;
-  }
+  const inc = { 'matchStats.played': 1, points: rankingPoints, bonusPoints: rankingPoints };
+  if (result === 'win') inc['matchStats.wins'] = 1;
+  else inc['matchStats.losses'] = 1;
   await User.updateOne({ _id: userId }, { $inc: inc }, { session });
 }
 
@@ -238,7 +234,7 @@ async function tryMatch(userId) {
       );
 
       await bumpStats(sides[sim.winnerSide].user, 'win', s.winRankingPoints, session);
-      await bumpStats(sides[1 - sim.winnerSide].user, 'loss', 0, session);
+      await bumpStats(sides[1 - sim.winnerSide].user, 'loss', s.lossRankingPoints, session);
       matchId = match._id;
     });
   } catch (err) {
@@ -282,7 +278,7 @@ async function queueStatus(userId, since) {
 async function activeMatch(userId) {
   const m = await PenaltyMatch.findOne({
     userIds: userId,
-    endAt: { $gt: new Date(Date.now() - 120000) },
+    endAt: { $gt: new Date() },
   }).sort({ playedAt: -1 }).select('_id').lean();
   return m ? { status: 'active', matchId: String(m._id) } : { status: 'none' };
 }
