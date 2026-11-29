@@ -3,10 +3,22 @@ tg?.ready();
 tg?.expand();
 
 const INIT = tg?.initData || '';
-const view = document.getElementById('view');
+const view = ensureEl('view', 'view');
 const state = { me: null };
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+// Kerakli konteyner yo'q bo'lsa, yaratadi (yozish xatosini oldini olish uchun)
+function ensureEl(id, cls = '') {
+  let el = document.getElementById(id);
+  if (!el) {
+    el = document.createElement('div');
+    el.id = id;
+    if (cls) el.className = cls;
+    document.body.appendChild(el);
+  }
+  return el;
+}
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const letter = (s) => esc((s || '?').trim().charAt(0).toUpperCase() || '?');
 const tier = (r) => (r >= 90 ? 'gold' : r >= 85 ? 'silver' : 'bronze');
@@ -55,7 +67,7 @@ function setView(html) {
 }
 
 function openSheet(html) {
-  const root = $('#sheet');
+  const root = ensureEl('sheet', 'sheet-root');
   root.innerHTML = `<div class="sheet-backdrop" data-action="closeSheet"></div>
     <div class="sheet"><button class="sheet-x" data-action="closeSheet">✕</button>${html}</div>`;
   root.hidden = false;
@@ -63,7 +75,7 @@ function openSheet(html) {
 }
 
 function closeSheet() {
-  const root = $('#sheet');
+  const root = ensureEl('sheet', 'sheet-root');
   root.hidden = true;
   root.innerHTML = '';
 }
@@ -215,14 +227,22 @@ async function startOpen(packId, count, price, useBonus) {
   if (!useBonus && bal < price) return toast(`${CUR_LABEL_OF(currency)} yetarli emas`);
   closeSheet();
 
-  const pack = await api(`/packs/${packId}`);
-  const key = newKey();
-  const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus, count }, key });
-
-  await playOpening(result.players, pack.players.length ? pack.players : result.players, { ...pack.flags, ...result.flags });
-  state.me.coins = result.coins;
-  state.me.goldCoins = result.goldCoins ?? state.me.goldCoins;
-  renderPacks(pack.category);
+  let step = 'pack ma\'lumoti';
+  try {
+    const pack = await api(`/packs/${packId}`);
+    step = 'ochish so\'rovi';
+    const key = newKey();
+    const result = await api(`/packs/${packId}/open`, { method: 'POST', body: { useBonus, count }, key });
+    step = 'animatsiya';
+    await playOpening(result.players, pack.players.length ? pack.players : result.players, { ...pack.flags, ...result.flags });
+    state.me.coins = result.coins;
+    state.me.goldCoins = result.goldCoins ?? state.me.goldCoins;
+    renderPacks(pack.category);
+  } catch (err) {
+    ensureEl('fx').innerHTML = '';
+    toast(`Ochishda xato (${step}): ${err.message}`);
+    console.error('Pack ochish xatosi:', step, err);
+  }
 }
 
 /* ---------- Ochish animatsiyasi ---------- */
@@ -261,7 +281,7 @@ function openingSteps(won, flags, rest) {
 // players — ochilgan o'yinchilar (reyting bo'yicha, birinchisi animatsiyada)
 function playOpening(players, pool, flags = {}) {
   return new Promise((resolve) => {
-    const fx = $('#fx');
+    const fx = ensureEl('fx');
     const won = players[0];
     const rest = players.slice(1);
     const CARD = 104; // 96px tayl + 8px oraliq

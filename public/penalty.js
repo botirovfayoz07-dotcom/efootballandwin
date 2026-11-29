@@ -1,3 +1,6 @@
+const PEN_DUMMY = document.createElement('div');
+const $pen = (sel) => document.querySelector(sel) || PEN_DUMMY;
+// Stadion elementlari yopilgandan keyin ham tsikl ishlashi mumkin: element bo'lmasa yozuv "yo'qotiladi"
 // Penalti stadioni: zarbalar navbatma-navbat. Tepadigan futbolchi yo'nalishni (chap/o'rta/o'ng)
 // 15 soniya ichida tanlaydi; tanlamasa zarba qiyshiq ketadi. Natijani klient o'zgartira olmaydi.
 const PEN = { id: null };
@@ -50,19 +53,19 @@ function setBadge(el, p) {
 
 function resetField() {
   ['#sh', '#gk', '#ball'].forEach((sel) => $(sel)?.getAnimations?.().forEach((a) => a.cancel()));
-  $('#sh').style.cssText = 'left:50%;top:92%';
-  $('#gk').style.cssText = 'left:50%;top:14%';
-  $('#ball').style.cssText = 'left:50%;top:72%;opacity:1';
-  $('#banner').className = 'banner';
+  $pen('#sh').style.cssText = 'left:50%;top:92%';
+  $pen('#gk').style.cssText = 'left:50%;top:14%';
+  $pen('#ball').style.cssText = 'left:50%;top:72%;opacity:1';
+  $pen('#banner').className = 'banner';
 }
 
 function paintScoreboard(m, count) {
   const goals = [0, 0];
   m.kicks.slice(0, count).forEach((k) => { if (k.result === 'goal') goals[k.side]++; });
-  $('#scT0').innerHTML = `${teamAvatar(m.sides[0])}<b>${esc(m.sides[0].clubName)}</b>`;
-  $('#scT1').innerHTML = `${teamAvatar(m.sides[1])}<b>${esc(m.sides[1].clubName)}</b>`;
-  $('#scScore').textContent = `${goals[0]} : ${goals[1]}`;
-  $('#scKick').textContent = count ? `Penalti ${count}` : 'Seriya boshlanmoqda';
+  $pen('#scT0').innerHTML = `${teamAvatar(m.sides[0])}<b>${esc(m.sides[0].clubName)}</b>`;
+  $pen('#scT1').innerHTML = `${teamAvatar(m.sides[1])}<b>${esc(m.sides[1].clubName)}</b>`;
+  $pen('#scScore').textContent = `${goals[0]} : ${goals[1]}`;
+  $pen('#scKick').textContent = count ? `Penalti ${count}` : 'Seriya boshlanmoqda';
   hydrateAvatars();
 }
 
@@ -74,15 +77,15 @@ async function playKick(m, k, idx) {
   const shooterSide = m.sides[k.side];
   const shooter = shooterSide.kickers[k.shooter];
   const keeper = m.sides[1 - k.side].gk;
-  const sh = $('#sh');
-  const gk = $('#gk');
-  const ball = $('#ball');
-  const banner = $('#banner');
+  const sh = $pen('#sh');
+  const gk = $pen('#gk');
+  const ball = $pen('#ball');
+  const banner = $pen('#banner');
 
   resetField();
   setBadge(sh, shooter);
   setBadge(gk, keeper);
-  $('#caption').textContent = `${shooter.name} — ${shooterSide.clubName}`;
+  $pen('#caption').textContent = `${shooter.name} — ${shooterSide.clubName}`;
   paintScoreboard(m, idx);
 
   if (!m.animationsEnabled) {
@@ -125,7 +128,7 @@ async function playKick(m, k, idx) {
   }
   banner.textContent = k.result === 'goal' ? 'GOAL!' : k.result === 'saved' ? 'SAVED!' : 'MISSED';
   banner.className = `banner show ${k.result}`;
-  $('#caption').textContent = `${shooter.name}: ${KICK_TEXT[k.result]}${k.choice ? '' : ' (vaqt tugadi, qiyshiq)'}`;
+  $pen('#caption').textContent = `${shooter.name}: ${KICK_TEXT[k.result]}${k.choice ? '' : ' (vaqt tugadi, qiyshiq)'}`;
   if (k.result === 'goal' && navigator.vibrate) navigator.vibrate(60);
   if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred(k.result === 'goal' ? 'success' : 'warning');
 
@@ -135,8 +138,8 @@ async function playKick(m, k, idx) {
 
 // Zarba tanlash paneli: faqat zarba bajaruvchi tomonda, tanlash oynasi ochilganda
 function renderPending(v, matchId, now) {
-  const cap = $('#caption');
-  const box = $('#choice');
+  const cap = $pen('#caption');
+  const box = $pen('#choice');
   const p = v.pending;
   if (!p) {
     cap.textContent = v.finished ? '' : 'Seriya davom etmoqda…';
@@ -187,17 +190,17 @@ async function runStadium(matchId) {
   // Sanoq (seriya boshlanishidan oldin)
   let t = Date.parse(v.startAt) - serverNow();
   while (t > 0 && alive()) {
-    $('#caption').innerHTML = `<span class="countdown">${Math.ceil(t / 1000)}</span>`;
+    $pen('#caption').innerHTML = `<span class="countdown">${Math.ceil(t / 1000)}</span>`;
     await sleep(Math.min(250, t));
     t = Date.parse(v.startAt) - serverNow();
   }
-  $('#caption').textContent = '';
+  $pen('#caption').textContent = '';
 
   let shown = 0;
   while (alive()) {
     if (v.kicks.length > shown) {
       const k = v.kicks[shown];
-      $('#choice').innerHTML = '';
+      $pen('#choice').innerHTML = '';
       // Uzilishdan keyin eski zarbalar animatsiyasiz ko'rsatiladi
       if (serverNow() - Date.parse(k.at) > 15000 || !v.animationsEnabled) {
         paintScoreboard(v, shown + 1);
@@ -227,7 +230,7 @@ function showFinal(m) {
       ${summaryHtml(m)}
       <button class="btn full" id="finClose">Yopish</button>
     </div>`;
-  $('#finClose').onclick = closeStadium;
+  $pen('#finClose').onclick = closeStadium;
   hydrateAvatars();
 }
 
@@ -284,7 +287,7 @@ function lobbyTeam(s, i, editable, matchId) {
 
 function paintLobby(v, matchId) {
   LOBBY = v;
-  const body = $('#lobbyBody');
+  const body = $pen('#lobbyBody');
   if (!body) return;
   const offset = v.serverTime - Date.now();
   const left = Math.max(0, Math.ceil((Date.parse(v.lobbyEndsAt) - (Date.now() + offset)) / 1000));
@@ -353,14 +356,14 @@ document.addEventListener('click', async (e) => {
 async function openStadium(matchId) {
   PEN.id = matchId;
   PICK = null;
-  $('#fx').innerHTML = lobbyShell();
-  $('#skClose').onclick = closeStadium;
+  $pen('#fx').innerHTML = lobbyShell();
+  $pen('#skClose').onclick = closeStadium;
   try {
     while (PEN.id === matchId) {
       const v = await api(`/match/${matchId}`);
       if (v.status === 'live') {
-        $('#fx').innerHTML = stadiumShell();
-        $('#skClose').onclick = closeStadium;
+        $pen('#fx').innerHTML = stadiumShell();
+        $pen('#skClose').onclick = closeStadium;
         return await runStadium(matchId);
       }
       paintLobby(v, matchId);
@@ -374,6 +377,6 @@ async function openStadium(matchId) {
 
 function closeStadium() {
   PEN.id = null;
-  $('#fx').innerHTML = '';
+  $pen('#fx').innerHTML = '';
   if (typeof renderMatch === 'function' && state.tab !== 'admin') renderMatch();
 }

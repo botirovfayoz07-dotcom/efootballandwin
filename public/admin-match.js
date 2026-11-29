@@ -38,7 +38,7 @@ function readFileAsDataUrl(file) {
   });
 }
 
-// Rasm maydoni: fayl tanlanadi, serverga yuklanadi, qiymat yashirin inputga yo'l bo'lib yoziladi
+// Rasm maydoni: fayl tanlanadi, qiymat yashirin inputga data URL bo'lib yoziladi
 function imageField(name, label, value = '') {
   return `<div class="field"><span>${label}</span>
     <input type="hidden" name="${name}" value="${val(value)}">
@@ -47,26 +47,16 @@ function imageField(name, label, value = '') {
   </div>`;
 }
 
-// Maydon nomi → photos/ ichidagi papka
-const PHOTO_FOLDER = { photoUrl: 'players', flagUrl: 'flags' };
-
-// Tanlangan rasm serverga yuboriladi va photos/ papkasiga tushadi; maydonga faqat yo'l ("/photos/...") yoziladi
 document.addEventListener('change', async (e) => {
   const input = e.target.closest('[data-img-file]');
   if (!input || !input.files[0]) return;
   const file = input.files[0];
   if (!/^image\//.test(file.type)) return toast('Faqat rasm yuboring');
   if (file.size > 10 * 1024 * 1024) return toast("Rasm 10 MB dan kichik bo'lsin");
-  input.disabled = true;
   try {
-    const dataUrl = await shrinkImage(file);
-    const name = input.dataset.imgFile;
-    const { url } = await api('/admin/upload', {
-      method: 'POST',
-      body: { image: dataUrl, folder: PHOTO_FOLDER[name] || 'other' },
-    });
+    const url = await shrinkImage(file);
     const wrap = input.parentElement;
-    wrap.querySelector(`input[name="${name}"]`).value = url;
+    wrap.querySelector(`input[name="${input.dataset.imgFile}"]`).value = url;
     let img = wrap.querySelector('.img-preview');
     if (!img) {
       img = document.createElement('img');
@@ -76,8 +66,6 @@ document.addEventListener('change', async (e) => {
     img.src = url;
   } catch (err) {
     toast(err.message);
-  } finally {
-    input.disabled = false;
   }
 });
 

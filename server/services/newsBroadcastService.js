@@ -1,7 +1,6 @@
 const News = require('../models/News');
 const User = require('../models/User');
 const { getBot } = require('../bot');
-const { telegramPhotoInput } = require('./photoStorage');
 
 // Telegram limiti: sekundiga ~30 ta xabar. Xavfsiz tomonda 25 ta/sek.
 const DELAY_MS = 40;
@@ -19,7 +18,7 @@ async function sendToUser(bot, chatId, item) {
 
   if (item.imageUrl) {
     try {
-      await bot.telegram.sendPhoto(chatId, telegramPhotoInput(item.imageUrl), { caption: title, parse_mode: 'HTML' });
+      await bot.telegram.sendPhoto(chatId, item.imageUrl, { caption: title, parse_mode: 'HTML' });
       if (body) {
         await bot.telegram.sendMessage(chatId, body, { parse_mode: 'HTML', reply_markup: openAppKeyboard() });
       }

@@ -89,7 +89,8 @@ async function refreshLive() {
           <button class="btn small danger" data-match="decline" data-id="${c.id}">Bekor qilish</button>
         </div>
       </div>`).join('');
-    $('#challengeBox').innerHTML = incoming + outgoing;
+    const box = $('#challengeBox');
+    if (box) box.innerHTML = incoming + outgoing;
   } catch (err) {
     // tarmoq xatosi: keyingi tsiklda qayta urinamiz
   }

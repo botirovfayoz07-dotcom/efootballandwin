@@ -32,10 +32,3 @@ weight = max(1, round(10000 / rating²) − floor(points / 500)). Yuqori reyting
 2. Frontend: Profil (Box, Icon Players), Pack ochish animatsiyasi, Klub (11 talik lineup), Sotuv, Reyting
 3. Admin panel UI
 4. Bo'lim sozlamalari, yangiliklar, bonus/promo, testlar
-
-## Rasmlar (photos/ papkasi)
-- Admin paneldan yuklangan o'yinchi rasmlari → `photos/players/`, davlat bayroqlari → `photos/flags/`, boshqalar (boost, taktika, murabbiy) → `photos/other/`.
-- Bazada faqat yo'l saqlanadi: `/photos/<papka>/<fayl>`. Server shu papkani `/photos` manzilida beradi, bot yangilik yuborishda rasmni shu yerdan o'qiydi.
-- Yuklash: `POST /api/admin/upload` ({ image: dataURL, folder }). Kod: `server/services/photoStorage.js`.
-- Papka joyi: sukut bo'yicha loyiha ildizidagi `photos/`; `.env` da `PHOTOS_DIR` bilan o'zgartirish mumkin (hostingdagi doimiy disk uchun).
-- Eski base64 rasmlarni ko'chirish: `node scripts/migrate-photos.js`.
