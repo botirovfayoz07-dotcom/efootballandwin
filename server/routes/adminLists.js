@@ -11,8 +11,7 @@ router.use(requireAuth, requireAdmin);
 // Klublar va davlatlar: ro'yxat, qo'shish, o'chirish
 const LISTS = { clubs: Club, countries: Country };
 const { mediaUrl, isMediaUrl } = require('../services/mediaService');
-const FLAG_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/;
-const MAX_FLAG_CHARS = 2.8e6; // ~2 MB
+const { saveImage } = require('../services/photoStore');
 
 for (const [path, Model] of Object.entries(LISTS)) {
   router.get(`/${path}`, asyncHandler(async (req, res) => {
@@ -45,11 +44,7 @@ for (const [path, Model] of Object.entries(LISTS)) {
       if (path !== 'countries') throw new AppError(400, "Bu ro'yxat uchun rasm yo'q");
       const flag = String(req.body.flagUrl || '');
       // Ro'yxatdan olingan havola — o'zgarmagan bayroq, qayta yozilmaydi
-      if (!isMediaUrl(flag)) {
-        if (flag && !FLAG_RE.test(flag)) throw new AppError(400, "Bayroq: rasm (PNG/JPG/WEBP/GIF) bo'lsin");
-        if (flag.length > MAX_FLAG_CHARS) throw new AppError(400, "Bayroq rasmi 1.5 MB dan katta bo'lmasin");
-        set.flagUrl = flag;
-      }
+      if (!isMediaUrl(flag)) set.flagUrl = saveImage('flag', flag); // yangi bayroq — faylga yoziladi
     }
     if (!Object.keys(set).length) {
       const same = await Model.findById(req.params.id).lean();

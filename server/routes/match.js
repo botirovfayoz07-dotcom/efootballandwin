@@ -44,6 +44,15 @@ router.post('/:matchId/order', asyncHandler(async (req, res) => {
   res.json(await penalty.reorderKickers(req.user._id, req.params.matchId, Number(req.body?.from), Number(req.body?.to)));
 }));
 
+// Match bo'limi uchun bitta so'rov: onlayn holat + takliflar (oldin ikkita alohida so'rov edi)
+router.get('/live', asyncHandler(async (req, res) => {
+  const [online, challenges] = await Promise.all([
+    penalty.onlineStats(),
+    penalty.listChallenges(req.user._id),
+  ]);
+  res.json({ online, challenges });
+}));
+
 // Onlayn holat: hozir nechta o'yinchi penalti o'ynayotgani va qidirayotgani
 router.get('/online', asyncHandler(async (req, res) => {
   res.json(await penalty.onlineStats());

@@ -11,6 +11,10 @@ function adminTelegramIds() {
 }
 
 // Telegram initData tekshiradi, userni topadi/yaratadi, rolni env ro'yxatidan belgilaydi
+// Har foydalanuvchi uchun oxirgi yozuv vaqti (xotirada). Har so'rovda bazaga yozmaslik uchun.
+const lastWrite = new Map();
+const WRITE_EVERY_MS = 60 * 1000;
+
 const requireAuth = asyncHandler(async (req, res, next) => {
   const tg = verifyInitData(req.get('x-init-data'), process.env.BOT_TOKEN);
   if (!tg) return res.status(401).json({ error: "Ruxsat yo'q" });
@@ -18,6 +22,20 @@ const requireAuth = asyncHandler(async (req, res, next) => {
   const role = adminTelegramIds().includes(tg.id) ? 'admin' : 'user';
 
   const start = await getStartValues();
+  const now = Date.now();
+  const due = !lastWrite.has(tg.id) || now - lastWrite.get(tg.id) > WRITE_EVERY_MS;
+
+  // Yozish kerak bo'lmasa — faqat o'qiymiz (bitta so'rov kamayadi)
+  if (!due) {
+    const existing = await User.findOne({ telegramId: tg.id });
+    if (existing) {
+      existing.role = role; // faqat xotirada; env o'zgarishi darhol ta'sir qiladi
+      req.user = existing;
+      return next();
+    }
+  }
+
+  lastWrite.set(tg.id, now);
   const user = await User.findOneAndUpdate(
     { telegramId: tg.id },
     {

@@ -24,11 +24,15 @@ router.use(requireAuth, requireAdmin);
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');
+const { saveImage } = require('../services/photoStore');
 
 // Forma ro'yxatdagi rasm havolasini qaytarib yuborsa — rasm o'zgarmagan, qayta yozilmaydi
 const playerBody = (body) => {
   const b = { ...(body || {}) };
-  if (isMediaUrl(b.photoUrl)) delete b.photoUrl;
+  if (b.photoUrl !== undefined) {
+    if (isMediaUrl(b.photoUrl)) delete b.photoUrl; // ro'yxatdan olingan — o'zgarmagan
+    else b.photoUrl = saveImage('player', b.photoUrl); // yangi rasm — faylga yoziladi
+  }
   return b;
 };
 

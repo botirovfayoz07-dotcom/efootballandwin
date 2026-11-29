@@ -18,10 +18,12 @@ try {
 }
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '31', mediaLinks: true };
+const BUILD = { version: '34', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
+// Rasmlar (nomi mazmundan olingan — o'zgarmaydi, uzoq keshlanadi)
+app.use('/photos', express.static(require('./services/photoStore').PHOTO_DIR, { maxAge: '30d', immutable: true }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(errorHandler);
 
