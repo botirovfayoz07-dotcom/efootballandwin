@@ -4,6 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const { createBot } = require('./bot');
 const apiRouter = require('./routes');
+const { initRealtime } = require('./realtime');
 const { errorHandler } = require('./middleware/errorHandler');
 
 const PORT = process.env.PORT || 3000;
@@ -18,7 +19,7 @@ try {
 }
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '34', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '35', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
@@ -49,7 +50,10 @@ app.use(errorHandler);
       .catch((err) => console.error('Bot ishga tushmadi (BOT_TOKEN ni tekshiring):', err.message));
   }
 
-  app.listen(PORT, () => console.log(`Server ${PORT}-portda`));
+  const http = require('http');
+  const server = http.createServer(app);
+  initRealtime(server);
+  server.listen(PORT, () => console.log(`Server ${PORT}-portda (Socket.IO yoqilgan)`));
 
   process.once('SIGINT', () => bot.stop('SIGINT'));
   process.once('SIGTERM', () => bot.stop('SIGTERM'));

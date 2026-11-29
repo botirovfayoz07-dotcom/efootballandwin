@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { notifyUsers } = require('../realtime/emitter');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
@@ -216,6 +217,7 @@ async function setReady(userId, matchId) {
   const idx = m.userIds.findIndex((id) => String(id) === String(userId));
   await PenaltyMatch.updateOne({ _id: matchId, status: 'lobby' }, { $set: { [`ready.${idx}`]: true } });
   await maybeStart(matchId);
+  await notifyMatch(matchId);
   return matchView(userId, matchId);
 }
 
@@ -333,6 +335,7 @@ async function tryMatch(userId) {
   } finally {
     await session.endSession();
   }
+  if (matchId) await notifyMatch(matchId);
   return matchId;
 }
 
@@ -485,6 +488,7 @@ async function acceptChallenge(userId, challengeId) {
   } finally {
     await session.endSession();
   }
+  await notifyMatch(matchId);
   return { matchId: String(matchId) };
 }
 
@@ -568,6 +572,7 @@ async function finishMatch(m, winnerSide, forfeit, s) {
   } finally {
     await session.endSession();
   }
+  await notifyMatch(m._id);
 }
 
 /**
@@ -623,6 +628,7 @@ async function chooseDirection(userId, matchId, choice) {
   const s = await getSettings();
   await resolveKick(m, choice, s);
   await advance(matchId); // keyingi zarba yoki yakun
+  await notifyMatch(matchId);
   return matchView(userId, matchId);
 }
 
@@ -700,7 +706,16 @@ async function summary(userId) {
   };
 }
 
+// Clients get only the match id and status. Scores and shots are fetched through the
+// authorized GET /api/match/:id endpoint, so nothing sensitive travels over the socket.
+async function notifyMatch(matchId) {
+  const m = await PenaltyMatch.findById(matchId).select('userIds status').lean();
+  if (!m) return;
+  notifyUsers(m.userIds, 'match:update', { matchId: String(matchId), status: m.status });
+}
+
 module.exports = {
+  notifyMatch,
   getSettings, saveSettings, shootResult, saveChance,
   joinQueue, leaveQueue, queueStatus, activeMatch, matchView, setReady, reorderKickers, summary, tryMatch,
   advance, chooseDirection, SHOT_CHOICE_MS,
