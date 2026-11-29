@@ -44,8 +44,9 @@ app.use(errorHandler);
     console.log("Webhook o'rnatildi");
   } else {
     await bot.telegram.deleteWebhook();
-    bot.launch();
-    console.log('Bot polling rejimida ishlamoqda');
+    bot.launch()
+      .then(() => console.log('Bot polling rejimida ishlamoqda'))
+      .catch((err) => console.error('Bot ishga tushmadi (BOT_TOKEN ni tekshiring):', err.message));
   }
 
   app.listen(PORT, () => console.log(`Server ${PORT}-portda`));

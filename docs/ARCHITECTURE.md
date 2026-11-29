@@ -17,7 +17,7 @@
 ## Ma'lumotlar bazasi (kolleksiyalar)
 - users: telegramId, username, role, coins, points, club, lineup (11 ta OwnedPlayer _id), bonusPacks
 - players (katalog): code (#1, #2...), name, photoUrl, club, country, position, rating, price, points, mood, category (box | icon), isActive
-- packs: name, category, price, entries [{player, weight}] (6–20 o'yinchi), isActive
+- packs: name, category, price, entries [{player, weight}] (6–30 o'yinchi), isActive
 - ownedplayers: owner, player, source (pack | bonus | market | admin), sourceRef
 - marketlistings: player, price, status (active | sold | cancelled), buyer, listedBy
 - transactions: idempotencyKey (unique), user, type, coinsDelta, pointsDelta, meta, result

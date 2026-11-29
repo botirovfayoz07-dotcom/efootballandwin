@@ -1,5 +1,7 @@
 const { Telegraf, Markup } = require('telegraf');
 const { handleReferral, getReferralReward } = require('./services/referralService');
+const User = require('./models/User');
+const { getStartValues, startBonusPacks } = require('./services/generalSettings');
 
 let bot = null;
 
@@ -22,6 +24,23 @@ function createBot() {
       } catch (err) {
         console.error('Referral xatosi:', err.message);
       }
+    }
+
+    // /start: foydalanuvchini bazada yaratish yoki mavjudini saqlash.
+    // Referral allaqachon yaratgan bo'lsa, $setOnInsert hech narsani o'zgartirmaydi.
+    // Referraldan keyin bajariladi, chunki referral "yangi user" tekshiruvini talab qiladi.
+    try {
+      const start = await getStartValues();
+      await User.updateOne(
+        { telegramId: ctx.from.id },
+        {
+          $set: { username: ctx.from.username || '', firstName: ctx.from.first_name || '', lastName: ctx.from.last_name || '' },
+          $setOnInsert: { telegramId: ctx.from.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
+        },
+        { upsert: true }
+      );
+    } catch (err) {
+      console.error('Start: user yaratishda xato:', err.message);
     }
 
     await ctx.reply(

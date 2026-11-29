@@ -14,7 +14,7 @@ function verifyInitData(initData, botToken, maxAgeSec = 86400) {
   params.delete('hash');
 
   const dataCheckString = [...params.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${k}=${v}`)
     .join('\n');
 
