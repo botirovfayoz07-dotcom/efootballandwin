@@ -3,7 +3,7 @@ const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
-const { serializeUser, serializePlayer } = require('../services/serializers');
+const { serializeUser, serializePlayer, serializeClub } = require('../services/serializers');
 const { getProfilePhoto } = require('../services/telegramService');
 const { LINEUP_SIZE, lineupIsValid } = require('../services/clubService');
 
@@ -44,7 +44,7 @@ router.get('/users/:userId/profile', requireAuth, asyncHandler(async (req, res) 
     id: String(user._id),
     username: user.username,
     firstName: user.firstName,
-    club: user.club,
+    club: serializeClub(user),
     points: user.points,
     telegramLink: user.username ? `https://t.me/${user.username}` : null,
     lastPlayers: last.filter((o) => o.player).map((o) => serializePlayer(o.player)),

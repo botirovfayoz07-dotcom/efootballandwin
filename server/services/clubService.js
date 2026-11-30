@@ -4,7 +4,7 @@ const OwnedPlayer = require('../models/OwnedPlayer');
 const Formation = require('../models/Formation');
 const Manager = require('../models/Manager');
 const { AppError } = require('../errors');
-const { serializePlayer } = require('./serializers');
+const { serializePlayer, serializeClub } = require('./serializers');
 
 const MAX_LINEUP = 11;
 // Asosiy tarkib: 11 nafar o'yinchi shart. MIN_LINEUP env orqali kamaytirish mumkin (eski 6–11 qoidasiga qaytish uchun).
@@ -49,7 +49,8 @@ async function getClub(userId) {
     lineupSize: MAX_LINEUP,
     minLineup: MIN_LINEUP,
     lineupActive: lineupIsValid(lineup),
-    club: user.club,
+    club: serializeClub(user), // doim obyekt: { name } (nom yo'q bo'lsa null)
+    hasClub: !!serializeClub(user).name,
   };
 }
 

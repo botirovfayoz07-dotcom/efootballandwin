@@ -17,9 +17,64 @@ function slotsFor(formation) {
 
 let CLUB = null; // { data, byId, options, formation, slots }
 
+// Xato / bo'sh holatlar uchun tushunarli ekran
+function clubErrorView(message) {
+  setView(`
+    <header class="page-head"><h2>Game Plan</h2></header>
+    <div class="empty">⚠️ ${esc(message)}<br><br>
+      <button class="btn small" data-go="club">Qayta urinish</button>
+    </div>`);
+}
+
+// Klubi yo'q foydalanuvchi uchun: xatosiz klub yaratish sahifasi
+function renderCreateClub() {
+  setView(`
+    <header class="page-head"><h2>Game Plan</h2></header>
+    <section class="gp-profile">
+      <div class="avatar lg">🛡️</div>
+      <span class="muted">Hali klubingiz yo'q. Nom bering va boshlang!</span>
+    </section>
+    <form class="name-form" id="createClubForm">
+      <input id="newClubName" maxlength="24" minlength="3" placeholder="Klub nomi (3–24 belgi)" required />
+      <button class="btn small" type="submit">Klub yaratish</button>
+    </form>`);
+  $('#createClubForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = ev.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      await api('/club/name', { method: 'PUT', body: { name: $('#newClubName').value } });
+      toast('Klub yaratildi ✅');
+      await renderClub();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message);
+    }
+  };
+}
+
 async function renderClub() {
-  if (!state.me) await refreshMe();
-  const [data, options] = await Promise.all([api('/club'), api('/club/options')]);
+  // Yuklanayotganda loading ko'rsatiladi (qayta chaqirilganda ham)
+  view.innerHTML = '<div class="loading">Yuklanmoqda…</div>';
+  let data;
+  let options;
+  try {
+    if (!state.me) await refreshMe();
+    [data, options] = await Promise.all([api('/club'), api('/club/options')]);
+  } catch (err) {
+    return clubErrorView(err?.message || "Ma'lumotlarni yuklab bo'lmadi");
+  }
+  if (!data || typeof data !== 'object') return clubErrorView("Server noto'g'ri javob qaytardi");
+
+  // Backend bilan moslashtirilgan struktura: massivlar va club obyekti har doim mavjud deb hisoblanmaydi
+  data.players = Array.isArray(data.players) ? data.players : [];
+  data.lineup = Array.isArray(data.lineup) ? data.lineup : [];
+  data.club = data.club && typeof data.club === 'object' ? data.club : { name: null };
+  options = { formations: [], managers: [], ...(options || {}) };
+  if (!Array.isArray(options.formations)) options.formations = [];
+
+  if (data.hasClub === false || !data.club.name) return renderCreateClub();
+
   const byId = Object.fromEntries(data.players.map((o) => [o.ownedId, o]));
   const slots = Array(11).fill(null);
   data.lineup.forEach((l) => {
@@ -92,13 +147,13 @@ function paintClub() {
       <button class="corner-btn" data-go="news" title="Yangiliklar">📰<span class="tab-badge news-badge" hidden></span></button>
     </header>
     <section class="gp-profile">
-      ${avatarSlot(state.me.id, data.club.name, 'avatar lg')}
+      ${avatarSlot(state.me?.id, data.club?.name, 'avatar lg')}
       ${state.me.username
         ? `<button class="username" data-action="link" data-id="https://t.me/${esc(state.me.username)}">@${esc(state.me.username)}</button>`
         : `<span class="muted">${esc(state.me.firstName || '')}</span>`}
     </section>
     <form class="name-form" id="nameForm">
-      <input id="clubName" maxlength="24" value="${esc(data.club.name)}" />
+      <input id="clubName" maxlength="24" value="${esc(data.club?.name ?? '')}" />
       <button class="btn small" type="submit">Saqlash</button>
     </form>
 
@@ -130,7 +185,7 @@ function paintClub() {
     ev.preventDefault();
     try {
       const r = await api('/club/name', { method: 'PUT', body: { name: $('#clubName').value } });
-      CLUB.data.club.name = r.name;
+      CLUB.data.club = { ...(CLUB.data.club || {}), name: r.name };
       toast('Klub nomi saqlandi ✅');
     } catch (err) {
       toast(err.message);

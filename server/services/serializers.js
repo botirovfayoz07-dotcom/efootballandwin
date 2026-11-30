@@ -16,6 +16,13 @@ function serializePlayer(p) {
   };
 }
 
+// Klub obyekti: .lean() natijasida (yoki eski hujjatlarda) `club` maydoni bo'lmasligi mumkin.
+// Har doim { name } qaytaradi; nom yo'q bo'lsa name = null (hasClub = false).
+function serializeClub(u) {
+  const name = typeof u?.club?.name === 'string' ? u.club.name.trim() : '';
+  return { name: name || null };
+}
+
 function serializeUser(u) {
   return {
     id: String(u._id),
@@ -27,8 +34,8 @@ function serializeUser(u) {
     coins: u.coins,
     goldCoins: u.goldCoins || 0,
     points: u.points,
-    club: u.club,
+    club: serializeClub(u),
   };
 }
 
-module.exports = { serializePlayer, serializeUser };
+module.exports = { serializePlayer, serializeUser, serializeClub };

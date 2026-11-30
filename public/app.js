@@ -439,13 +439,13 @@ async function showUserProfile(userId) {
   openSheet(`
     <div class="sheet-head">
       ${avatarSlot(p.id, p.firstName, 'avatar lg')}
-      <h3>${esc(p.club.name)}</h3>
+      <h3>${esc(p.club?.name || p.firstName || 'Klub')}</h3>
       ${p.telegramLink ? `<button class="username" data-action="link" data-id="${p.telegramLink}">@${esc(p.username)}</button>` : ''}
       <span class="muted">🏆 ${p.points} ball</span>
     </div>
     <h4>Oxirgi o'yinchilar</h4>
     <div class="grid5">
-      ${p.lastPlayers.map(miniCard).join('') || '<div class="muted">Hali o\'yinchi yo\'q</div>'}
+      ${(p.lastPlayers || []).map(miniCard).join('') || '<div class="muted">Hali o\'yinchi yo\'q</div>'}
     </div>`);
 }
 
