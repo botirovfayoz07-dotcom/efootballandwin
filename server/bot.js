@@ -66,28 +66,39 @@ function createBot() {
       console.error('Start: user yaratishda xato:', err.message);
     }
 
-    await ctx.reply(
-      '⚽ Futbol olamiga xush kelibsiz!\n\nO\'z klubingizni yarating, o\'yinchilar yig\'ing va reytingda ko\'tariling.',
-      Markup.inlineKeyboard([
-        Markup.button.webApp('🏟 Ilovaga kirish', process.env.WEBAPP_URL),
-      ])
-    );
-
-    const inviteLink = `https://t.me/${ctx.botInfo.username}?start=ref_${ctx.from.id}`;
+    // Xush kelibsiz xabari: ilovaga kirish (inline) tugmasi + do'stlarga taklif havolasi bitta xabarda.
+    // Har qism alohida himoyalangan: biri xato bersa, qolgani baribir yuboriladi.
+    let botUsername = ctx.botInfo?.username;
+    if (!botUsername) {
+      try { botUsername = (await ctx.telegram.getMe()).username; } catch { /* taklif havolasiz davom etamiz */ }
+    }
     const reward = await getReferralReward().catch(() => 100);
-    const shareUrl =
-      `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}` +
-      `&text=${encodeURIComponent('⚽ Futbol klub mini appiga qo\'shil!')}`;
+    const rows = [];
+    if (/^https:\/\//.test(process.env.WEBAPP_URL || '')) {
+      rows.push([Markup.button.webApp('🏟 Ilovaga kirish', process.env.WEBAPP_URL)]);
+    } else {
+      console.error("WEBAPP_URL https:// bilan boshlanishi shart — 'Ilovaga kirish' tugmasi qo'shilmadi");
+    }
 
-    await ctx.reply(
-      `🎁 <b>Do'stlaringizni taklif qiling!</b>\n` +
+    let text = "⚽ <b>Futbol olamiga xush kelibsiz!</b>\n\nO'z klubingizni yarating, o'yinchilar yig'ing va reytingda ko'tariling.";
+    if (botUsername) {
+      const inviteLink = `https://t.me/${botUsername}?start=ref_${ctx.from.id}`;
+      const shareUrl =
+        `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}` +
+        `&text=${encodeURIComponent("⚽ Futbol klub mini appiga qo'shil!")}`;
+      rows.push([Markup.button.url("📨 Do'stlarga yuborish", shareUrl)]);
+      text +=
+        `\n\n🎁 <b>Do'stlaringizni taklif qiling!</b>\n` +
         `Har bir taklif qilgan do'stingiz uchun sizga <b>${reward} oltin coin</b> beriladi.\n\n` +
-        `🔗 Taklif havolangiz:\n<code>${inviteLink}</code>`,
-      {
-        parse_mode: 'HTML',
-        ...Markup.inlineKeyboard([Markup.button.url('📨 Do\'stlarga yuborish', shareUrl)]),
-      }
-    );
+        `🔗 Taklif havolangiz:\n<code>${inviteLink}</code>`;
+    }
+
+    try {
+      await ctx.reply(text, { parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...Markup.inlineKeyboard(rows) });
+    } catch (err) {
+      console.error('Start xabari yuborilmadi:', err.message);
+      throw err; // dedupe belgisi olib tashlanadi, Telegram qayta yuborsa yana uriniladi
+    }
   });
 
   bot.catch((err, ctx) => {
