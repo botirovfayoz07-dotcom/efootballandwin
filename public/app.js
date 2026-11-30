@@ -260,7 +260,7 @@ const flagOf = (p, flags) => p.flagUrl || flags[p.country] || '';
 function flagTile(p, flags) {
   const url = flagOf(p, flags);
   return `<div class="reel-flag">
-    ${url ? `<img loading="lazy" src="${esc(url)}" alt="">` : '<div class="rf-none">🏳️</div>'}
+    <div class="sticker">${url ? `<img loading="lazy" src="${esc(url)}" alt="">` : '<div class="rf-none">🏳️</div>'}</div>
     <span>${esc(p.country || '—')}</span>
   </div>`;
 }
@@ -269,8 +269,8 @@ function flagTile(p, flags) {
 function rvFlagBig(p, flags) {
   const url = flagOf(p, flags);
   return url
-    ? `<img class="rv-flag" src="${esc(url)}" alt="">`
-    : `<div class="rv-flag rv-flag-none">🏳️</div>`;
+    ? `<div class="rv-sticker"><img src="${esc(url)}" alt=""></div>`
+    : `<div class="rv-sticker rv-flag-none">🏳️</div>`;
 }
 
 // Bosqichlar (eng yuqori reytingli o'yinchi uchun). Oxirgi bosqichda qolgan o'yinchilar ham chiqadi.
@@ -280,7 +280,7 @@ function openingSteps(won, flags, rest) {
     : '';
   return [
     `<div class="rv-label">Davlat</div>${rvFlagBig(won, flags)}<div class="rv-country">${esc(won.country || '—')}</div>`,
-    `<div class="rv-label">Klub</div><div class="rv-chip">${esc(won.club || '—')}</div>`,
+    `<div class="rv-label">Klub</div><div class="rv-club">${esc(won.club || '—')}</div>`,
     `<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`,
     `<div class="rv-card">${bigCard(won)}</div>${restHtml}`,
   ];
