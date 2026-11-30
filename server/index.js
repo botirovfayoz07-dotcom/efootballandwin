@@ -1,3 +1,4 @@
+require('./checkDeps'); // paketlar o'rnatilmagan bo'lsa tushunarli xabar bilan to'xtaydi
 require('dotenv').config();
 const path = require('path');
 const express = require('express');
