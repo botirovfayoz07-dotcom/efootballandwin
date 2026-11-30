@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const Player = require('../models/Player');
 const Pack = require('../models/Pack');
 const User = require('../models/User');
@@ -59,8 +60,11 @@ router.post('/players', asyncHandler(async (req, res) => {
 router.put('/players/:id', asyncHandler(async (req, res) => {
   const player = await Player.findById(req.params.id);
   if (!player) throw new AppError(404, "O'yinchi topilmadi");
+  const oldPhoto = player.photoUrl;
   Object.assign(player, pick(await playerBody(req.body), PLAYER_FIELDS));
   await player.save();
+  // Rasm almashsa, eski rasm xabari kanaldan o'chiriladi
+  if (oldPhoto && oldPhoto !== player.photoUrl) await tgPhotos.deleteFromChannel(oldPhoto);
   // O'yinchi bali o'zgarsa, uning egalari reytingi ham yangilanadi
   await pointsService.recalcForPlayer(player._id);
   res.json(serializePlayer(player));
@@ -68,11 +72,17 @@ router.put('/players/:id', asyncHandler(async (req, res) => {
 
 // Butunlay o'chirish: egalaridan, packlardan va sotuvdan olinadi
 router.delete('/players/:id', asyncHandler(async (req, res) => {
-  res.json(await admin.deletePlayer({
+  const old = mongoose.isValidObjectId(req.params.id)
+    ? await Player.findById(req.params.id).select('photoUrl').lean()
+    : null;
+  const result = await admin.deletePlayer({
     actorId: req.user._id,
     playerId: req.params.id,
     idempotencyKey: idempotencyKey(req),
-  }));
+  });
+  // O'yinchi o'chgach, uning rasm xabari ham kanaldan o'chiriladi
+  if (old?.photoUrl) await tgPhotos.deleteFromChannel(old.photoUrl);
+  res.json(result);
 }));
 
 /* ----- Packlar ----- */
