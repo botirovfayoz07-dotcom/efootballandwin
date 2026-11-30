@@ -30,13 +30,15 @@ async function listOwned(userId) {
 async function getClub(userId) {
   const user = await User.findById(userId).lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
+  // .lean() Mongoose defaultlarini qo'llamaydi: eski hujjatlarda lineup maydoni bo'lmasligi mumkin
+  const lineup = Array.isArray(user.lineup) ? user.lineup : [];
   return {
-    lineup: user.lineup.map((l) => ({ ownedId: String(l.owned), slot: l.slot })),
+    lineup: lineup.map((l) => ({ ownedId: String(l.owned), slot: l.slot })),
     formation: user.formation || '4-3-3',
     manager: user.manager ? String(user.manager) : null,
     lineupSize: MAX_LINEUP,
     minLineup: MIN_LINEUP,
-    lineupActive: lineupIsValid(user.lineup),
+    lineupActive: lineupIsValid(lineup),
     club: user.club,
   };
 }
