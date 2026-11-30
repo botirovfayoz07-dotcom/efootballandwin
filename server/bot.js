@@ -153,22 +153,62 @@ async function startBot(app, { webhookPath = '/tg-webhook' } = {}) {
   const webhookUrl = resolveWebhookUrl();
 
   if (webhookUrl) {
-    // Webhook rejimi: polling umuman ishga tushmaydi
-    app.use(webhookPath, b.webhookCallback(webhookPath, { secretToken: webhookSecret() }));
+    // Webhook rejimi: polling umuman ishga tushmaydi.
+    // WEBHOOK_URL oxirida yo'l (/tg-webhook) allaqachon yozilgan bo'lsa, ikki marta qo'shilmaydi.
+    const base = webhookUrl.endsWith(webhookPath) ? webhookUrl.slice(0, -webhookPath.length) : webhookUrl;
+    const fullUrl = base + webhookPath;
+    const secret = webhookSecret();
+
+    // Telegraf'ning o'z webhookCallback'i `app.use(path, ...)` bilan ulanganda yo'lni (req.url) mos topmay,
+    // update'larni jim o'tkazib yuborardi. Shuning uchun marshrut qo'lda: maxfiy sarlavha tekshiriladi,
+    // darhol 200 qaytariladi (Telegram qayta yubormasligi uchun), update fonda qayta ishlanadi.
+    let received = 0;
+    app.post(webhookPath, (req, res) => {
+      if (req.get('x-telegram-bot-api-secret-token') !== secret) {
+        console.warn("Webhook: maxfiy sarlavha mos kelmadi (so'rov rad etildi)");
+        return res.sendStatus(403);
+      }
+      const update = req.body;
+      if (!update || typeof update.update_id !== 'number') return res.sendStatus(400);
+      if (++received <= 3) console.log(`Webhook: update keldi (#${update.update_id})`);
+      res.sendStatus(200);
+      b.handleUpdate(update).catch((err) => console.error('Update xatosi:', err.message));
+    });
+
+    try { b.botInfo = await b.telegram.getMe(); } catch (err) { console.error('getMe xatosi:', err.message); }
+
+    // Webhook holatini tekshiradi; kerak bo'lsa (boshqa jarayon o'chirgan/almashtirgan) qayta o'rnatadi va xatolarni logga yozadi
+    const ensureWebhook = async (force = false) => {
+      try {
+        const info = await b.telegram.getWebhookInfo();
+        if (info.last_error_message) {
+          console.error(`Webhook xatosi (Telegram): ${info.last_error_message} · kutilayotgan: ${info.pending_update_count}`);
+        }
+        if (force || info.url !== fullUrl) {
+          await b.telegram.setWebhook(fullUrl, { secret_token: secret });
+          console.log(`Webhook o'rnatildi: ${fullUrl}${info.url && info.url !== fullUrl ? ` (oldingi: ${info.url || 'yo\'q'})` : ''}`);
+        }
+      } catch (err) {
+        console.error(`Webhook tekshiruvi/o'rnatishda xato: ${err.message}`);
+      }
+    };
+    // Dastlabki o'rnatish har doim (secret_token yangilanishi uchun), qayta urinish bilan
     for (let attempt = 1; attempt <= 5; attempt++) {
       try {
-        await b.telegram.setWebhook(webhookUrl + webhookPath, { secret_token: webhookSecret() });
-        console.log("Webhook o'rnatildi");
+        await b.telegram.setWebhook(fullUrl, { secret_token: secret });
+        console.log(`Webhook o'rnatildi: ${fullUrl}`);
         break;
       } catch (err) {
-        // Ko'p nusxa bir vaqtda o'rnatsa Telegram 429 qaytarishi mumkin
         const wait = (err.response?.parameters?.retry_after || attempt * 2) * 1000;
         console.error(`Webhook o'rnatilmadi (${attempt}/5): ${err.message}`);
-        if (attempt === 5) console.error('Webhook o‘rnatilmadi — bot update olmaydi. WEBHOOK_URL va BOT_TOKEN ni tekshiring.');
+        if (attempt === 5) console.error("Webhook o'rnatilmadi — bot update olmaydi. WEBHOOK_URL va BOT_TOKEN ni tekshiring.");
         else await new Promise((r) => setTimeout(r, wait));
       }
     }
-    return { bot: b, mode: 'webhook', stop: () => {} };
+    await ensureWebhook(false);
+    const healTimer = setInterval(() => ensureWebhook(false), 5 * 60 * 1000);
+    healTimer.unref();
+    return { bot: b, mode: 'webhook', stop: () => clearInterval(healTimer) };
   }
 
   if (process.env.NODE_ENV === 'production') {
