@@ -9,6 +9,8 @@ const userSchema = new Schema(
     lastName: { type: String, default: '' },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
     lastSeenAt: { type: Date, default: null }, // oxirgi so'rov vaqti (onlayn holat uchun)
+    suspended: { type: Boolean, default: false, index: true }, // admin bloklagan
+    suspendedReason: { type: String, default: '', maxlength: 200 },
 
     coins: { type: Number, default: 5000, min: 0 },
     goldCoins: { type: Number, default: 0, min: 0 }, // oltin coin
@@ -44,5 +46,9 @@ const userSchema = new Schema(
   },
   { timestamps: true }
 );
+
+// Qidiruv va taklif statistikasi uchun indekslar
+userSchema.index({ referredBy: 1 });
+userSchema.index({ username: 1 });
 
 module.exports = mongoose.model('User', userSchema);

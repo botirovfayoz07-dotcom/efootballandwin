@@ -10,6 +10,7 @@ async function secReferral() {
     <p class="muted">Do'stini taklif qilib, botga birinchi marta kirgan har bir yangi user uchun taklif qilgan kishiga beriladigan coin.</p>
     <form class="admin-form" data-admin-form="referralSettings">
       ${field('reward', 'Har bir taklif uchun bonus (oltin coin)', s.reward, 'number')}
+      ${field('maxPerUser', 'Bitta foydalanuvchi uchun mukofotli takliflar chegarasi (0 = cheksiz)', s.maxPerUser ?? 0, 'number')}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
     <div class="row-card"><div><b>${Number(s.reward).toLocaleString('uz-UZ')} oltin coin</b><small>Joriy bonus · 0 bo'lsa bonus berilmaydi</small></div></div>`;
@@ -18,7 +19,7 @@ async function secReferral() {
 Object.assign(FORMS, {
   async referralSettings(form) {
     const f = readForm(form);
-    const r = await api('/admin/referral-settings', { method: 'PUT', body: { reward: f.reward } });
+    const r = await api('/admin/referral-settings', { method: 'PUT', body: { reward: f.reward, maxPerUser: f.maxPerUser ?? 0 } });
     toast(`Taklif bonusi saqlandi: ${Number(r.reward).toLocaleString('uz-UZ')} coin ✅`);
     reload();
   },

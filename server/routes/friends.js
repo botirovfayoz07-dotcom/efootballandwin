@@ -10,6 +10,10 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json(await friendService.listFriends(req.user._id));
 }));
 
+router.get('/search', asyncHandler(async (req, res) => {
+  res.json(await friendService.searchUsers(req.user._id, req.query.q));
+}));
+
 router.post('/request', asyncHandler(async (req, res) => {
   res.json(await friendService.requestFriend(req.user._id, req.body?.userId));
 }));

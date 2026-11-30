@@ -1,5 +1,5 @@
-// Services shouldn't import the socket layer directly. They call these helpers,
-// which are no-ops until initRealtime() has run (for example in scripts or tests).
+// Servislar socket qatlamini to'g'ridan-to'g'ri import qilmaydi. initRealtime() ishga tushmaguncha
+// (masalan, skriptlarda) bu funksiyalar hech narsa qilmaydi.
 let io = null;
 
 function setIO(instance) {
@@ -11,4 +11,9 @@ function notifyUsers(userIds, event, payload) {
   for (const id of userIds) io.to(`user:${String(id)}`).emit(event, payload);
 }
 
-module.exports = { setIO, notifyUsers };
+// Hamma ulangan foydalanuvchilarga (shaxsiy ma'lumotsiz hodisalar uchun)
+function broadcast(event, payload) {
+  if (io) io.emit(event, payload);
+}
+
+module.exports = { setIO, notifyUsers, broadcast };

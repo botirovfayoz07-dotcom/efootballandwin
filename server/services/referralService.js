@@ -13,8 +13,15 @@ async function getReferralReward() {
   return Number.isFinite(v) ? v : DEFAULT_REWARD;
 }
 
+// Bitta foydalanuvchi mukofot oladigan takliflar soni chegarasi (0 = cheksiz)
+async function getReferralMax() {
+  const doc = await Settings.findOne({ key: 'referral' }).lean();
+  const v = Number(doc?.values?.maxPerUser);
+  return Number.isInteger(v) && v >= 0 ? v : 0;
+}
+
 async function getReferralSettings() {
-  return { reward: await getReferralReward() };
+  return { reward: await getReferralReward(), maxPerUser: await getReferralMax() };
 }
 
 async function saveReferralSettings(body) {
@@ -22,8 +29,12 @@ async function saveReferralSettings(body) {
   if (!Number.isInteger(reward) || reward < REWARD_RANGE[0] || reward > REWARD_RANGE[1]) {
     throw new AppError(400, `Taklif bonusi ${REWARD_RANGE[0]}–${REWARD_RANGE[1]} oralig'ida butun son bo'lsin`);
   }
-  await Settings.updateOne({ key: 'referral' }, { $set: { key: 'referral', 'values.reward': reward } }, { upsert: true });
-  return { reward };
+  const maxPerUser = body?.maxPerUser === undefined ? await getReferralMax() : Number(body.maxPerUser);
+  if (!Number.isInteger(maxPerUser) || maxPerUser < 0 || maxPerUser > 1000000) {
+    throw new AppError(400, "Takliflar chegarasi 0 dan 1 000 000 gacha butun son bo'lsin (0 = cheksiz)");
+  }
+  await Settings.updateOne({ key: 'referral' }, { $set: { key: 'referral', 'values.reward': reward, 'values.maxPerUser': maxPerUser } }, { upsert: true });
+  return { reward, maxPerUser };
 }
 
 /**
@@ -41,6 +52,7 @@ async function handleReferral({ inviteeTg, referrerTg }) {
   if (!referrer) return null;
 
   const reward = await getReferralReward();
+  const maxPerUser = await getReferralMax();
 
   return runIdempotent({
     key: `referral:${inviteeTg}`,
@@ -52,14 +64,17 @@ async function handleReferral({ inviteeTg, referrerTg }) {
         [{ telegramId: inviteeTg, referredBy: referrer._id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) }],
         { session }
       );
-      if (reward > 0) {
+      // Chegaradan oshgan takliflar kuzatiladi (referredBy), lekin mukofot berilmaydi
+      const invitedIncludingThis = await User.countDocuments({ referredBy: referrer._id }).session(session);
+      const giveReward = reward > 0 && (maxPerUser === 0 || invitedIncludingThis - 1 < maxPerUser);
+      if (giveReward) {
         await User.updateOne({ _id: referrer._id }, { $inc: { goldCoins: reward } }, { session });
       }
 
       return {
         coinsDelta: 0,
-        meta: { inviteeTg, referrerTg, currency: 'gold', amount: reward },
-        result: { rewarded: reward > 0, referrerId: String(referrer._id), amount: reward },
+        meta: { inviteeTg, referrerTg, currency: 'gold', amount: giveReward ? reward : 0 },
+        result: { rewarded: giveReward, referrerId: String(referrer._id), amount: giveReward ? reward : 0 },
       };
     },
   });

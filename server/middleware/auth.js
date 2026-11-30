@@ -3,6 +3,8 @@ const { getStartValues, startBonusPacks } = require('../services/generalSettings
 const { verifyInitData } = require('../utils/telegramAuth');
 const { asyncHandler } = require('../utils/asyncHandler');
 
+const BLOCKED_MSG = "Hisobingiz bloklangan. Administrator bilan bog'laning.";
+
 function adminTelegramIds() {
   return (process.env.ADMIN_TELEGRAM_IDS || '')
     .split(',')
@@ -30,6 +32,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     const existing = await User.findOne({ telegramId: tg.id });
     if (existing) {
       existing.role = role; // faqat xotirada; env o'zgarishi darhol ta'sir qiladi
+      if (existing.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
       req.user = existing;
       return next();
     }
@@ -51,6 +54,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
+  if (user.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
   req.user = user;
   next();
 });

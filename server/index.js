@@ -17,9 +17,31 @@ try {
 } catch (e) {
   console.warn("compression o'rnatilmagan — 'npm install' qiling");
 }
+app.set('trust proxy', 1); // Railway proksi orqasida haqiqiy IP uchun
+app.use(require('helmet')({
+  contentSecurityPolicy: false, // inline skriptlar va Telegram/CDN skriptlari uchun
+  frameguard: false, // Telegram Web ilovani iframe ichida ochadi
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
+// So'rov chegarasi: tasdiqlangan foydalanuvchi bo'yicha (bir IP ortida ko'p user bo'lishi mumkin), aks holda IP bo'yicha
+const { verifyInitData } = require('./utils/telegramAuth');
+app.use('/api', (req, res, next) => {
+  req.tgId = verifyInitData(req.get('x-init-data'), process.env.BOT_TOKEN)?.id || null;
+  next();
+});
+app.use('/api', require('express-rate-limit')({
+  windowMs: 60 * 1000,
+  limit: (req) => (req.tgId ? 300 : 60),
+  keyGenerator: (req) => (req.tgId ? `u:${req.tgId}` : `ip:${req.ip}`),
+  skip: (req) => req.path.startsWith('/media'), // <img> so'rovlari sarlavhasiz keladi
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "So'rovlar juda ko'p. Biroz kuting." },
+}));
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '35', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '36', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));

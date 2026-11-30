@@ -214,3 +214,15 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .pos-filter { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px 10px; scrollbar-width: none; }
 .pos-filter::-webkit-scrollbar { display: none; }
 .pos-filter .chip { flex-shrink: 0; }
+
+/* Yangiliklar: qizil belgi va o'qilmagan holat */
+.tab { position: relative; }
+.tab-badge { position: absolute; top: 4px; left: 54%; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e53935; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.tab-badge[hidden] { display: none; }
+.news-card { cursor: pointer; }
+.news-card.unread { border-left: 3px solid #e53935; }
+.news-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #e53935; }
+.news-card .news-body p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.news-card.open .news-body p { display: block; -webkit-line-clamp: unset; }
+.friend-search { display: flex; gap: 8px; margin: 8px 0; }
+.friend-search input { flex: 1; }

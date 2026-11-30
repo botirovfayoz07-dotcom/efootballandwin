@@ -5,6 +5,10 @@ const User = require('../models/User');
 const MarketListing = require('../models/MarketListing');
 const News = require('../models/News');
 const OwnedPlayer = require('../models/OwnedPlayer');
+const MatchQueue = require('../models/MatchQueue');
+const NewsRead = require('../models/NewsRead');
+const { escapeRegex } = require('../utils/escapeRegex');
+const { broadcast } = require('../realtime/emitter');
 const CoinPackage = require('../models/CoinPackage');
 const coinService = require('../services/coinService');
 const referralService = require('../services/referralService');
@@ -118,9 +122,57 @@ router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
 
 /* ----- Foydalanuvchilar ----- */
 router.get('/users', asyncHandler(async (req, res) => {
-  const q = req.query.q ? { $or: [{ username: new RegExp(req.query.q, 'i') }, { firstName: new RegExp(req.query.q, 'i') }] } : {};
-  const users = await User.find(q).sort({ points: -1 }).limit(200).lean();
-  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, goldCoins: u.goldCoins || 0, points: u.points })));
+  // Qidiruv matni RegExp uchun xavfsiz qilinadi; ro'yxat sahifalanadi (page, limit; standart 200)
+  const term = String(req.query.q || '').trim().replace(/^@/, '').slice(0, 40);
+  const rx = term ? new RegExp(escapeRegex(term), 'i') : null;
+  const filter = rx ? { $or: [{ username: rx }, { firstName: rx }] } : {};
+  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 200));
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const users = await User.find(filter).sort({ points: -1, _id: 1 }).skip((page - 1) * limit).limit(limit).lean();
+  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, goldCoins: u.goldCoins || 0, points: u.points, suspended: !!u.suspended })));
+}));
+
+// Foydalanuvchi statistikasi: match natijalari va taklif (referral) statistikasi
+router.get('/users/:id/stats', asyncHandler(async (req, res) => {
+  const u = await User.findById(req.params.id).lean();
+  if (!u) throw new AppError(404, 'Foydalanuvchi topilmadi');
+  const [invited, ownedCount] = await Promise.all([
+    User.countDocuments({ referredBy: u._id }),
+    OwnedPlayer.countDocuments({ owner: u._id }),
+  ]);
+  const ms = u.matchStats || {};
+  res.json({
+    id: String(u._id),
+    points: u.points,
+    ownedCount,
+    invited,
+    referredBy: u.referredBy ? String(u.referredBy) : null,
+    suspended: !!u.suspended,
+    suspendedReason: u.suspendedReason || '',
+    match: { played: ms.played || 0, wins: ms.wins || 0, losses: ms.losses || 0, winRate: ms.played ? Math.round((ms.wins / ms.played) * 100) : 0 },
+    createdAt: u.createdAt,
+  });
+}));
+
+// Hisobni bloklash / blokdan chiqarish. Adminni bloklab bo'lmaydi.
+router.post('/users/:id/suspend', asyncHandler(async (req, res) => {
+  const target = await User.findById(req.params.id);
+  if (!target) throw new AppError(404, 'Foydalanuvchi topilmadi');
+  if (target.role === 'admin' || String(target._id) === String(req.user._id)) throw new AppError(400, "Adminni bloklab bo'lmaydi");
+  target.suspended = true;
+  target.suspendedReason = String(req.body?.reason || '').slice(0, 200);
+  await target.save();
+  await MatchQueue.deleteOne({ userId: target._id }); // qidiruvdan chiqariladi
+  res.json({ suspended: true });
+}));
+
+router.post('/users/:id/reactivate', asyncHandler(async (req, res) => {
+  const target = await User.findById(req.params.id);
+  if (!target) throw new AppError(404, 'Foydalanuvchi topilmadi');
+  target.suspended = false;
+  target.suspendedReason = '';
+  await target.save();
+  res.json({ suspended: false });
 }));
 
 // Balans o'zgartirish — body: { coinsDelta?, pointsDelta? }
@@ -287,6 +339,7 @@ router.get('/news', asyncHandler(async (req, res) => {
 router.post('/news', asyncHandler(async (req, res) => {
   const item = await News.create({ ...pick(req.body, ['title', 'body', 'imageUrl', 'isPublished']), publishedAt: req.body.isPublished ? new Date() : null });
   if (item.isPublished && req.body.notify !== false) await newsBroadcast.queue(item._id);
+  if (item.isPublished) broadcast('news:new', { id: String(item._id) }); // qizil belgi darhol chiqadi
   res.status(201).json(item);
 }));
 
@@ -298,11 +351,13 @@ router.put('/news/:id', asyncHandler(async (req, res) => {
   if (item.isPublished && !wasPublished) item.publishedAt = new Date();
   await item.save();
   if (item.isPublished && req.body.notify !== false) await newsBroadcast.queue(item._id);
+  if (item.isPublished && !wasPublished) broadcast('news:new', { id: String(item._id) });
   res.json(item);
 }));
 
 router.delete('/news/:id', asyncHandler(async (req, res) => {
   await News.findByIdAndDelete(req.params.id);
+  await NewsRead.deleteMany({ news: req.params.id });
   res.json({ deleted: true });
 }));
 

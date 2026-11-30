@@ -14,6 +14,8 @@ const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
 const friendRoutes = require('./friends');
 const mediaRoutes = require('./media');
+const auditAdmin = require('../middleware/auditAdmin');
+const adminLogRoutes = require('./adminLogs');
 
 const router = express.Router();
 router.use('/media', mediaRoutes);
@@ -27,6 +29,8 @@ router.use('/coins', coinRoutes);
 router.use('/match', matchRoutes);
 router.use('/friends', friendRoutes);
 router.use('/boost', boostRoutes);
+router.use('/admin', auditAdmin); // barcha admin o'zgartirishlari AdminLog ga yoziladi
+router.use('/admin', adminLogRoutes);
 router.use('/admin', adminBoostRoutes);
 router.use('/admin', adminListRoutes);
 router.use('/admin', adminMatchRoutes);

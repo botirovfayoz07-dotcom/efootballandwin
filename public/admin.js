@@ -186,12 +186,14 @@ async function secUsers(q = '') {
     <div class="list">${users.map((u) => `
       <div class="row-card">
         <div><b>${esc(u.firstName)} ${u.role === 'admin' ? '👑' : ''}</b>
-          <small>${u.username ? '@' + esc(u.username) : '—'} · 🪙 ${u.coins} · 🥇 ${u.goldCoins ?? 0} · 🏆 ${u.points}</small></div>
+          <small>${u.username ? '@' + esc(u.username) : '—'} · 🪙 ${u.coins} · 🥇 ${u.goldCoins ?? 0} · 🏆 ${u.points}${u.suspended ? ' · 🚫 bloklangan' : ''}</small></div>
         <div class="row-actions wrap">
           <button class="icon-btn sm" data-admin="balance" data-id="${u.id}" title="Balans">💰</button>
           <button class="icon-btn sm" data-admin="givePlayer" data-id="${u.id}" title="O'yinchi berish">➕</button>
           <button class="icon-btn sm" data-admin="collection" data-id="${u.id}" title="Kolleksiya">🗂️</button>
           <button class="icon-btn sm" data-admin="resetUser" data-id="${u.id}" title="Tozalash">♻️</button>
+          <button class="icon-btn sm" data-admin="userStats" data-id="${u.id}" title="Statistika">📊</button>
+          ${u.role === 'admin' ? '' : `<button class="icon-btn sm" data-admin="${u.suspended ? 'reactivate' : 'suspend'}" data-id="${u.id}" title="${u.suspended ? 'Blokdan chiqarish' : 'Bloklash'}">${u.suspended ? '✅' : '🚫'}</button>`}
         </div>
       </div>`).join('') || '<div class="empty">Topilmadi</div>'}</div>`;
 }
@@ -315,6 +317,26 @@ const ACTIONS = {
     await api(`/admin/users/${id}/players/${el.dataset.owned}`, { method: 'DELETE', key: newKey() });
     toast('Olib tashlandi');
     collectionSheet(findUser(id));
+  },
+  userStats: async (el, id) => {
+    const u = findUser(id);
+    const s = await api(`/admin/users/${id}/stats`);
+    openSheet(`
+      <h3>${esc(u.firstName)} · statistika</h3>
+      <div class="row-card"><div><b>Matchlar: ${s.match.played}</b><small>G'alaba ${s.match.wins} · Mag'lubiyat ${s.match.losses} · ${s.match.winRate}%</small></div></div>
+      <div class="row-card"><div><b>Taklif qilganlar: ${s.invited}</b><small>${s.referredBy ? 'Taklif orqali kelgan' : 'To\'g\'ridan-to\'g\'ri kelgan'}</small></div></div>
+      <div class="row-card"><div><b>O'yinchilar: ${s.ownedCount} · 🏆 ${s.points}</b><small>${s.suspended ? '🚫 Bloklangan' : 'Faol'}</small></div></div>`);
+  },
+  suspend: async (el, id) => {
+    if (!(await confirmDialog('Foydalanuvchi bloklansinmi?'))) return;
+    await api(`/admin/users/${id}/suspend`, { method: 'POST', body: { reason: '' } });
+    toast('Bloklandi');
+    reload();
+  },
+  reactivate: async (el, id) => {
+    await api(`/admin/users/${id}/reactivate`, { method: 'POST' });
+    toast('Blokdan chiqarildi');
+    reload();
   },
   resetUser: async (el, id) => {
     if (!(await confirmDialog('Bu foydalanuvchi kolleksiyasi tozalansinmi?'))) return;

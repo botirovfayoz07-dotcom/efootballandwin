@@ -35,6 +35,11 @@ function friendsBlockHtml(fr) {
   return `
     <section class="friends-block">
       <h3 class="section-title">👥 Do'stlarim (${fr.friends.length})</h3>
+      <form class="friend-search" data-friend-search>
+        <input name="q" placeholder="Do'st qidirish: ism yoki @username" maxlength="40" autocomplete="off">
+        <button class="btn small" type="submit">Qidirish</button>
+      </form>
+      <div id="friendSearchResults"></div>
       ${fr.incoming.length ? `<h4 class="sub-title">📩 Kiruvchi so'rovlar</h4>
         ${fr.incoming.map((f) => `<div class="friend-row">
           ${avatarSlot(f.id, f.name, 'avatar sm')}
@@ -73,6 +78,31 @@ document.addEventListener('click', async (e) => {
       return go('match');
     }
     return go('rankings');
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+// Do'st qidirish: online holat ko'rsatilmaydi, faqat do'stlar ro'yxatida ko'rinadi
+function friendSearchAction(u) {
+  if (u.relation === 'friend') return '<span class="rel-badge" title="Do\'st">✓</span>';
+  if (u.relation === 'out') return '<span class="rel-badge" title="So\'rov yuborilgan">⏳</span>';
+  if (u.relation === 'in') return `<button class="btn small" data-friend="accept" data-id="${u.relId}">Qabul</button>`;
+  return `<button class="btn small" data-friend="add" data-id="${u.id}">➕ Do'st</button>`;
+}
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('[data-friend-search]');
+  if (!form) return;
+  e.preventDefault();
+  const box = document.getElementById('friendSearchResults');
+  try {
+    const list = await api(`/friends/search?q=${encodeURIComponent(new FormData(form).get('q') || '')}`);
+    box.innerHTML = list.map((u) => `<div class="friend-row">
+      ${avatarSlot(u.id, u.name, 'avatar sm')}
+      <div class="fr-info"><b>${esc(u.name)}</b><small>${u.username ? '@' + esc(u.username) : ''}</small></div>
+      ${friendSearchAction(u)}
+    </div>`).join('') || '<div class="muted">Hech kim topilmadi</div>';
   } catch (err) {
     toast(err.message);
   }

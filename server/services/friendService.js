@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Friendship = require('../models/Friendship');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const { AppError } = require('../errors');
+const { escapeRegex } = require('../utils/escapeRegex');
 
 const ONLINE_MS = 2 * 60 * 1000; // oxirgi so'rovdan 2 daqiqa ichida bo'lsa — onlayn
 
@@ -88,4 +89,29 @@ async function removeFriend(userId, relId) {
   return { removed: true };
 }
 
-module.exports = { listFriends, requestFriend, respondFriend, removeFriend, isOnline, ONLINE_MS };
+// Foydalanuvchilarni qidirish. Online holat bu yerda qaytarilmaydi: u faqat do'stlar ro'yxatida ko'rinadi.
+async function searchUsers(userId, q) {
+  const term = String(q || '').trim().replace(/^@/, '').slice(0, 40);
+  if (term.length < 2) throw new AppError(400, 'Kamida 2 ta belgi kiriting');
+  const rx = new RegExp(escapeRegex(term), 'i');
+  const users = await User.find({
+    _id: { $ne: userId },
+    suspended: { $ne: true },
+    $or: [{ username: rx }, { firstName: rx }, { 'club.name': rx }],
+  }).select('username firstName club.name').limit(20).lean();
+
+  const ids = users.map((u) => u._id);
+  const rels = await Friendship.find({
+    $or: [{ requester: userId, addressee: { $in: ids } }, { addressee: userId, requester: { $in: ids } }],
+  }).lean();
+  const relOf = new Map(rels.map((r) => [String(String(r.requester) === String(userId) ? r.addressee : r.requester), r]));
+
+  return users.map((u) => {
+    const r = relOf.get(String(u._id));
+    let relation = 'none';
+    if (r) relation = r.status === 'accepted' ? 'friend' : String(r.requester) === String(userId) ? 'out' : 'in';
+    return { id: String(u._id), name: u.club?.name || u.firstName, username: u.username, relation, relId: r ? String(r._id) : null };
+  });
+}
+
+module.exports = { listFriends, requestFriend, respondFriend, removeFriend, searchUsers, isOnline, ONLINE_MS };

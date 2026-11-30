@@ -41,8 +41,9 @@ function initRealtime(httpServer) {
     try {
       const tg = verifyInitData(socket.handshake.auth?.initData, process.env.BOT_TOKEN);
       if (!tg) return next(new Error('UNAUTHORIZED'));
-      const user = await User.findOne({ telegramId: tg.id }).select('_id').lean();
+      const user = await User.findOne({ telegramId: tg.id }).select('_id suspended role').lean();
       if (!user) return next(new Error('USER_NOT_REGISTERED'));
+      if (user.suspended && user.role !== 'admin') return next(new Error('SUSPENDED'));
       socket.data.userId = String(user._id);
       next();
     } catch {
