@@ -49,6 +49,7 @@ const userSchema = new Schema(
 
 // Qidiruv va taklif statistikasi uchun indekslar
 userSchema.index({ referredBy: 1 });
+userSchema.index({ points: -1, createdAt: 1 }); // reyting (top 100)
 userSchema.index({ username: 1 });
 userSchema.index({ lastSeenAt: -1 }); // online foydalanuvchilarni sanash uchun
 

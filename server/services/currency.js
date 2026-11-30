@@ -20,6 +20,19 @@ function spend(user, currency, amount) {
   user[cur.field] = have - amount;
 }
 
+// Atomik yechish: balans yetarli bo'lsa bitta $inc bilan ayiradi (tekshirish va yozish ajralmaydi).
+// Yangilangan foydalanuvchini qaytaradi; yetmasa xato.
+async function debit(User, userId, currency, amount, session) {
+  const cur = CURRENCIES[currency];
+  const user = await User.findOneAndUpdate(
+    { _id: userId, [cur.field]: { $gte: amount } },
+    { $inc: { [cur.field]: -amount } },
+    { new: true, session }
+  ).lean();
+  if (!user) throw new AppError(400, cur.message);
+  return user;
+}
+
 // Balansga qo'shadi
 function credit(user, currency, amount) {
   const cur = CURRENCIES[currency];
@@ -31,4 +44,4 @@ const packCurrency = (pack) => (pack.category === 'box' ? 'coin' : 'gold');
 // Sotuvdagi o'yinchi uchun standart valyuta (admin o'zgartirishi mumkin)
 const defaultListingCurrency = (playerCategory) => (playerCategory === 'box' ? 'coin' : 'gold');
 
-module.exports = { CURRENCIES, parseCurrency, spend, credit, packCurrency, defaultListingCurrency };
+module.exports = { CURRENCIES, parseCurrency, spend, debit, credit, packCurrency, defaultListingCurrency };

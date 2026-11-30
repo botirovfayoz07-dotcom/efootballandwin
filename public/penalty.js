@@ -45,7 +45,7 @@ function summaryHtml(m) {
 
 function setBadge(el, p) {
   const b = el.querySelector('.pl-badge');
-  b.style.backgroundImage = p.photoUrl ? `url("${p.photoUrl}")` : '';
+  b.style.backgroundImage = p.photoUrl ? `url("${String(p.photoUrl).replace(/["\\\n\r)]/g, '')}")` : '';
   b.textContent = p.photoUrl ? '' : letter(p.name);
   el.querySelector('.pl-label').textContent = p.name.split(' ').slice(-1)[0];
   el.classList.toggle('gk', p.position === 'GK');

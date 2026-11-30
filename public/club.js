@@ -1,7 +1,7 @@
 // Klub: taktika, stadion maydoni (6–11 ta asosiy o'yinchi), zaxira
 const ROLE_OF = { GK: 'GK', CB: 'DEF', LB: 'DEF', RB: 'DEF', CDM: 'MID', CM: 'MID', CAM: 'MID', LW: 'FWD', RW: 'FWD', ST: 'FWD' };
 const ROLE_LABEL = { GK: 'Darvozabon', DEF: 'Himoya', MID: 'Yarim himoya', FWD: 'Hujum' };
-const MIN_LINEUP = 6;
+let MIN_LINEUP = 11; // serverdagi qiymat bilan /club javobidan yangilanadi
 
 // Formatsiya bo'yicha o'rinlar: 0 — darvozabon, keyin orqadan oldinga
 function slotsFor(formation) {
@@ -25,6 +25,7 @@ async function renderClub() {
   data.lineup.forEach((l) => {
     if (byId[l.ownedId] && l.slot >= 0 && l.slot < 11) slots[l.slot] = l.ownedId;
   });
+  if (data.minLineup) MIN_LINEUP = data.minLineup;
   CLUB = { data, byId, options, formation: data.formation || '4-3-3', slots };
   paintClub();
 }
@@ -64,7 +65,7 @@ function slotHtml(s, i, o) {
     ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
 }
 
-// Saqlash shartlari: kamida 6 ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
+// Saqlash shartlari: kamida MIN_LINEUP (11) ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
 function lineupStatus() {
   const { slots } = CLUB;
   const filled = slots.filter(Boolean).length;

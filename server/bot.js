@@ -2,11 +2,34 @@ const { Telegraf, Markup } = require('telegraf');
 const { handleReferral, getReferralReward } = require('./services/referralService');
 const User = require('./models/User');
 const { getStartValues, startBonusPacks } = require('./services/generalSettings');
+const ProcessedUpdate = require('./models/ProcessedUpdate');
+const Settings = require('./models/Settings');
+const crypto = require('crypto');
 
 let bot = null;
 
 function createBot() {
   bot = new Telegraf(process.env.BOT_TOKEN);
+
+  // Takroriy update'larni o'tkazib yuboradi (webhook retry, qayta ishga tushish). Mongo unique indeksi
+  // ko'p nusxada (replica) ham to'g'ri ishlaydi.
+  bot.use(async (ctx, next) => {
+    const id = ctx.update?.update_id;
+    if (id === undefined) return next();
+    try {
+      await ProcessedUpdate.create({ updateId: id });
+    } catch (err) {
+      if (err.code === 11000) return; // allaqachon qayta ishlangan
+      console.error('Update yozilmadi (davom etamiz):', err.message);
+    }
+    try {
+      return await next();
+    } catch (err) {
+      // Qayta ishlash muvaffaqiyatsiz bo'lsa, Telegram qayta yuborganda update bajarilishi uchun belgini olib tashlaymiz
+      await ProcessedUpdate.deleteOne({ updateId: id }).catch(() => {});
+      throw err;
+    }
+  });
 
   bot.start(async (ctx) => {
     // Taklif havolasi orqali kirgan bo'lsa: /start ref_<taklif qilganning telegramId>
@@ -79,4 +102,103 @@ function getBot() {
   return bot;
 }
 
-module.exports = { createBot, getBot };
+/* ---------- Ishga tushirish: webhook yoki polling (hech qachon ikkalasi birdaniga emas) ---------- */
+
+// Webhook maxfiy tokeni: faqat Telegram yuborgan so'rovlar qabul qilinadi
+function webhookSecret() {
+  return process.env.WEBHOOK_SECRET
+    || crypto.createHash('sha256').update(`wh:${process.env.BOT_TOKEN}`).digest('hex').slice(0, 48);
+}
+
+// Production'da WEBHOOK_URL berilmagan bo'lsa, WEBAPP_URL domenidan foydalanamiz (polling production'da ishlatilmaydi)
+function resolveWebhookUrl() {
+  if (process.env.WEBHOOK_URL) return process.env.WEBHOOK_URL.replace(/\/+$/, '');
+  if (process.env.NODE_ENV === 'production' && process.env.WEBAPP_URL) return process.env.WEBAPP_URL.replace(/\/+$/, '');
+  return null;
+}
+
+// Polling uchun Mongo "ijara" qulfi: bir vaqtda faqat bitta jarayon getUpdates qiladi (409 Conflict bo'lmaydi)
+const LOCK_KEY = 'bot-polling-lock';
+const LOCK_TTL_MS = 30000;
+const OWNER = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+
+async function acquirePollingLock() {
+  const now = Date.now();
+  try {
+    const doc = await Settings.findOneAndUpdate(
+      { key: LOCK_KEY, $or: [{ 'values.until': { $lt: now } }, { 'values.owner': OWNER }] },
+      { $set: { key: LOCK_KEY, 'values.owner': OWNER, 'values.until': now + LOCK_TTL_MS } },
+      { upsert: true, new: true }
+    ).lean();
+    return doc?.values?.owner === OWNER;
+  } catch (err) {
+    if (err.code === 11000) return false; // qulf boshqa jarayonda
+    throw err;
+  }
+}
+
+async function startBot(app, { webhookPath = '/tg-webhook' } = {}) {
+  const b = createBot();
+  const webhookUrl = resolveWebhookUrl();
+
+  if (webhookUrl) {
+    // Webhook rejimi: polling umuman ishga tushmaydi
+    app.use(webhookPath, b.webhookCallback(webhookPath, { secretToken: webhookSecret() }));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        await b.telegram.setWebhook(webhookUrl + webhookPath, { secret_token: webhookSecret() });
+        console.log("Webhook o'rnatildi");
+        break;
+      } catch (err) {
+        // Ko'p nusxa bir vaqtda o'rnatsa Telegram 429 qaytarishi mumkin
+        const wait = (err.response?.parameters?.retry_after || attempt * 2) * 1000;
+        console.error(`Webhook o'rnatilmadi (${attempt}/5): ${err.message}`);
+        if (attempt === 5) console.error('Webhook o‘rnatilmadi — bot update olmaydi. WEBHOOK_URL va BOT_TOKEN ni tekshiring.');
+        else await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+    return { bot: b, mode: 'webhook', stop: () => {} };
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    console.error("Production'da WEBHOOK_URL (yoki WEBAPP_URL) berilmagan: polling ishga tushirilmadi.");
+    return { bot: b, mode: 'none', stop: () => {} };
+  }
+
+  // Polling (faqat dev): qulfni olgan jarayongina ishlaydi
+  let polling = false;
+  let timer = null;
+  const tick = async () => {
+    try {
+      const mine = await acquirePollingLock();
+      if (mine && !polling) {
+        polling = true;
+        await b.telegram.deleteWebhook();
+        b.launch()
+          .then(() => console.log('Bot polling rejimida ishlamoqda'))
+          .catch((err) => { polling = false; console.error('Bot ishga tushmadi (BOT_TOKEN ni tekshiring):', err.message); });
+      } else if (!mine && polling) {
+        polling = false;
+        try { b.stop('lock-lost'); } catch { /* ishlamayotgan bo'lishi mumkin */ }
+      } else if (!mine) {
+        console.warn('Boshqa jarayon allaqachon polling qilmoqda — bu jarayonda polling o‘chiq');
+      }
+    } catch (err) {
+      console.error('Polling qulfi xatosi:', err.message);
+    }
+  };
+  await tick();
+  timer = setInterval(tick, LOCK_TTL_MS / 3);
+  timer.unref();
+  return {
+    bot: b,
+    mode: 'polling',
+    stop: (reason) => {
+      clearInterval(timer);
+      Settings.updateOne({ key: LOCK_KEY, 'values.owner': OWNER }, { $set: { 'values.until': 0 } }).catch(() => {});
+      if (polling) { try { b.stop(reason); } catch { /* allaqachon to'xtagan */ } }
+    },
+  };
+}
+
+module.exports = { createBot, getBot, startBot };

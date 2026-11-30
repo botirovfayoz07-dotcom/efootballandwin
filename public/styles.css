@@ -233,3 +233,7 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .gp-profile { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .online-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .sub-chips { margin-top: -6px; }
+
+/* Market sahifalash */
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 6px; }
+.pager .btn[disabled] { opacity: .4; pointer-events: none; }

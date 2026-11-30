@@ -16,9 +16,15 @@ function adminTelegramIds() {
 // Har foydalanuvchi uchun oxirgi yozuv vaqti (xotirada). Har so'rovda bazaga yozmaslik uchun.
 const lastWrite = new Map();
 const WRITE_EVERY_MS = 60 * 1000;
+// Xotira o'sib ketmasligi uchun eski yozuvlarni davriy tozalaymiz
+setInterval(() => {
+  const cutoff = Date.now() - 10 * WRITE_EVERY_MS;
+  for (const [id, t] of lastWrite) if (t < cutoff) lastWrite.delete(id);
+}, 5 * WRITE_EVERY_MS).unref();
 
 const requireAuth = asyncHandler(async (req, res, next) => {
-  const tg = verifyInitData(req.get('x-init-data'), process.env.BOT_TOKEN);
+  // index.js allaqachon tekshirgan bo'lsa, qayta hisoblamaymiz
+  const tg = req.tgUser !== undefined ? req.tgUser : verifyInitData(req.get('x-init-data'), process.env.BOT_TOKEN);
   if (!tg) return res.status(401).json({ error: "Ruxsat yo'q" });
 
   const role = adminTelegramIds().includes(tg.id) ? 'admin' : 'user';

@@ -10,9 +10,11 @@ const { LINEUP_SIZE, lineupIsValid } = require('../services/clubService');
 const router = express.Router();
 
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
-  const ownedCount = await OwnedPlayer.countDocuments({ owner: req.user._id });
+  const [ownedCount, invited] = await Promise.all([
+    OwnedPlayer.countDocuments({ owner: req.user._id }),
+    User.countDocuments({ referredBy: req.user._id }),
+  ]);
   const user = serializeUser(req.user);
-  const invited = await User.countDocuments({ referredBy: req.user._id });
   res.json({ ...user, ownedCount, invited, lineupSize: LINEUP_SIZE, lineupActive: lineupIsValid(req.user.lineup) });
 }));
 
@@ -29,7 +31,7 @@ router.get('/users/:userId/avatar', requireAuth, asyncHandler(async (req, res) =
 
 // Boshqa user profili: username, ballar va oxirgi 5 ta o'yinchi
 router.get('/users/:userId/profile', requireAuth, asyncHandler(async (req, res) => {
-  const user = await User.findById(req.params.userId).lean();
+  const user = await User.findById(req.params.userId).select('username firstName club points').lean();
   if (!user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
 
   const last = await OwnedPlayer.find({ owner: user._id })

@@ -65,9 +65,15 @@ const penaltyMatchSchema = new Schema(
     status: { type: String, enum: ['lobby', 'live'], default: 'live' }, // lobby — tayyorgarlik bosqichi
     lobbyEndsAt: { type: Date, default: null },
     ready: { type: [Boolean], default: [false, false] },
+    active: { type: Boolean, default: false }, // match tugamaguncha true (createMatch o'rnatadi), yakunda false
     playedAt: { type: Date, default: Date.now, index: true },
   },
   { timestamps: true }
 );
+
+// Bir foydalanuvchi bir vaqtda faqat bitta faol matchda bo'la oladi (parallel so'rovlarda ham)
+penaltyMatchSchema.index({ userIds: 1 }, { unique: true, partialFilterExpression: { active: true }, name: 'one_active_match_per_user' });
+penaltyMatchSchema.index({ active: 1, status: 1, lobbyEndsAt: 1 });
+penaltyMatchSchema.index({ userIds: 1, playedAt: -1 }); // tarix va faol match qidiruvi
 
 module.exports = mongoose.model('PenaltyMatch', penaltyMatchSchema);

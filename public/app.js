@@ -357,12 +357,18 @@ function playOpening(players, pool, flags = {}) {
 // renderMarket (coins.js) sub-tab tanlaganda shu funksiyani chaqiradi
 // O'yinchilar tabidagi pozitsiya filtri
 let MARKET_POS = 'ALL';
+let MARKET_PAGE = 1;
+let MARKET_SORT = 'new';
 const MARKET_POS_LIST = ['ALL', 'GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+const MARKET_SORTS = [['new', 'Yangi'], ['price_asc', 'Narx ↑'], ['price_desc', 'Narx ↓'], ['rating_desc', 'Reyting ↓']];
 
 async function renderMarketPlayers() {
   await refreshMe();
-  const all = await api('/market');
-  const items = MARKET_POS === 'ALL' ? all : all.filter((l) => l.player.position === MARKET_POS);
+  const qs = new URLSearchParams({ page: MARKET_PAGE, sort: MARKET_SORT });
+  if (MARKET_POS !== 'ALL') qs.set('position', MARKET_POS);
+  const data = await api(`/market?${qs}`); // server 20 tadan sahifalab, filtrlab beradi
+  if (data.page > data.pages) { MARKET_PAGE = data.pages; return renderMarketPlayers(); }
+  const items = data.items;
   setView(`
     <header class="page-head">
       <h2>Shop</h2>
@@ -372,25 +378,41 @@ async function renderMarketPlayers() {
     <div class="pos-filter">
       ${MARKET_POS_LIST.map((p) => `<button class="chip ${MARKET_POS === p ? 'on' : ''}" data-action="posFilter" data-id="${p}">${p === 'ALL' ? 'Hammasi' : p}</button>`).join('')}
     </div>
+    <div class="pos-filter">
+      ${MARKET_SORTS.map(([k, t]) => `<button class="chip ${MARKET_SORT === k ? 'on' : ''}" data-action="marketSort" data-id="${k}">${t}</button>`).join('')}
+    </div>
     <div class="grid">
       ${items.map((l) => `
         <div class="market-item">
           ${miniCard(l.player)}
-          <button class="btn small full" data-action="buy" data-id="${l.id}" data-price="${l.price}" data-currency="${l.currency || 'coin'}">${CUR_ICON_OF(l.currency)} ${Number(l.price).toLocaleString('uz-UZ')}</button>
+          <button class="btn small full" data-action="buy" data-id="${esc(l.id)}" data-price="${Number(l.price)}" data-currency="${esc(l.currency || 'coin')}">${CUR_ICON_OF(l.currency)} ${Number(l.price).toLocaleString('uz-UZ')}</button>
         </div>`).join('') || '<div class="empty" style="grid-column:1/-1">Hozircha sotuvda o\'yinchi yo\'q</div>'}
-    </div>`);
+    </div>
+    ${data.pages > 1 ? `<div class="pager">
+      <button class="btn small" data-action="marketPage" data-id="${data.page - 1}" ${data.page <= 1 ? 'disabled' : ''}>‹</button>
+      <span class="muted">${data.page} / ${data.pages}</span>
+      <button class="btn small" data-action="marketPage" data-id="${data.page + 1}" ${data.page >= data.pages ? 'disabled' : ''}>›</button>
+    </div>` : ''}`);
 }
 
+// Ikki marta bosishdan himoya: bitta xarid tugamaguncha yangisi yuborilmaydi
+let BUYING = false;
 async function buyListing(listingId, price, currency = 'coin') {
+  if (BUYING) return;
   const bal = currency === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
   if (bal < price) return toast(`${CUR_LABEL_OF(currency)} yetarli emas`);
   const ok = await confirmDialog(`${Number(price).toLocaleString('uz-UZ')} ${CUR_LABEL_OF(currency)} evaziga sotib olasizmi?`);
   if (!ok) return;
-  const r = await api(`/market/${listingId}/buy`, { method: 'POST', key: newKey() });
-  state.me.coins = r.coins;
-  state.me.goldCoins = r.goldCoins ?? state.me.goldCoins;
-  toast(`Sotib olindi: ${r.player.name} ✅`);
-  renderMarket('players');
+  BUYING = true;
+  try {
+    const r = await api(`/market/${listingId}/buy`, { method: 'POST', key: newKey() });
+    state.me.coins = r.coins;
+    state.me.goldCoins = r.goldCoins ?? state.me.goldCoins;
+    toast(`Sotib olindi: ${r.player.name} ✅`);
+    renderMarket('players');
+  } finally {
+    BUYING = false;
+  }
 }
 
 /* ---------- REYTING ---------- */
@@ -474,7 +496,9 @@ document.addEventListener('click', async (e) => {
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
       case 'open': return startOpen(id, 1, Number(price), bonus === 'true');
-      case 'posFilter': MARKET_POS = id; return renderMarketPlayers();
+      case 'posFilter': MARKET_POS = id; MARKET_PAGE = 1; return renderMarketPlayers();
+      case 'marketSort': MARKET_SORT = id; MARKET_PAGE = 1; return renderMarketPlayers();
+      case 'marketPage': MARKET_PAGE = Math.max(1, Number(id) || 1); return renderMarketPlayers();
       case 'buy': return buyListing(id, Number(price), el.dataset.currency || 'coin');
       case 'profile': return showUserProfile(id);
       case 'link': return openLink(id);

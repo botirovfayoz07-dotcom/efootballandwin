@@ -1,3 +1,24 @@
+# O'zgarishlar (v1.5.0 — audit)
+
+## Tuzatildi
+- **GET /api/club 500 xatosi:** `.lean()` schema defaultlarini qo'llamaydi, `lineup` maydoni yo'q eski userlarda `undefined.map` xatosi chiqardi. Endi bo'sh massiv sifatida ishlanadi (`scripts/migrate-v38.js` ma'lumotni ham to'ldiradi).
+- **Idempotency:** kalit endi `{user, idempotencyKey}` bo'yicha noyob (global emas). Boshqa foydalanuvchi/boshqa amal turi uchun ishlatilgan kalit natijani qaytarmaydi (409). Kalit yozuvi tranzaksiya ichida amaldan OLDIN yaratiladi: parallel so'rovlarda amal ikki marta bajarilmaydi. Kalit formati: 8–128 belgi (`A-Za-z0-9._:-`).
+- **Telegram auth:** `auth_date` butun son bo'lishi, kelajakda bo'lmasligi (60 s tolerantlik) va 24 soatdan eski bo'lmasligi shart; hash 64 hex bo'lishi shart; `user.id` musbat butun son. Imzo har so'rovda ikki marta emas, bir marta tekshiriladi.
+- **Penalti:** bir foydalanuvchi bitta faol matchda (partial unique indeks `one_active_match_per_user`); bir juftlikka bitta pending taklif (`one_pending_per_pair`); taklifni qabul qilish atomik va muddatni tekshiradi; bir zarba ikki marta hisoblanmaydi (409); qo'shimcha penaltilarda futbolchilar aylanadi (oldin tenglikda 2-tomon "forfeit" bilan yutardi); 10 qo'shimcha raunddan keyin durang bo'lsa qur'a; fon `sweepMatches` (10 s) server qayta ishga tushgandan keyin ham matchlarni yakunlaydi; navbatda band raqib boshqalarni to'sib qo'ymaydi.
+- **Do'stlik:** A→B va B→A parallel so'rovlari ikki yozuv yaratmaydi; javob atomik.
+- **Klub:** tarkib 11 nafar (env `MIN_LINEUP` bilan o'zgartiriladi), o'rinlar 0–10 takrorsiz, GK majburiy; `lineupIsValid` endi o'rin va takrorlarni ham tekshiradi.
+- **Market:** sahifalash (20 ta), filtrlar (pozitsiya, valyuta, narx, reyting, nom), saralash; bitta aggregate so'rov; coin atomik `$inc` (`debit`) bilan yechiladi. **API javobi massivdan `{items, page, pages, total}` ga o'zgardi** — frontend yangilandi.
+- **Bot:** polling Mongo ijara qulfi bilan (bir vaqtda bitta jarayon), production'da faqat webhook (`secret_token` bilan), takroriy `update_id` o'tkazib yuboriladi, webhook o'rnatish qayta uriniladi.
+- **Yangiliklar yuborish:** `NewsDelivery` kolleksiyasi (har foydalanuvchiga holat), restartdan keyin davom etadi, bir xabar ikki marta ketmaydi, 429 `retry_after` ga rioya, vaqtinchalik xatolarda eksponensial qayta urinish (5 martagacha), bloklanganlar alohida hisoblanadi.
+- **Frontend:** market sahifalash, ikki marta bosishdan himoya, CSS `url()` ichida xavfsiz qiymat.
+
+## Yangi env
+- `MIN_LINEUP` (standart 11), `WEBHOOK_SECRET` (ixtiyoriy; bo'lmasa BOT_TOKEN dan hosil qilinadi), `NODE_ENV=production`.
+
+## Deploydan keyin
+1. `node scripts/migrate-v38.js`
+2. Birinchi ishga tushishda `syncIndexes` eski `idempotencyKey_1` indeksini olib tashlaydi.
+
 # O'zgarishlar (v1.4.0)
 
 ## Tuzatildi

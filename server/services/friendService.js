@@ -19,7 +19,10 @@ async function listFriends(userId) {
   const byId = new Map(users.map((u) => [String(u._id), u]));
 
   // Hozir penalti o'ynayotganlar (endAt hali o'tmagan, natija hisoblanmagan)
-  const live = await PenaltyMatch.find({ endAt: { $gt: new Date() }, winnerSide: null, userIds: { $in: otherIds } })
+  const live = await PenaltyMatch.find({
+    userIds: { $in: otherIds },
+    $or: [{ active: true }, { endAt: { $gt: new Date() }, winnerSide: null }],
+  })
     .select('userIds').lean();
   const playing = new Set(live.flatMap((m) => m.userIds.map(String)));
 
@@ -60,22 +63,34 @@ async function requestFriend(userId, targetId) {
     return { status: 'accepted' };
   }
 
-  await Friendship.create({ requester: userId, addressee: targetId, status: 'pending' });
+  try {
+    await Friendship.create({
+      requester: userId,
+      addressee: targetId,
+      pairKey: [String(userId), String(targetId)].sort().join(':'), // A→B va B→A parallel yaratilmasin
+      status: 'pending',
+    });
+  } catch (err) {
+    if (err.code === 11000) throw new AppError(409, "So'rov allaqachon yuborilgan");
+    throw err;
+  }
   return { status: 'pending' };
 }
 
 async function respondFriend(userId, relId, accept) {
-  const rel = await Friendship.findById(relId);
+  const rel = await Friendship.findById(relId).lean();
   if (!rel) throw new AppError(404, "So'rov topilmadi");
   if (String(rel.addressee) !== String(userId) || rel.status !== 'pending') {
     throw new AppError(403, "Bu so'rovga javob bera olmaysiz");
   }
+  // Atomik: so'rovga bir marta javob beriladi
+  const filter = { _id: relId, addressee: userId, status: 'pending' };
   if (accept) {
-    rel.status = 'accepted';
-    await rel.save();
+    const done = await Friendship.updateOne(filter, { $set: { status: 'accepted' } });
+    if (!done.modifiedCount) throw new AppError(409, "So'rovga allaqachon javob berilgan");
     return { status: 'accepted' };
   }
-  await rel.deleteOne();
+  await Friendship.deleteOne(filter);
   return { status: 'declined' };
 }
 

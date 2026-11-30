@@ -3,7 +3,7 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const mongoose = require('mongoose');
-const { createBot } = require('./bot');
+const { startBot } = require('./bot');
 const apiRouter = require('./routes');
 const { initRealtime } = require('./realtime');
 const { errorHandler } = require('./middleware/errorHandler');
@@ -28,7 +28,9 @@ app.use(require('helmet')({
 // So'rov chegarasi: tasdiqlangan foydalanuvchi bo'yicha (bir IP ortida ko'p user bo'lishi mumkin), aks holda IP bo'yicha
 const { verifyInitData } = require('./utils/telegramAuth');
 app.use('/api', (req, res, next) => {
-  req.tgId = verifyInitData(req.get('x-init-data'), process.env.BOT_TOKEN)?.id || null;
+  // Imzo bir marta tekshiriladi; requireAuth shu natijadan qayta foydalanadi
+  req.tgUser = verifyInitData(req.get('x-init-data'), process.env.BOT_TOKEN);
+  req.tgId = req.tgUser?.id || null;
   next();
 });
 app.use('/api', require('express-rate-limit')({
@@ -42,7 +44,7 @@ app.use('/api', require('express-rate-limit')({
 }));
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '37', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '38', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
@@ -51,35 +53,55 @@ app.use('/photos', express.static(require('./services/photoStore').PHOTO_DIR, { 
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(errorHandler);
 
+// Indekslarni modellar bilan moslashtiradi (eski global unique idempotency indeksi shu yerda olib tashlanadi).
+// Bitta model xatosi (masalan, eski ma'lumotda dublikat) butun serverni to'xtatmaydi, aniq xabar bilan logga yoziladi.
+async function syncAllIndexes() {
+  const names = [
+    'Player', 'Pack', 'Transaction', 'PenaltyMatch', 'PenaltyChallenge', 'Friendship',
+    'MarketListing', 'NewsDelivery', 'ProcessedUpdate', 'OwnedPlayer', 'News',
+  ];
+  for (const name of names) {
+    try {
+      await require(`./models/${name}`).syncIndexes();
+    } catch (err) {
+      console.error(`Indekslarni sinxronlashda xato (${name}):`, err.message);
+    }
+  }
+}
+
 (async () => {
   await mongoose.connect(process.env.MONGODB_URI);
-  await Promise.all([
-    require('./models/Player').syncIndexes(),
-    require('./models/Pack').syncIndexes(),
-  ]);
+  await syncAllIndexes();
   await require('./services/configService').ensureDefaults();
   console.log(`MongoDB ulandi · versiya ${BUILD.version} (rasm havolalari: ${BUILD.mediaLinks ? 'yoqilgan' : 'o‘chiq'})`);
 
-  const bot = createBot();
-
-  if (process.env.WEBHOOK_URL) {
-    app.use(WEBHOOK_PATH, bot.webhookCallback(WEBHOOK_PATH));
-    await bot.telegram.setWebhook(process.env.WEBHOOK_URL + WEBHOOK_PATH);
-    console.log("Webhook o'rnatildi");
-  } else {
-    await bot.telegram.deleteWebhook();
-    bot.launch()
-      .then(() => console.log('Bot polling rejimida ishlamoqda'))
-      .catch((err) => console.error('Bot ishga tushmadi (BOT_TOKEN ni tekshiring):', err.message));
-  }
+  // Webhook (production) yoki polling (faqat dev, Mongo qulfi bilan) — hech qachon ikkalasi birdaniga emas
+  const botRuntime = await startBot(app, { webhookPath: WEBHOOK_PATH });
 
   const http = require('http');
   const server = http.createServer(app);
   initRealtime(server);
   server.listen(PORT, () => console.log(`Server ${PORT}-portda (Socket.IO yoqilgan)`));
 
-  process.once('SIGINT', () => bot.stop('SIGINT'));
-  process.once('SIGTERM', () => bot.stop('SIGTERM'));
+  // Fon ishlari: vaqti o'tgan penalti matchlarini yakunlash va to'xtab qolgan yangilik yuborishni davom ettirish.
+  // Bir nechta nusxada ishlasa ham xavfsiz (atomik shartli yozuvlar va ijara qulfi).
+  const penaltyService = require('./services/penaltyService');
+  const newsBroadcast = require('./services/newsBroadcastService');
+  const timers = [
+    setInterval(() => penaltyService.sweepMatches().catch((e) => console.error('sweepMatches:', e.message)), 10 * 1000),
+    setInterval(() => newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message)), 60 * 1000),
+  ];
+  timers.forEach((t) => t.unref());
+  newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message));
+
+  const shutdown = (signal) => {
+    timers.forEach(clearInterval);
+    botRuntime.stop(signal);
+    server.close(() => mongoose.connection.close().finally(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 8000).unref();
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
 })().catch((err) => {
   console.error('Ishga tushirishda xato:', err);
   process.exit(1);

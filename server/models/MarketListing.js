@@ -13,4 +13,9 @@ const marketListingSchema = new Schema(
   { timestamps: true }
 );
 
+// Sahifalash va filtrlar uchun
+marketListingSchema.index({ status: 1, createdAt: -1 });
+marketListingSchema.index({ status: 1, price: 1 });
+marketListingSchema.index({ status: 1, currency: 1, price: 1 });
+
 module.exports = mongoose.model('MarketListing', marketListingSchema);

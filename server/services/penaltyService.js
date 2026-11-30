@@ -15,6 +15,10 @@ const { penaltyOrder, isOutOfPosition, OUT_OF_POSITION_PENALTY } = require('./fo
 const { lineupIsValid, MIN_LINEUP } = require('./clubService');
 
 const ABORT = Symbol('abort');
+// Asosiy penaltilardan keyin tenglik davom etsa, qo'shimcha raundlar soni (har tomon). Oshsa — qur'a.
+// Ikkala futbolchi ham javob bermasa match cheksiz cho'zilib ketmasligi uchun.
+const MAX_EXTRA_ROUNDS = 10;
+const isDupKey = (err) => err && (err.code === 11000 || /E11000/.test(err.message || ''));
 
 // Holat (mood) reytingga ta'siri: Great +2 … Terrible −2
 const MOOD_BONUS = { Great: 2, Good: 1, Normal: 0, Poor: -1, Terrible: -2 };
@@ -102,12 +106,14 @@ function shootResult(shooter, keeper, dir, s) {
 const countGoals = (kicks, side) => kicks.filter((k) => k.side === side && k.result === 'goal').length;
 const countSaves = (kicks, side) => kicks.filter((k) => k.side !== side && k.result === 'saved').length;
 
-// Keyingi zarba kimniki. Tepadigan futbolchi qolmasa — forfeit.
+// Keyingi zarba kimniki. Tepadigan futbolchi umuman bo'lmasa — forfeit; qo'shimcha penaltilarda tartib aylanadi.
 function nextTurn(kicks, sides) {
   const side = kicks.length % 2; // tomonlar navbat bilan: 0, 1, 0, 1 …
-  const shooter = kicks.filter((k) => k.side === side).length;
-  if (shooter >= sides[side].kickers.length) return { forfeit: true, winnerSide: 1 - side };
-  return { side, shooter };
+  const taken = kicks.filter((k) => k.side === side).length;
+  const pool = sides[side].kickers.length;
+  if (!pool) return { forfeit: true, winnerSide: 1 - side };
+  // Hamma futbolchi zarba berib bo'lgach (qo'shimcha penaltilar) tartib boshidan takrorlanadi
+  return { side, shooter: taken % pool };
 }
 
 // G'olib: asosiy penaltilar tugagach (juft sonli zarbadan keyin) gollar teng bo'lmasa
@@ -166,7 +172,10 @@ async function buildSide(userId, session) {
 }
 
 async function isBusy(userId, session) {
-  return !!(await q(PenaltyMatch.exists({ userIds: userId, endAt: { $gt: new Date() } }), session));
+  return !!(await q(
+    PenaltyMatch.exists({ userIds: userId, $or: [{ active: true }, { endAt: { $gt: new Date() } }] }),
+    session
+  ));
 }
 
 async function bumpStats(userId, result, rankingPoints, session) {
@@ -203,9 +212,16 @@ async function maybeStart(matchId) {
   );
 }
 
+// Foydalanuvchining tugallanmagan matchlarini vaqt bo'yicha oldinga siljitadi (lobby boshlash, vaqti o'tgan zarbalar, yakun).
+// Server o'chib turgan paytda to'xtab qolgan matchlar shu orqali (va sweepMatches orqali) yopiladi.
 async function startDueLobbies(userId) {
-  const lobbies = await PenaltyMatch.find({ userIds: userId, status: 'lobby' }).select('_id').lean();
-  for (const l of lobbies) await maybeStart(l._id);
+  const open = await PenaltyMatch.find({
+    userIds: userId,
+    decided: { $ne: true },
+    winnerSide: null,
+    playedAt: { $gt: new Date(Date.now() - 24 * 3600 * 1000) },
+  }).select('_id').lean();
+  for (const m of open) await advance(m._id);
 }
 
 // Tayyorman: ikkala tomon ham tayyor bo'lsa, match darhol boshlanadi
@@ -292,6 +308,7 @@ async function createMatch(session, aId, bId) {
     [{
       sides,
       kicks: [],
+      active: true, // partial unique indeks: bir foydalanuvchi bir vaqtda faqat bitta faol matchda
       userIds: [a.user, b.user],
       winnerSide: null,
       decided: false,
@@ -313,9 +330,11 @@ async function createMatch(session, aId, bId) {
 async function tryMatch(userId) {
   const session = await mongoose.startSession();
   let matchId = null;
+  let staleOpponent = null;
   try {
     await session.withTransaction(async () => {
       matchId = null;
+      staleOpponent = null;
 
       const opponent = await MatchQueue.findOneAndDelete(
         { userId: { $ne: userId } },
@@ -325,12 +344,19 @@ async function tryMatch(userId) {
 
       const mine = await MatchQueue.findOneAndDelete({ userId }, { session });
       if (!mine) throw ABORT;
-      if ((await isBusy(opponent.userId, session)) || (await isBusy(userId, session))) throw ABORT;
+      if (await isBusy(opponent.userId, session)) {
+        staleOpponent = opponent.userId; // boshqa matchda band — navbatda qolib, boshqalarni to'sib qo'ymasin
+        throw ABORT;
+      }
+      if (await isBusy(userId, session)) throw ABORT;
 
       matchId = await createMatch(session, userId, opponent.userId);
     });
   } catch (err) {
-    if (err === ABORT) return null;
+    if (err === ABORT || isDupKey(err)) {
+      if (staleOpponent) await MatchQueue.deleteOne({ userId: staleOpponent }).catch(() => {});
+      return null;
+    }
     throw err;
   } finally {
     await session.endSession();
@@ -373,7 +399,7 @@ async function activeMatch(userId) {
   await startDueLobbies(userId);
   const m = await PenaltyMatch.findOne({
     userIds: userId,
-    endAt: { $gt: new Date() },
+    $or: [{ active: true }, { endAt: { $gt: new Date() } }],
   }).sort({ playedAt: -1 }).select('_id').lean();
   return m ? { status: 'active', matchId: String(m._id) } : { status: 'none' };
 }
@@ -420,13 +446,19 @@ async function sendChallenge(userId, targetId) {
   });
   if (dup) throw new AppError(409, 'Taklif allaqachon yuborilgan');
 
-  const ch = await PenaltyChallenge.create({
-    from: userId,
-    to: targetId,
-    status: 'pending',
-    expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
-  });
-  return { id: String(ch._id) };
+  try {
+    const ch = await PenaltyChallenge.create({
+      from: userId,
+      to: targetId,
+      pairKey: [String(userId), String(targetId)].sort().join(':'), // juftlik uchun bitta pending (unique indeks)
+      status: 'pending',
+      expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
+    });
+    return { id: String(ch._id) };
+  } catch (err) {
+    if (isDupKey(err)) throw new AppError(409, 'Taklif allaqachon yuborilgan');
+    throw err;
+  }
 }
 
 // Kiruvchi (pending) va chiquvchi takliflar. Qabul qilingan chiquvchi taklif bir marta qaytariladi (matchId bilan).
@@ -448,9 +480,14 @@ async function listChallenges(userId) {
   }));
 
   // Qabul qilingan takliflar — chiquvchi tomonga bir marta yetkaziladi
-  const accepted = outList.filter((c) => c.status === 'accepted');
-  if (accepted.length) {
-    await PenaltyChallenge.updateMany({ _id: { $in: accepted.map((c) => c.id) } }, { $set: { status: 'done' } });
+  // Atomik: parallel so'rovlarda har bir qabul qilingan taklif faqat bittasiga yetkaziladi
+  const accepted = [];
+  for (const c of outList.filter((x) => x.status === 'accepted')) {
+    const claimed = await PenaltyChallenge.findOneAndUpdate(
+      { _id: c.id, status: 'accepted' },
+      { $set: { status: 'done' } }
+    ).select('_id').lean();
+    if (claimed) accepted.push(c);
   }
 
   return {
@@ -475,18 +512,25 @@ async function acceptChallenge(userId, challengeId) {
   try {
     await session.withTransaction(async () => {
       matchId = null;
+      // Atomik: faqat pending va muddati o'tmagan taklif bir marta qabul qilinadi
       const moved = await PenaltyChallenge.updateOne(
-        { _id: challengeId, status: 'pending' },
+        { _id: challengeId, to: userId, status: 'pending', expiresAt: { $gt: new Date() } },
         { $set: { status: 'accepted' } },
         { session }
       );
-      if (!moved.modifiedCount) throw new AppError(409, 'Taklif allaqachon javob olgan');
+      if (!moved.modifiedCount) throw new AppError(409, 'Taklif allaqachon javob olgan yoki muddati tugagan');
 
+      if ((await isBusy(userId, session)) || (await isBusy(ch.from, session))) {
+        throw new AppError(409, 'Siz yoki do\'stingiz hozir boshqa matchda');
+      }
       // Ikkala tomon navbatdan chiqariladi
       await MatchQueue.deleteMany({ userId: { $in: [ch.from, userId] } }, { session });
       matchId = await createMatch(session, ch.from, userId);
       await PenaltyChallenge.updateOne({ _id: challengeId }, { $set: { matchId } }, { session });
     });
+  } catch (err) {
+    if (isDupKey(err)) throw new AppError(409, 'Siz yoki do\'stingiz hozir boshqa matchda');
+    throw err;
   } finally {
     await session.endSession();
   }
@@ -564,7 +608,7 @@ async function finishMatch(m, winnerSide, forfeit, s) {
     await session.withTransaction(async () => {
       const res = await PenaltyMatch.updateOne(
         { _id: m._id, status: 'live', decided: { $ne: true } },
-        { $set: { decided: true, winnerSide, forfeit, pending: null, endAt: new Date() } },
+        { $set: { decided: true, active: false, winnerSide, forfeit, pending: null, endAt: new Date() } },
         { session }
       );
       if (!res.modifiedCount) return;
@@ -598,7 +642,9 @@ async function advance(matchId) {
       continue;
     }
 
-    const winner = decideWinner(m.kicks, s);
+    let winner = decideWinner(m.kicks, s);
+    // Qo'shimcha raundlar chegarasi: hamon durang bo'lsa — qur'a (match cheksiz cho'zilmasin)
+    if (winner === null && m.kicks.length >= 2 * (s.regularKicks + MAX_EXTRA_ROUNDS)) winner = crypto.randomInt(2);
     if (winner !== null) return finishMatch(m, winner, false, s);
 
     const turn = nextTurn(m.kicks, m.sides);
@@ -628,7 +674,8 @@ async function chooseDirection(userId, matchId, choice) {
   if (now >= new Date(m.pending.deadline).getTime()) throw new AppError(409, 'Vaqt tugadi, zarba qiyshiq ketdi');
 
   const s = await getSettings();
-  await resolveKick(m, choice, s);
+  // Atomik: shu zarba allaqachon hisoblangan bo'lsa (parallel so'rov / vaqt tugashi) ikkinchi marta hisoblanmaydi
+  if (!(await resolveKick(m, choice, s))) throw new AppError(409, 'Bu zarba allaqachon hisoblangan');
   await advance(matchId); // keyingi zarba yoki yakun
   await notifyMatch(matchId);
   return matchView(userId, matchId);
@@ -708,6 +755,40 @@ async function summary(userId) {
   };
 }
 
+/**
+ * Fon tekshiruvi: hech kim so'rov yubormasa ham vaqti o'tgan lobbilar boshlanadi, tanlash vaqti tugagan
+ * zarbalar hisoblanadi va matchlar yakunlanadi. Server qayta ishga tushgandan keyin ham matchlar shu orqali davom etadi.
+ * Ko'p nusxada (replica) ishlasa ham xavfsiz: barcha o'zgarishlar atomik shartli yozuvlar.
+ */
+let sweeping = false;
+async function sweepMatches() {
+  if (sweeping) return 0;
+  sweeping = true;
+  try {
+    const now = new Date();
+    const due = await PenaltyMatch.find({
+      active: true,
+      decided: { $ne: true },
+      $or: [
+        { status: 'lobby', lobbyEndsAt: { $lte: now } },
+        { status: 'live', pending: null },
+        { status: 'live', 'pending.deadline': { $lte: now } },
+      ],
+    }).select('_id').limit(50).lean();
+    for (const m of due) {
+      try {
+        await advance(m._id);
+        await notifyMatch(m._id);
+      } catch (err) {
+        console.error('Match sweep xatosi:', m._id, err.message);
+      }
+    }
+    return due.length;
+  } finally {
+    sweeping = false;
+  }
+}
+
 // Clients get only the match id and status. Scores and shots are fetched through the
 // authorized GET /api/match/:id endpoint, so nothing sensitive travels over the socket.
 async function notifyMatch(matchId) {
@@ -720,6 +801,6 @@ module.exports = {
   notifyMatch,
   getSettings, saveSettings, shootResult, saveChance,
   joinQueue, leaveQueue, queueStatus, activeMatch, matchView, setReady, reorderKickers, summary, tryMatch,
-  advance, chooseDirection, SHOT_CHOICE_MS,
+  advance, chooseDirection, sweepMatches, SHOT_CHOICE_MS,
   onlineStats, sendChallenge, listChallenges, acceptChallenge, declineChallenge,
 };

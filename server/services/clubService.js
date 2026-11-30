@@ -7,12 +7,22 @@ const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
 
 const MAX_LINEUP = 11;
-const MIN_LINEUP = 6;
+// Asosiy tarkib: 11 nafar o'yinchi shart. MIN_LINEUP env orqali kamaytirish mumkin (eski 6–11 qoidasiga qaytish uchun).
+const MIN_LINEUP = Math.min(MAX_LINEUP, Math.max(2, Number(process.env.MIN_LINEUP) || MAX_LINEUP));
 const FORMATION_RE = /^[2-5](-[1-5]){2,3}$/;
 
-// Asosiy tarkib to'g'ri: kamida 6 ta o'yinchi va darvozabon (slot 0) bor
+// Asosiy tarkib to'g'ri: kamida MIN_LINEUP ta o'yinchi, o'rinlar 0–10 oralig'ida takrorsiz va darvozabon (slot 0) bor.
+// Bir o'yinchi (ownedId) ikki o'rinda bo'lmaydi. Match boshlanishidan oldin ham shu tekshiruv ishlaydi.
 function lineupIsValid(lineup) {
-  return Array.isArray(lineup) && lineup.length >= MIN_LINEUP && lineup.some((l) => l.slot === 0);
+  if (!Array.isArray(lineup) || lineup.length < MIN_LINEUP || lineup.length > MAX_LINEUP) return false;
+  const slots = new Set();
+  const owned = new Set();
+  for (const l of lineup) {
+    if (!l || !l.owned || !Number.isInteger(l.slot) || l.slot < 0 || l.slot > MAX_LINEUP - 1) return false;
+    slots.add(l.slot);
+    owned.add(String(l.owned));
+  }
+  return slots.size === lineup.length && owned.size === lineup.length && slots.has(0);
 }
 
 async function listOwned(userId) {
@@ -30,20 +40,22 @@ async function listOwned(userId) {
 async function getClub(userId) {
   const user = await User.findById(userId).lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
+  // .lean() Mongoose defaultlarini qo'llamaydi: eski hujjatlarda lineup maydoni bo'lmasligi mumkin
+  const lineup = Array.isArray(user.lineup) ? user.lineup : [];
   return {
-    lineup: user.lineup.map((l) => ({ ownedId: String(l.owned), slot: l.slot })),
+    lineup: lineup.map((l) => ({ ownedId: String(l.owned), slot: l.slot })),
     formation: user.formation || '4-3-3',
     manager: user.manager ? String(user.manager) : null,
     lineupSize: MAX_LINEUP,
     minLineup: MIN_LINEUP,
-    lineupActive: lineupIsValid(user.lineup),
+    lineupActive: lineupIsValid(lineup),
     club: user.club,
   };
 }
 
 /**
  * entries: [{ ownedId, slot }] — o'yinchi va uning formatsiyadagi o'rni (0–10).
- * Qoidalar: 6–11 ta o'yinchi, 0-o'rin (darvozabon o'rni) to'ldirilgan bo'lishi kerak.
+ * Qoidalar: MIN_LINEUP (standart 11) ta o'yinchi, 0-o'rin (darvozabon o'rni) to'ldirilgan bo'lishi kerak.
  * Pozitsiya cheklovi yo'q: pozitsiyasi o'ringa mos kelmasa, match reytingi −2 bo'ladi.
  */
 async function setLineup(userId, entries, formation) {
@@ -71,9 +83,11 @@ async function setLineup(userId, entries, formation) {
   const owned = await OwnedPlayer.countDocuments({ _id: { $in: ownedIds }, owner: userId });
   if (owned !== entries.length) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
 
+  // Faol match davomida tarkib o'zgarishi match snapshotiga ta'sir qilmaydi (match tuzilganda nusxa olinadi)
+
   const lineup = entries.map((e) => ({ owned: String(e.ownedId), slot: Number(e.slot) }));
   await User.updateOne({ _id: userId }, { $set: { lineup, formation } });
-  return { lineup, formation, lineupActive: true };
+  return { lineup, formation, lineupActive: lineupIsValid(lineup) };
 }
 
 async function setManager(userId, managerId) {
