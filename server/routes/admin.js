@@ -29,13 +29,16 @@ const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== und
 const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');
 const { saveImage } = require('../services/photoStore');
+const tgPhotos = require('../services/tgPhotoStore');
 
 // Forma ro'yxatdagi rasm havolasini qaytarib yuborsa — rasm o'zgarmagan, qayta yozilmaydi
-const playerBody = (body) => {
+const playerBody = async (body) => {
   const b = { ...(body || {}) };
   if (b.photoUrl !== undefined) {
     if (isMediaUrl(b.photoUrl)) delete b.photoUrl; // ro'yxatdan olingan — o'zgarmagan
-    else b.photoUrl = saveImage('player', b.photoUrl); // yangi rasm — faylga yoziladi
+    else if (tgPhotos.isTgRef(b.photoUrl)) { /* allaqachon kanalda */ }
+    else if (tgPhotos.isEnabled() && /^data:image\//.test(b.photoUrl)) b.photoUrl = await tgPhotos.uploadToChannel(b.photoUrl);
+    else b.photoUrl = saveImage('player', b.photoUrl); // kanal sozlanmagan — eski usul
   }
   return b;
 };
@@ -49,14 +52,14 @@ router.get('/players', asyncHandler(async (req, res) => {
 
 router.post('/players', asyncHandler(async (req, res) => {
   const code = await admin.nextPlayerCode();
-  const player = await Player.create({ ...pick(playerBody(req.body), PLAYER_FIELDS), code });
+  const player = await Player.create({ ...pick(await playerBody(req.body), PLAYER_FIELDS), code });
   res.status(201).json(serializePlayer(player));
 }));
 
 router.put('/players/:id', asyncHandler(async (req, res) => {
   const player = await Player.findById(req.params.id);
   if (!player) throw new AppError(404, "O'yinchi topilmadi");
-  Object.assign(player, pick(playerBody(req.body), PLAYER_FIELDS));
+  Object.assign(player, pick(await playerBody(req.body), PLAYER_FIELDS));
   await player.save();
   // O'yinchi bali o'zgarsa, uning egalari reytingi ham yangilanadi
   await pointsService.recalcForPlayer(player._id);

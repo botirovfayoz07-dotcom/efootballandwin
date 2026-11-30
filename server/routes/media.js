@@ -4,11 +4,24 @@ const Player = require('../models/Player');
 const Country = require('../models/Country');
 const { DATA_RE } = require('../services/mediaService');
 const { asyncHandler } = require('../utils/asyncHandler');
+const tgPhotos = require('../services/tgPhotoStore');
 
 // Ochiq (autentifikatsiyasiz) rasm marshrutlari: <img src> so'rovlarida token yuborilmaydi
 const router = express.Router();
 
-function send(res, raw) {
+async function send(res, raw) {
+  if (tgPhotos.isTgRef(raw)) {
+    try {
+      const { buffer, contentType } = await tgPhotos.resolve(raw);
+      res.set('Content-Type', contentType);
+      res.set('Content-Length', String(buffer.length));
+      res.set('Cache-Control', 'public, max-age=86400');
+      return res.end(buffer);
+    } catch (err) {
+      console.error('Telegram rasm olinmadi:', err.message);
+      return res.status(502).end();
+    }
+  }
   const m = DATA_RE.exec(String(raw || '').trim());
   if (!m) return res.status(404).end();
   const bytes = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
