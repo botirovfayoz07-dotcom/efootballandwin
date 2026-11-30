@@ -8,7 +8,7 @@ function marketChips(active) {
   return `<nav class="chips market-chips">
     <button class="chip ${active === 'players' ? 'on' : ''}" data-coin="tab" data-id="players">O'yinchilar</button>
     <button class="chip ${active === 'coins' ? 'on' : ''}" data-coin="tab" data-id="coins">Coin sotib olish</button>
-    <button class="chip ${active === 'boosts' ? 'on' : ''}" data-coin="tab" data-id="boosts">Kuchaytirgichlar</button>
+    <button class="chip ${active === 'boosts' ? 'on' : ''}" data-coin="tab" data-id="boosts">Training token</button>
   </nav>`;
 }
 
@@ -21,7 +21,7 @@ async function renderMarket(sub = 'players') {
 
   setView(`
     <header class="page-head">
-      <h2>Sotuv</h2>
+      <h2>Shop</h2>
       ${balancePill()}
     </header>
     ${marketChips('coins')}

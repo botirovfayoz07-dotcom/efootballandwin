@@ -79,7 +79,7 @@ function initRealtime(httpServer) {
     if (io.engine.clientsCount === 0) return;
     try {
       const stats = await penalty.onlineStats();
-      io.emit('stats:update', { online: connections.size, ...stats });
+      io.emit('stats:update', { ...stats, online: Math.max(stats.online, connections.size) });
     } catch (err) {
       console.error('realtime: stats xatosi', err.message);
     }

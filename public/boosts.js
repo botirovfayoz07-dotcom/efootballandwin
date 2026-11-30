@@ -5,9 +5,9 @@ async function renderBoostShop() {
   await refreshMe();
   const { items } = await api('/boost/shop');
   setView(`
-    <header class="page-head"><h2>Sotuv</h2>${balancePill()}</header>
+    <header class="page-head"><h2>Shop</h2>${balancePill()}</header>
     ${marketChips('boosts')}
-    <p class="muted">Kuchaytirgichni sotib oling, so'ng "Kuchaytirish" bo'limida o'yinchiga qo'llang.</p>
+    <p class="muted">Kuchaytirgichni sotib oling, so'ng "Training" bo'limida o'yinchiga qo'llang.</p>
     <div class="boost-grid">
       ${items.map((b) => `
         <div class="boost-card">
@@ -38,7 +38,7 @@ async function renderUpgrade() {
   setView(`
     <header class="page-head">
       <button class="back" data-action="back">‹</button>
-      <h2>Kuchaytirish</h2>
+      <h2>Training</h2>
       ${balancePill()}
     </header>
     <h4>Kuchaytirgichlaringiz</h4>

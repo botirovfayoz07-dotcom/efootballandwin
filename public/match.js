@@ -20,16 +20,19 @@ async function renderMatch() {
   const s = data.stats;
 
   setView(`
-    <header class="page-head"><h2>Match</h2></header>
+    <header class="page-head">
+      <h2>Match</h2>
+      <button class="corner-btn" data-go="rankings" title="Reyting">🏆</button>
+    </header>
+    <div class="online-bar" id="onlineBar"></div>
+    <div id="challengeBox"></div>
+    <div id="matchHub"></div>
     <section class="match-stats">
       <div><b>${s.played}</b><span>O'yinlar</span></div>
       <div><b>${s.wins}</b><span>G'alaba</span></div>
       <div><b>${s.losses}</b><span>Mag'lubiyat</span></div>
       <div><b>${s.played ? Math.round((s.wins / s.played) * 100) : 0}%</b><span>G'alaba %</span></div>
     </section>
-    <div class="online-bar" id="onlineBar"></div>
-    <div id="challengeBox"></div>
-    <div id="matchHub"></div>
     <h3 class="section-title">Match tarixi</h3>
     <div class="list">
       ${data.history.map(historyRow).join('') || '<div class="empty">Hali o\'yin yo\'q. Birinchi penalti matchini boshlang!</div>'}
@@ -57,6 +60,20 @@ function startLivePoll() {
   LIVE_POLL = setInterval(refreshLive, 6000);
 }
 
+// Match tepasidagi hisoblagichlar: online, o'ynayotgan va qidirayotganlar
+function onlineBarHtml(on) {
+  return `
+    <span>🟢 <b>${on.online ?? 0}</b> online</span>
+    <span>🎮 <b>${on.playing ?? 0}</b> o'ynayapti</span>
+    <span>🔎 <b>${on.searching ?? 0}</b> qidirmoqda</span>`;
+}
+
+// Socket.IO orqali kelgan yangi hisoblagichlar
+window.addEventListener('stats:update', (e) => {
+  const bar = document.getElementById('onlineBar');
+  if (bar) bar.innerHTML = onlineBarHtml(e.detail);
+});
+
 async function refreshLive() {
   if (!$('#onlineBar')) return stopLivePoll(); // boshqa tabga o'tilgan
   if (document.hidden) return; // ilova fonda bo'lsa so'rov yubormaymiz
@@ -64,9 +81,7 @@ async function refreshLive() {
     const { online: on, challenges: ch } = await api('/match/live');
     if (!$('#onlineBar')) return stopLivePoll();
 
-    $('#onlineBar').innerHTML = `
-      <span>🎮 <b>${on.playing}</b> ta o'yinchi penalti o'ynayapti</span>
-      <span>🔎 <b>${on.searching}</b> ta raqib qidirmoqda</span>`;
+    $('#onlineBar').innerHTML = onlineBarHtml(on);
 
     // Do'stimiz taklifni qabul qildi — lobbyga o'tamiz (stadion ochiq bo'lmasa)
     const acc = ch.accepted.find((a) => a.matchId);

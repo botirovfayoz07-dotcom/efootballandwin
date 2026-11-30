@@ -1,9 +1,17 @@
 // Yangiliklar: admin chop etgan yangiliklar, har bir foydalanuvchi uchun o'qilgan/o'qilmagan holati bilan
+let NEWS_UNREAD = 0;
+
+// Barcha qizil belgilar (Game Plan burchagidagi tugma) bir xil son bilan yangilanadi
+function applyNewsBadge() {
+  document.querySelectorAll('.news-badge').forEach((b) => {
+    b.textContent = NEWS_UNREAD > 99 ? '99+' : String(NEWS_UNREAD);
+    b.hidden = !(NEWS_UNREAD > 0);
+  });
+}
+
 function setNewsBadge(n) {
-  const b = document.getElementById('newsBadge');
-  if (!b) return;
-  b.textContent = n > 99 ? '99+' : String(n);
-  b.hidden = !(n > 0);
+  NEWS_UNREAD = n;
+  applyNewsBadge();
 }
 
 async function refreshNewsBadge() {
@@ -17,7 +25,7 @@ async function refreshNewsBadge() {
 async function renderNews() {
   const items = await api('/news');
   setView(`
-    <header class="page-head"><h2>Yangiliklar</h2></header>
+    <header class="page-head"><button class="back" data-go="club">‹</button><h2>Yangiliklar</h2></header>
     <div class="news-list">
       ${items.map((n) => `
         <article class="news-card ${n.read ? '' : 'unread'}" data-news-id="${esc(n.id)}">

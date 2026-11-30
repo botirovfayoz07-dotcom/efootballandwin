@@ -128,41 +128,49 @@ function bigCard(p) {
   </div>`;
 }
 
-/* ---------- PROFIL ---------- */
+/* ---------- DRAW ---------- */
 async function renderProfile() {
   await refreshMe();
   const me = state.me;
-  const name = [me.firstName, me.lastName].filter(Boolean).join(' ') || 'Futbolchi';
   setView(`
-    <section class="hero">
-      ${avatarSlot(me.id, name, 'avatar xl')}
-      <h2 class="hero-name">${esc(name)}</h2>
-      ${me.username ? `<button class="username" data-action="link" data-id="https://t.me/${esc(me.username)}">@${esc(me.username)}</button>` : ''}
+    <header class="page-head"><h2>Draw</h2></header>
+    <section class="stats-row draw-stats">
+      <div><b>${me.coins}</b><span>Coin</span></div>
+      <div><b>${me.goldCoins ?? 0}</b><span>Gold coin</span></div>
+      <div><b>${me.ownedCount}</b><span>O'yinchilar</span></div>
+      <div><b>${me.invited || 0}</b><span>Taklif qilgan</span></div>
     </section>
     <section class="sections">
       <button class="sec-card" data-action="section" data-id="box">
-        <span class="sec-ico">📦</span><b>Standart</b><small>Packlarni oching</small>
+        <span class="sec-ico">📦</span><b>Standard Players Pack</b><small>Coin bilan oching</small>
       </button>
-      <button class="sec-card icons" data-action="section" data-id="icons">
-        <span class="sec-ico">⭐</span><b>Icon Players</b><small>Maxsus packlar</small>
-      </button>
-      <button class="sec-card" data-action="section" data-id="potw">
-        <span class="sec-ico">🏆</span><b>POTW</b><small>Haftaning eng yaxshisi</small>
-      </button>
-      <button class="sec-card" data-action="section" data-id="selection">
-        <span class="sec-ico">🎯</span><b>Selection</b><small>Tanlangan o'yinchilar</small>
+      <button class="sec-card icons" data-action="special">
+        <span class="sec-ico">⭐</span><b>Special Players Pack</b><small>Gold coin bilan oching</small>
       </button>
       <button class="sec-card upgrade" data-action="section" data-id="upgrade">
-        <span class="sec-ico">🔧</span><b>Kuchaytirish</b><small>O'yinchilarni kuchaytiring</small>
+        <span class="sec-ico">🔧</span><b>Training</b><small>Training token bilan reyting oshiring</small>
       </button>
-    </section>
-    <section class="stats-row">
-      <div><b>${me.coins}</b><span>Coin</span></div>
-      <div><b>${me.goldCoins ?? 0}</b><span>Oltin coin</span></div>
-      <div><b>${me.points}</b><span>Ball</span></div>
-      <div><b>${me.ownedCount}</b><span>O'yinchi</span></div>
-      <div><b>${me.invited || 0}</b><span>Taklif</span></div>
     </section>`);
+}
+
+// Special pack: gold coin bilan ochiladigan barcha turlar (Icon, POTW, Selection)
+async function renderSpecial() {
+  await refreshMe();
+  const cats = ['icon', 'potw', 'selection'];
+  const lists = await Promise.all(cats.map((c) => api(`/packs?category=${c}`)));
+  PACK_CACHE = Object.fromEntries(lists.flat().map((p) => [p.id, p]));
+  const body = cats
+    .map((c, i) => (lists[i].length
+      ? `<h3 class="section-title">${PACK_ICON[c]} ${PACK_TITLE[c]}</h3><div class="pack-list">${lists[i].map(packCard).join('')}</div>`
+      : ''))
+    .join('');
+  setView(`
+    <header class="page-head">
+      <button class="back" data-action="back">‹</button>
+      <h2>Special Players Pack</h2>
+      ${balancePill()}
+    </header>
+    ${body || '<div class="empty">Hozircha special pack yo\'q</div>'}`);
 }
 
 /* ---------- PACKLAR (Box / Icon) ---------- */
@@ -357,7 +365,7 @@ async function renderMarketPlayers() {
   const items = MARKET_POS === 'ALL' ? all : all.filter((l) => l.player.position === MARKET_POS);
   setView(`
     <header class="page-head">
-      <h2>Sotuv</h2>
+      <h2>Shop</h2>
       ${balancePill()}
     </header>
     ${marketChips('players')}
@@ -389,7 +397,7 @@ async function buyListing(listingId, price, currency = 'coin') {
 async function renderRankings() {
   const [list, fr] = await Promise.all([api('/rankings'), api('/friends')]);
   setView(`
-    <header class="page-head"><h2>Reyting</h2></header>
+    <header class="page-head"><button class="back" data-go="match">‹</button><h2>Reyting</h2></header>
     ${friendsBlockHtml(fr)}
     <h3 class="section-title">Top klublar</h3>
     <div class="rank-list">
@@ -430,18 +438,27 @@ const RENDER = {
   admin: () => renderAdmin(),
 };
 
+// Yangiliklar Game Plan ichida, Reyting Match ichida: pastki menyuda ota tab belgilanadi
+const PARENT_TAB = { news: 'club', rankings: 'match' };
+
 async function go(tab) {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === (PARENT_TAB[tab] || tab)));
   view.innerHTML = '<div class="loading">Yuklanmoqda…</div>';
   window.scrollTo(0, 0);
   try {
     await RENDER[tab]();
+    if (typeof applyNewsBadge === 'function') applyNewsBadge();
   } catch (err) {
     view.innerHTML = `<div class="empty">⚠️ ${esc(err.message)}</div>`;
   }
 }
 
 document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => go(btn.dataset.tab)));
+// Burchakdagi tugmalar (Game Plan: News, Match: Reyting)
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-go]');
+  if (el) go(el.dataset.go);
+});
 
 // Umumiy tugmalar (profil, paketlar, reyting, sheet)
 document.addEventListener('click', async (e) => {
@@ -452,6 +469,7 @@ document.addEventListener('click', async (e) => {
 
   try {
     switch (action) {
+      case 'special': return renderSpecial();
       case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);

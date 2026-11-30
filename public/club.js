@@ -18,6 +18,7 @@ function slotsFor(formation) {
 let CLUB = null; // { data, byId, options, formation, slots }
 
 async function renderClub() {
+  if (!state.me) await refreshMe();
   const [data, options] = await Promise.all([api('/club'), api('/club/options')]);
   const byId = Object.fromEntries(data.players.map((o) => [o.ownedId, o]));
   const slots = Array(11).fill(null);
@@ -85,7 +86,16 @@ function paintClub() {
   if (!formations.includes(formation)) formations.push(formation);
 
   setView(`
-    <header class="page-head"><h2>Klub</h2></header>
+    <header class="page-head">
+      <h2>Game Plan</h2>
+      <button class="corner-btn" data-go="news" title="Yangiliklar">📰<span class="tab-badge news-badge" hidden></span></button>
+    </header>
+    <section class="gp-profile">
+      ${avatarSlot(state.me.id, data.club.name, 'avatar lg')}
+      ${state.me.username
+        ? `<button class="username" data-action="link" data-id="https://t.me/${esc(state.me.username)}">@${esc(state.me.username)}</button>`
+        : `<span class="muted">${esc(state.me.firstName || '')}</span>`}
+    </section>
     <form class="name-form" id="nameForm">
       <input id="clubName" maxlength="24" value="${esc(data.club.name)}" />
       <button class="btn small" type="submit">Saqlash</button>
@@ -112,6 +122,8 @@ function paintClub() {
       ${bench.map((o) => `<div class="pick" data-club="bench" data-id="${o.ownedId}">${miniCard(o.player)}</div>`).join('')
         || '<div class="empty" style="grid-column:1/-1">Zaxirada o\'yinchi yo\'q. Box Draw dan pack oching.</div>'}
     </div>`);
+
+  if (typeof applyNewsBadge === 'function') applyNewsBadge();
 
   $('#nameForm').onsubmit = async (ev) => {
     ev.preventDefault();

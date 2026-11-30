@@ -226,3 +226,10 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .news-card.open .news-body p { display: block; -webkit-line-clamp: unset; }
 .friend-search { display: flex; gap: 8px; margin: 8px 0; }
 .friend-search input { flex: 1; }
+
+/* Burchakdagi tugmalar va Game Plan profili */
+.corner-btn { all: unset; position: relative; padding: 6px 10px; font-size: 22px; line-height: 1; cursor: pointer; }
+.corner-btn .tab-badge { top: -4px; left: auto; right: -2px; }
+.gp-profile { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.online-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.sub-chips { margin-top: -6px; }

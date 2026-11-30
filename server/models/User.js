@@ -50,5 +50,6 @@ const userSchema = new Schema(
 // Qidiruv va taklif statistikasi uchun indekslar
 userSchema.index({ referredBy: 1 });
 userSchema.index({ username: 1 });
+userSchema.index({ lastSeenAt: -1 }); // online foydalanuvchilarni sanash uchun
 
 module.exports = mongoose.model('User', userSchema);

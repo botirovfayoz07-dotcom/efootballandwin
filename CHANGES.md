@@ -1,4 +1,4 @@
-# O'zgarishlar (v1.3.0)
+# O'zgarishlar (v1.4.0)
 
 ## Tuzatildi
 - `compression` paketi `package.json` da yo'q edi, shuning uchun siqish jim o'chirilgan edi. Qo'shildi.
@@ -27,6 +27,21 @@
 - **Xavfsizlik:** `helmet` (Telegram Web iframe ishlashi uchun `frameguard` va CSP o'chirilgan) va `express-rate-limit`: tasdiqlangan foydalanuvchi bo'yicha 300/daq, tasdiqlanmaganlar IP bo'yicha 60/daq. `/api/media` bundan mustasno (rasmlar sarlavhasiz keladi).
 - **Indekslar:** `User.referredBy`, `User.username`.
 - Brauzer keshini yangilash uchun `?v=36`.
+
+## v1.4.0: navigatsiya va ekranlar yuborilgan tavsifga moslandi
+- **4 ta tab:** Draw, Game Plan, Match, Shop (+ admin uchun 5-tab Admin). Oldingi 6 ta tab (Profil, Klub, Match, Sotuv, Reyting, Yangilik) qayta tuzildi.
+- **Draw:** tepada coin, gold coin, o'yinchilar soni, taklif qilganlar soni. Pastda 3 bo'lim: Standard Players Pack (coin), Special Players Pack (gold coin: Icon, POTW, Selection), Training (training token bilan reyting oshirish).
+- **Game Plan:** tepada Telegram profil rasmi va @username (bosilsa Telegram profiliga o'tadi), klub nomi yonida Saqlash tugmasi, stadion, taktika, zaxira. Burchakda 📰 News tugmasi qizil belgi bilan. Yangiliklar endi alohida tab emas.
+- **Match:** tepada online / o'ynayotgan / qidirayotganlar soni (Socket.IO bilan jonli yangilanadi). Pastda Raqib izlash, keyin statistika (matchlar, g'alaba, mag'lubiyat, %), keyin tarix. Burchakda 🏆 Reyting tugmasi (do'stlar ham shu yerda).
+- **Shop:** O'yinchilar / Coin sotib olish / Training token.
+- **Admin menyusi:** Database (O'yinchilar, Klublar, Davlatlar), Packlar, Foydalanuvchilar, Shop, News, Taktics, Penalties, Kayfiyat, Bonuslar (+ Audit log). Har bir bo'lim ichida kichik bo'limlar.
+- **Kayfiyat:** admin panelda Excellent (+2), Good (+1), Normal (0), Poor (-1), Bad (-2) nomlari va "kayfiyat bilan" reyting ko'rsatiladi. Bazadagi qiymatlar o'zgarmadi (Great/Terrible).
+- **Online soni:** `GET /api/match/live` endi `online` (oxirgi 2 daqiqada faol foydalanuvchilar) ham qaytaradi.
+
+## Tekshirilmagan / ochiq qolgan
+- Yangi ekranlar brauzerda ochib ko'rilmadi (bu muhitda brauzer yo'q); faqat sintaksis, pastki menyu va admin menyusi mantig'i sinovdan o'tdi.
+- Kartalarda ko'rsatiladigan reyting asosiy reyting; kayfiyat ta'siri faqat match hisobida va admin ro'yxatida ko'rinadi.
+- Taktika koordinatalari formatsiya nomidan avtomatik hisoblanadi (admin har bir o'yinchi koordinatasini qo'lda sozlamaydi).
 
 ## Mavjud tizimlar spetsifikatsiyadagi nimaga to'g'ri keladi (qayta yozilmadi)
 - Training Tokens va "+1 Rating = 100 coin" paketlari: mavjud **Boost** tizimi (`/api/boost/*`, admin `adminBoost`). Paket coin bilan sotib olinadi, zaxiraga tushadi, o'yinchiga qo'llanganda `ratingBonus` oshadi (99 dan oshmaydi).

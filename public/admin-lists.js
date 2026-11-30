@@ -2,6 +2,8 @@
 
 const MOOD_BONUS = { Great: 2, Good: 1, Normal: 0, Poor: -1, Terrible: -2 };
 const MOOD_LIST = ['Great', 'Good', 'Normal', 'Poor', 'Terrible'];
+// Bazada eski qiymatlar saqlanadi; adminga spetsifikatsiyadagi nomlar ko'rsatiladi
+const MOOD_LABEL = { Great: 'Excellent', Good: 'Good', Normal: 'Normal', Poor: 'Poor', Terrible: 'Bad' };
 
 Object.assign(SECTIONS, { clubs: 'Klublar', countries: 'Davlatlar', moods: "O'yinchi holati" });
 Object.assign(SECTION_RENDER, {
@@ -90,11 +92,11 @@ function moodRows(list) {
     <div class="row-card">
       <div style="flex:1;min-width:0">
         <b>${esc(p.name)}</b>
-        <small>#${p.code} · ${esc(p.position)} · reyting ${p.rating}</small>
+        <small>#${p.code} · ${esc(p.position)} · reyting ${p.rating} · kayfiyat bilan ${p.rating + (MOOD_BONUS[p.mood || 'Normal'] || 0)}</small>
       </div>
       <select class="mood-select" data-mood-id="${p.id}">
         ${MOOD_LIST.map((m) => `<option value="${m}" ${m === (p.mood || 'Normal') ? 'selected' : ''}>
-          ${m} (${MOOD_BONUS[m] > 0 ? '+' : ''}${MOOD_BONUS[m]})</option>`).join('')}
+          ${MOOD_LABEL[m]} (${MOOD_BONUS[m] > 0 ? '+' : ''}${MOOD_BONUS[m]})</option>`).join('')}
       </select>
     </div>`).join('') || '<div class="empty">O\'yinchi yo\'q</div>';
 }

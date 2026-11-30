@@ -386,7 +386,9 @@ const CHALLENGE_TTL_MS = 60000; // taklif 60 soniya davom etadi
 async function onlineStats() {
   const liveMatches = await PenaltyMatch.countDocuments({ endAt: { $gt: new Date() }, winnerSide: null });
   const searching = await MatchQueue.countDocuments({});
-  return { playing: liveMatches * 2, searching };
+  // Online: oxirgi 2 daqiqada so'rov yuborgan foydalanuvchilar (lastSeenAt)
+  const online = await User.countDocuments({ lastSeenAt: { $gt: new Date(Date.now() - 2 * 60 * 1000) } });
+  return { online, playing: liveMatches * 2, searching };
 }
 
 async function expireChallenges() {

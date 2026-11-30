@@ -56,13 +56,44 @@ function readForm(form) {
 }
 
 /* ---------- Asosiy ko'rinish ---------- */
+// Admin menyusi: asosiy bo'limlar, ichida kichik bo'limlar
+const ADMIN_GROUPS = [
+  ['Database', ['players', 'clubs', 'countries']],
+  ['Packlar', ['packs']],
+  ['Foydalanuvchilar', ['users', 'reset']],
+  ['Shop', ['market', 'coins', 'payments', 'boosts']],
+  ['News', ['news']],
+  ['Taktics', ['formations', 'managers']],
+  ['Penalties', ['matches', 'penalty']],
+  ['Kayfiyat', ['moods']],
+  ['Bonuslar', ['referral', 'general']],
+  ['Audit log', ['logs']],
+];
+
+// Mavjud bo'limlardan iborat guruhlar; ro'yxatda yo'q bo'limlar "Boshqa" ga tushadi
+function visibleGroups() {
+  const known = new Set(ADMIN_GROUPS.flatMap(([, keys]) => keys));
+  const rest = Object.keys(SECTIONS).filter((k) => !known.has(k));
+  const all = rest.length ? [...ADMIN_GROUPS, ['Boshqa', rest]] : ADMIN_GROUPS;
+  return all.map(([name, keys]) => [name, keys.filter((k) => SECTIONS[k])]).filter(([, keys]) => keys.length);
+}
+
 function renderAdmin() {
+  const groups = visibleGroups();
+  let gi = groups.findIndex(([, keys]) => keys.includes(ADMIN.section));
+  if (gi < 0) {
+    gi = 0;
+    ADMIN.section = groups[0][1][0];
+  }
+  const subKeys = groups[gi][1];
   setView(`
     <header class="page-head"><h2>Admin</h2></header>
     <nav class="chips">
-      ${Object.entries(SECTIONS).map(([k, label]) =>
-        `<button class="chip ${ADMIN.section === k ? 'on' : ''}" data-admin="section" data-id="${k}">${label}</button>`).join('')}
+      ${groups.map(([name], i) => `<button class="chip ${i === gi ? 'on' : ''}" data-admin="group" data-id="${i}">${name}</button>`).join('')}
     </nav>
+    ${subKeys.length > 1 ? `<nav class="chips sub-chips">
+      ${subKeys.map((k) => `<button class="chip ${ADMIN.section === k ? 'on' : ''}" data-admin="section" data-id="${k}">${SECTIONS[k]}</button>`).join('')}
+    </nav>` : ''}
     <div id="adminBody"></div>`);
   return SECTION_RENDER[ADMIN.section]();
 }
@@ -303,6 +334,11 @@ function secReset() {
 const ACTIONS = {
   section: (el, id) => {
     ADMIN.section = id;
+    renderAdmin();
+  },
+  group: (el, id) => {
+    const keys = visibleGroups()[Number(id)]?.[1];
+    if (keys?.length) ADMIN.section = keys[0];
     renderAdmin();
   },
   playerNew: () => playerForm(),
