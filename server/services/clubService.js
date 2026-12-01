@@ -7,8 +7,8 @@ const { AppError } = require('../errors');
 const { serializePlayer, serializeClub } = require('./serializers');
 
 const MAX_LINEUP = 11;
-// Asosiy tarkib: 11 nafar o'yinchi shart. MIN_LINEUP env orqali kamaytirish mumkin (eski 6–11 qoidasiga qaytish uchun).
-const MIN_LINEUP = Math.min(MAX_LINEUP, Math.max(2, Number(process.env.MIN_LINEUP) || MAX_LINEUP));
+// Asosiy tarkib: kamida 6 ta, ko'pi bilan 11 ta o'yinchi. Darvozabon (GK) majburiy. Shu tarkib bilan penaltida o'ynash mumkin.
+const MIN_LINEUP = 6;
 const FORMATION_RE = /^[2-5](-[1-5]){2,3}$/;
 
 // Asosiy tarkib to'g'ri: kamida MIN_LINEUP ta o'yinchi, o'rinlar 0–10 oralig'ida takrorsiz va darvozabon (slot 0) bor.

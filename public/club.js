@@ -6,7 +6,7 @@ const ROLE_OF = {
   LW: 'FWD', RW: 'FWD', LWF: 'FWD', RWF: 'FWD', SS: 'FWD', ST: 'FWD', CF: 'FWD',
 };
 const ROLE_LABEL = { GK: 'Darvozabon', DEF: 'Himoya', MID: 'Yarim himoya', FWD: 'Hujum' };
-let MIN_LINEUP = 11; // serverdagi qiymat bilan /club javobidan yangilanadi
+let MIN_LINEUP = 6; // serverdagi qiymat bilan /club javobidan yangilanadi
 
 // Formatsiya bo'yicha o'rinlar: 0 — darvozabon, keyin orqadan oldinga
 function slotsFor(formation) {
@@ -125,7 +125,7 @@ function slotHtml(s, i, o) {
     ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
 }
 
-// Saqlash shartlari: kamida MIN_LINEUP (11) ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
+// Saqlash shartlari: kamida MIN_LINEUP (6) ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
 function lineupStatus() {
   const { slots } = CLUB;
   const filled = slots.filter(Boolean).length;
