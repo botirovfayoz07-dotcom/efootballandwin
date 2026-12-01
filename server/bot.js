@@ -176,6 +176,8 @@ async function startBot(app, { webhookPath = '/tg-webhook' } = {}) {
       b.handleUpdate(update).catch((err) => console.error('Update xatosi:', err.message));
     });
 
+    app.locals.botReady = true; // webhook marshruti tayyor — endi update'lar qayta ishlanadi
+
     try { b.botInfo = await b.telegram.getMe(); } catch (err) { console.error('getMe xatosi:', err.message); }
 
     // Webhook holatini tekshiradi; kerak bo'lsa (boshqa jarayon o'chirgan/almashtirgan) qayta o'rnatadi va xatolarni logga yozadi

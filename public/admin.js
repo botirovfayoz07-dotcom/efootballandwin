@@ -11,6 +11,7 @@ const SECTIONS = {
   market: 'Sotuv',
   news: 'Yangiliklar',
   reset: 'Reset',
+  rating: 'Reyting',
 };
 
 const adminBody = () => document.getElementById('adminBody');
@@ -64,7 +65,7 @@ const ADMIN_GROUPS = [
   ['Shop', ['market', 'coins', 'payments', 'boosts']],
   ['News', ['news']],
   ['Taktics', ['formations', 'managers']],
-  ['Penalties', ['matches', 'penalty']],
+  ['Penalties', ['matches', 'penalty', 'rating']],
   ['Kayfiyat', ['moods']],
   ['Bonuslar', ['referral', 'general']],
   ['Audit log', ['logs']],

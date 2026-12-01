@@ -17,6 +17,7 @@ const userSchema = new Schema(
     points: { type: Number, default: 0, min: 0, index: true }, // o'yinchilar ballari yig'indisi + bonusPoints
     bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
     matchPoints: { type: Number, default: 0 }, // match natijalari uchun ballar (g'alaba/mag'lubiyat)
+    rankedMatchCount: { type: Number, default: 0 }, // reytingga yozilgan penalti o'yinlari soni (limit uchun)
     referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan
     manager: { type: Schema.Types.ObjectId, ref: 'Manager', default: null },
     matchStats: {

@@ -64,6 +64,19 @@ router.delete('/managers/:id', asyncHandler(async (req, res) => {
 /* ----- Penalti sozlamalari ----- */
 const penaltyService = require('../services/penaltyService');
 const PenaltyMatch = require('../models/PenaltyMatch');
+const ratingService = require('../services/ratingService');
+
+router.get('/rating-settings', asyncHandler(async (req, res) => {
+  res.json({ penaltyMatchLimit: await ratingService.getLimit() });
+}));
+
+router.put('/rating-settings', asyncHandler(async (req, res) => {
+  res.json(await ratingService.saveLimit(req.body || {}));
+}));
+
+router.post('/rating-reset', asyncHandler(async (req, res) => {
+  res.json(await ratingService.resetRating({ confirm: req.body?.confirm, keepBonus: !!req.body?.keepBonus }));
+}));
 
 router.get('/penalty-settings', asyncHandler(async (req, res) => {
   res.json(await penaltyService.getSettings());

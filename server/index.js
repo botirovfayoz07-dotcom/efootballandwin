@@ -43,6 +43,14 @@ app.use('/api', require('express-rate-limit')({
   message: { error: "So'rovlar juda ko'p. Biroz kuting." },
 }));
 app.use(express.json({ limit: '3mb' })); // chek rasmlari uchun
+
+// Bot hali tayyor bo'lmaganda (DB ulanish/indeks sinxronlash paytida) webhook'ga 404 emas, 503 qaytariladi:
+// Telegram 503 ni xato deb qabul qilib, update'ni keyinroq qayta yuboradi. Bot tayyor bo'lgach
+// startBot ichidagi haqiqiy marshrut ishlaydi (app.locals.botReady).
+app.post(WEBHOOK_PATH, (req, res, next) => {
+  if (!req.app.locals.botReady) return res.sendStatus(503);
+  next();
+});
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
 const BUILD = { version: '38', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));

@@ -1,7 +1,7 @@
 // Admin: penalti sozlamalari, penalti matchlari (admin-match.js dagi bo'limlarni almashtiradi)
 
 Object.assign(SECTIONS, { matches: "Penalti matchlari", penalty: 'Penalti sozlamalari' });
-Object.assign(SECTION_RENDER, { matches: secPenaltyMatches, penalty: secPenaltySettings });
+Object.assign(SECTION_RENDER, { matches: secPenaltyMatches, penalty: secPenaltySettings, rating: secRating });
 
 const PENALTY_FIELDS = [
   ['base', 'Asosiy foiz (%)', 'Qaytarish = asosiy + farq × koeffitsient'],
@@ -116,5 +116,43 @@ Object.assign(FORMS, {
     const all = ADMIN.data.penaltyMatches || [];
     const filtered = q ? all.filter((m) => m.sides.some((s) => (s.username || '').toLowerCase().includes(q))) : all;
     $('#matchList').innerHTML = penaltyRows(filtered);
+  },
+});
+
+/* ----- Reyting: penalti o'yinlari limiti va reytingni 0 dan boshlash ----- */
+async function secRating() {
+  const s = await api('/admin/rating-settings');
+  adminBody().innerHTML = `
+    <form class="admin-form" data-admin-form="ratingSettings">
+      ${field('penaltyMatchLimit', "Reytingga yoziladigan o'yinlar limiti (har bir foydalanuvchi uchun, 0 = cheksiz)", s.penaltyMatchLimit, 'number')}
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>
+    <p class="muted">Har bir foydalanuvchining birinchi N ta tasodifiy (navbat) penalti o'yini natijasi reytingga yoziladi.
+      Limitdan keyingi o'yinlar va do'st bilan o'ynalgan o'yinlar reytingga kirmaydi (o'yin tarixda qoladi).
+      Limit faqat reytingni nolga tushirish bilan qayta boshlanadi.</p>
+    <div class="admin-form">
+      <h3>Reytingni 0 dan boshlash</h3>
+      <p class="muted">Barcha foydalanuvchilarning match ballari, g'alaba/mag'lubiyat statistikasi va reytingdagi o'yinlar soni nolga tushadi.</p>
+      ${check('keepBonus', "Admin bergan qo'shimcha ballarni saqlab qolish", true)}
+      <button class="btn full danger" data-admin="ratingReset">Reytingni nolga tushirish</button>
+    </div>`;
+}
+
+Object.assign(ACTIONS, {
+  ratingReset: async () => {
+    const keepBonus = !!document.querySelector('[name=keepBonus]')?.checked;
+    if (!(await confirmDialog("Reyting 0 dan boshlansinmi? Bu amalni qaytarib bo'lmaydi."))) return;
+    const r = await api('/admin/rating-reset', { method: 'POST', body: { confirm: 'RESET', keepBonus }, key: newKey() });
+    toast(`Reyting nolga tushirildi (${r.users} foydalanuvchi)`);
+    reload();
+  },
+});
+
+Object.assign(FORMS, {
+  async ratingSettings(form) {
+    const f = readForm(form);
+    await api('/admin/rating-settings', { method: 'PUT', body: { penaltyMatchLimit: f.penaltyMatchLimit } });
+    toast('Limit saqlandi ✅');
+    reload();
   },
 });

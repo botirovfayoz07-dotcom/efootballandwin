@@ -62,6 +62,7 @@ const penaltyMatchSchema = new Schema(
     // Hozirgi kutilayotgan zarba: { n, side, shooter, openAt, deadline } yoki null
     pending: { type: Schema.Types.Mixed, default: null },
     forfeit: { type: Boolean, default: false }, // biror jamoada tepadigan futbolchi qolmagan
+    rated: { type: Boolean, default: true }, // false — do'st bilan o'yin (reytingga kirmaydi)
     status: { type: String, enum: ['lobby', 'live'], default: 'live' }, // lobby — tayyorgarlik bosqichi
     lobbyEndsAt: { type: Date, default: null },
     ready: { type: [Boolean], default: [false, false] },

@@ -10,6 +10,7 @@ const PenaltyChallenge = require('../models/PenaltyChallenge');
 const { isOnline } = require('./friendService');
 const { mediaUrl } = require('./mediaService');
 const PenaltyMatch = require('../models/PenaltyMatch');
+const ratingService = require('./ratingService');
 const { AppError } = require('../errors');
 const { penaltyOrder, isOutOfPosition, positionPenalty } = require('./formationLayout');
 const { lineupIsValid, MIN_LINEUP } = require('./clubService');
@@ -178,11 +179,15 @@ async function isBusy(userId, session) {
   ));
 }
 
-async function bumpStats(userId, result, rankingPoints, session) {
-  const inc = { 'matchStats.played': 1, points: rankingPoints, matchPoints: rankingPoints };
+// Reytingga yozish: limit (0 = cheksiz) to'lmagan bo'lsa, o'yin ball va statistikaga kiradi.
+// Limit to'lgan bo'lsa hech narsa yozilmaydi (o'yin tarixda qoladi, lekin reytingga kirmaydi).
+async function bumpStats(userId, result, rankingPoints, session, limit) {
+  const filter = { _id: userId };
+  if (limit > 0) filter.rankedMatchCount = { $not: { $gte: limit } };
+  const inc = { 'matchStats.played': 1, points: rankingPoints, matchPoints: rankingPoints, rankedMatchCount: 1 };
   if (result === 'win') inc['matchStats.wins'] = 1;
   else inc['matchStats.losses'] = 1;
-  await User.updateOne({ _id: userId }, { $inc: inc }, { session });
+  await User.updateOne(filter, { $inc: inc }, { session });
 }
 
 /* ---------- Tayyorgarlik (lobby) ---------- */
@@ -283,7 +288,7 @@ function buildPairings(sides, s) {
 
 /* ---------- Navbat va match tuzish ---------- */
 // Ikki o'yinchi o'rtasida penalti matchi yaratadi (lobby). Chaqiruvchi band emasligini tekshiradi.
-async function createMatch(session, aId, bId) {
+async function createMatch(session, aId, bId, opts = {}) {
   const s = await getSettings();
   const a = await buildSide(aId, session);
   const b = await buildSide(bId, session);
@@ -320,6 +325,7 @@ async function createMatch(session, aId, bId) {
       endAt,
       kickDurationMs: s.kickDurationMs,
       playedAt: new Date(),
+      rated: opts.rated !== false,
     }],
     { session }
   );
@@ -525,7 +531,8 @@ async function acceptChallenge(userId, challengeId) {
       }
       // Ikkala tomon navbatdan chiqariladi
       await MatchQueue.deleteMany({ userId: { $in: [ch.from, userId] } }, { session });
-      matchId = await createMatch(session, ch.from, userId);
+      // Do'st bilan o'yin — reytingga kirmaydi
+      matchId = await createMatch(session, ch.from, userId, { rated: false });
       await PenaltyChallenge.updateOne({ _id: challengeId }, { $set: { matchId } }, { session });
     });
   } catch (err) {
@@ -604,6 +611,8 @@ async function resolveKick(m, choice, s) {
 // Natijani yakunlash (bir marta): g'olib, statistika
 async function finishMatch(m, winnerSide, forfeit, s) {
   const session = await mongoose.startSession();
+  const limit = await ratingService.getLimit();
+  const rated = m.rated !== false;
   try {
     await session.withTransaction(async () => {
       const res = await PenaltyMatch.updateOne(
@@ -612,8 +621,10 @@ async function finishMatch(m, winnerSide, forfeit, s) {
         { session }
       );
       if (!res.modifiedCount) return;
-      await bumpStats(m.sides[winnerSide].user, 'win', s.winRankingPoints, session);
-      await bumpStats(m.sides[1 - winnerSide].user, 'loss', s.lossRankingPoints, session);
+      if (rated) {
+        await bumpStats(m.sides[winnerSide].user, 'win', s.winRankingPoints, session, limit);
+        await bumpStats(m.sides[1 - winnerSide].user, 'loss', s.lossRankingPoints, session, limit);
+      }
     });
   } finally {
     await session.endSession();
