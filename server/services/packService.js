@@ -113,7 +113,7 @@ async function getPackDetails(packId, userId) {
   };
 }
 
-const OPEN_COUNTS = [1]; // faqat 1 tadan ochish
+const OPEN_COUNTS = [1, 3]; // bittadan yoki uchtadan ochish
 
 // Foydalanuvchi har bir packdan qancha marta ochganini hisoblaydi: { packId -> son }
 async function countOpens(userId, packIds, session) {
@@ -193,8 +193,9 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
         if (!bonus || bonus.quantity < count) throw new AppError(400, "Bonus pack yetarli emas");
         bonus.quantity -= count;
       } else {
-        const cost = priceFor(pack);
-        if (cost == null) throw new AppError(400, "Bu ochish turi mavjud emas");
+        const unit = priceFor(pack);
+        if (unit == null) throw new AppError(400, "Bu ochish turi mavjud emas");
+        const cost = unit * count; // 3x ochilsa narx 3 barobar
         spend(user, cur, cost);
         if (cur === 'coin') coinsDelta = -cost;
       }

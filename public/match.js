@@ -22,7 +22,7 @@ async function renderMatch() {
   setView(`
     <header class="page-head">
       <h2>Match</h2>
-      <button class="corner-btn" data-go="rankings" title="Reyting">🏆</button>
+      <button class="corner-btn" data-go="rankings" title="Reyting">🏆<span class="corner-label">Reyting</span></button>
     </header>
     <div class="online-bar" id="onlineBar"></div>
     <div id="challengeBox"></div>

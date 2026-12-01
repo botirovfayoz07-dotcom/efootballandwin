@@ -149,7 +149,7 @@ function paintClub() {
   setView(`
     <header class="page-head">
       <h2>Game Plan</h2>
-      <button class="corner-btn" data-go="news" title="Yangiliklar">📰<span class="tab-badge news-badge" hidden></span></button>
+      <button class="corner-btn" data-go="news" title="Yangiliklar">📰<span class="corner-label">Yangiliklar</span><span class="tab-badge news-badge" hidden></span></button>
     </header>
     <section class="gp-profile">
       ${avatarSlot(state.me?.id, data.club?.name, 'avatar lg')}

@@ -232,6 +232,8 @@ function packCard(p) {
   const limitDone = p.remainingOpens === 0;
   const limitText = p.remainingOpens != null && !limitDone ? ` · qoldi: ${p.remainingOpens}` : '';
   const btnText = limitDone ? 'Limit tugagan' : free ? '🎁 Ochish' : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`;
+  // 3x: bonus bo'lsa 3 ta bonus, aks holda limit kamida 3 ta ochishga yetsa
+  const can3 = !limitDone && (free ? (p.bonusQuantity || 0) >= 3 : p.remainingOpens == null || p.remainingOpens >= 3);
   return `<article class="pack ${p.category}">
     <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
@@ -243,6 +245,7 @@ function packCard(p) {
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
       <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone ? 'disabled' : ''}>
         ${btnText}</button>
+      ${can3 ? `<button class="btn small" data-action="open3" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 3x' : `${CUR_ICON_OF(packCur(p))} ${(Number(p.price) * 3).toLocaleString('uz-UZ')} · 3x`}</button>` : ''}
     </div>
   </article>`;
 }
@@ -273,10 +276,12 @@ async function showPreview(packId) {
     </div>`);
 }
 
-async function startOpen(packId, count, price, useBonus) {
+async function startOpen(packId, count, unitPrice, useBonus) {
   if (PACK_CACHE[packId]?.remainingOpens === 0) return toast('Bu packdan ochish limiti tugagan');
+  const price = unitPrice * count; // jami narx
   const currency = packCur(PACK_CACHE[packId] || {});
   const bal = currency === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
+  if (useBonus && (PACK_CACHE[packId]?.bonusQuantity || 0) < count) return toast('Bonus pack yetarli emas');
   if (!useBonus && bal < price) return toast(`${CUR_LABEL_OF(currency)} yetarli emas`);
   closeSheet();
 
@@ -319,15 +324,16 @@ function rvFlagBig(p, flags) {
 }
 
 // Bosqichlar (eng yuqori reytingli o'yinchi uchun). Oxirgi bosqichda qolgan o'yinchilar ham chiqadi.
-function openingSteps(won, flags, rest) {
-  const restHtml = rest.length
-    ? `<div class="rv-rest">${rest.map((p) => miniCard(p)).join('')}</div>`
-    : '';
+function openingSteps(won, flags, all) {
+  // Bittadan ochilsa katta karta; uchtadan ochilsa barcha kartalar yonma-yon (eng kattasi birinchi)
+  const finalHtml = all.length > 1
+    ? `<div class="rv-trio">${all.map((p, i) => `<div class="rv-trio-item ${i === 0 ? 'best' : ''}">${miniCard(p)}</div>`).join('')}</div>`
+    : `<div class="rv-card">${bigCard(won)}</div>`;
   return [
     `<div class="rv-label">Davlat</div>${rvFlagBig(won, flags)}<div class="rv-country">${esc(won.country || '—')}</div>`,
     `<div class="rv-label">Klub</div><div class="rv-club">${esc(won.club || '—')}</div>`,
     `<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`,
-    `<div class="rv-card">${bigCard(won)}</div>${restHtml}`,
+    finalHtml,
   ];
 }
 
@@ -336,7 +342,6 @@ function playOpening(players, pool, flags = {}) {
   return new Promise((resolve) => {
     const fx = ensureEl('fx');
     const won = players[0];
-    const rest = players.slice(1);
     const CARD = 104; // 96px tayl + 8px oraliq
     const items = [...Array.from({ length: 28 }, () => pool[Math.floor(Math.random() * pool.length)]), won];
 
@@ -364,7 +369,7 @@ function playOpening(players, pool, flags = {}) {
 
     if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 
-    const steps = openingSteps(won, flags, rest);
+    const steps = openingSteps(won, flags, players);
     let idx = 0;
     const show = (i) => {
       const box = $('#rvSteps');
@@ -541,6 +546,7 @@ document.addEventListener('click', async (e) => {
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);
       case 'open': return startOpen(id, 1, Number(price), bonus === 'true');
+      case 'open3': return startOpen(id, 3, Number(price), bonus === 'true');
       case 'posFilter': MARKET_POS = id; MARKET_PAGE = 1; return renderMarketPlayers();
       case 'marketSort': MARKET_SORT = id; MARKET_PAGE = 1; return renderMarketPlayers();
       case 'marketPage': MARKET_PAGE = Math.max(1, Number(id) || 1); return renderMarketPlayers();
