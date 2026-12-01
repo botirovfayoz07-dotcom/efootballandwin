@@ -120,8 +120,6 @@ function cacheCard(p) {
 function miniCard(p) {
   return `<div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
-    <span class="pc-rating">${p.rating}</span>
-    <span class="pc-pos">${esc(p.position)}</span>
   </div>`;
 }
 
@@ -168,8 +166,6 @@ document.addEventListener('click', (e) => {
 function bigCard(p) {
   return `<div class="pcard gold">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
-    <span class="pc-rating">${p.rating}</span>
-    <span class="pc-pos">${esc(p.position)}</span>
     <div class="pc-info">
       <div class="pc-name">${esc(p.name)}</div>
       <div class="pc-sub">${esc(p.club)} · #${p.code}</div>
@@ -408,7 +404,7 @@ function playOpening(players, pool, flags = {}) {
 let MARKET_POS = 'ALL';
 let MARKET_PAGE = 1;
 let MARKET_SORT = 'new';
-const MARKET_POS_LIST = ['ALL', 'GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+const MARKET_POS_LIST = ['ALL', 'GK', 'CB', 'LCB', 'RCB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'AMF', 'LMF', 'RMF', 'LW', 'RW', 'LWF', 'RWF', 'SS', 'ST', 'CF']
 const MARKET_SORTS = [['new', 'Yangi'], ['price_asc', 'Narx ↑'], ['price_desc', 'Narx ↓'], ['rating_desc', 'Reyting ↓']];
 
 async function renderMarketPlayers() {

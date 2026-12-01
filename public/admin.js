@@ -2,7 +2,7 @@
 // Barcha amallar serverda ham requireAdmin bilan himoyalangan.
 
 const ADMIN = { section: 'players', data: {} };
-const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+const POSITIONS = ['GK', 'CB', 'LCB', 'RCB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'AMF', 'LMF', 'RMF', 'LW', 'RW', 'LWF', 'RWF', 'SS', 'ST', 'CF'];
 const MOODS = ['Great', 'Good', 'Normal', 'Poor', 'Terrible'];
 const SECTIONS = {
   players: "O'yinchilar",

@@ -3,9 +3,10 @@
 
 // Futbolchi pozitsiyasi → maydon roli (DEF/MID/FWD). Pozitsiya o'rin roliga mos kelmasa, match reytingi −2.
 const POSITION_ROLE = {
-  GK: 'GK', CB: 'DEF', LB: 'DEF', RB: 'DEF',
-  CDM: 'MID', CM: 'MID', CAM: 'MID',
-  LW: 'FWD', RW: 'FWD', ST: 'FWD',
+  GK: 'GK',
+  CB: 'DEF', LCB: 'DEF', RCB: 'DEF', LB: 'DEF', RB: 'DEF', LWB: 'DEF', RWB: 'DEF',
+  CDM: 'MID', CM: 'MID', CAM: 'MID', AMF: 'MID', LMF: 'MID', RMF: 'MID',
+  LW: 'FWD', RW: 'FWD', LWF: 'FWD', RWF: 'FWD', SS: 'FWD', ST: 'FWD', CF: 'FWD',
 };
 const OUT_OF_POSITION_PENALTY = 2;
 
