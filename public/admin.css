@@ -62,3 +62,4 @@
 .pay-box b { text-align: right; }
 .card-no { font-size: 17px; letter-spacing: 1px; color: var(--gold-2); }
 .pay-box .amount { color: var(--gold); }
+.catch-box{margin-bottom:16px}

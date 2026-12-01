@@ -8,7 +8,8 @@ const POSITION_ROLE = {
   CDM: 'MID', CM: 'MID', CAM: 'MID', AMF: 'MID', LMF: 'MID', RMF: 'MID',
   LW: 'FWD', RW: 'FWD', LWF: 'FWD', RWF: 'FWD', SS: 'FWD', ST: 'FWD', CF: 'FWD',
 };
-const OUT_OF_POSITION_PENALTY = 2;
+const OUT_OF_POSITION_PENALTY = 2; // oddiy pozitsiya mos kelmasa
+const GK_MISMATCH_PENALTY = 10; // darvozabon o'rniga boshqa o'yinchi yoki GK boshqa o'ringa qo'yilsa
 
 function slotsFor(formation) {
   const rows = formation.split('-').map(Number);
@@ -41,4 +42,23 @@ function penaltyOrder(formation, slots) {
   return [...idx, gkIdx];
 }
 
-module.exports = { slotsFor, penaltyOrder, isOutOfPosition, POSITION_ROLE, OUT_OF_POSITION_PENALTY };
+/**
+ * Match reytingidan ayriladigan jarima:
+ *  - GK o'rnida GK bo'lmagan o'yinchi, yoki GK bo'lmagan o'rinda GK bo'lsa: −10
+ *  - boshqa pozitsiya mos kelmasa (roli boshqa): −2
+ *  - mos bo'lsa: 0
+ */
+function positionPenalty(position, formation, slot) {
+  const s = slotsFor(formation)[slot];
+  if (!s) return 0;
+  const playerIsGk = position === 'GK';
+  const slotIsGk = s.role === 'GK';
+  if (playerIsGk !== slotIsGk) return GK_MISMATCH_PENALTY;
+  if (POSITION_ROLE[position] !== s.role) return OUT_OF_POSITION_PENALTY;
+  return 0;
+}
+
+module.exports = {
+  slotsFor, penaltyOrder, isOutOfPosition, positionPenalty, POSITION_ROLE,
+  OUT_OF_POSITION_PENALTY, GK_MISMATCH_PENALTY,
+};

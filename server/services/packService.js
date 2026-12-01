@@ -12,6 +12,7 @@ const { serializePlayer } = require('./serializers');
 const { recalcUsers } = require('./pointsService');
 const Country = require('../models/Country');
 const { spend, packCurrency } = require('./currency');
+const catchNews = require('./catchNewsService');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
@@ -165,7 +166,13 @@ async function pickDrops(pack, userId, count, session) {
   return picked;
 }
 
-async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey }) {
+async function openPack(args) {
+  const result = await openPackTx(args);
+  catchNews.publish(result.catchNewsIds);
+  return result;
+}
+
+async function openPackTx({ userId, packId, useBonus, count = 1, idempotencyKey }) {
   if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Pack faqat bittadan ochiladi");
 
   return runIdempotent({
@@ -208,6 +215,9 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
       await user.save({ session });
       await recalcUsers([user._id], session);
 
+      // Har bir ushlangan o'yinchi uchun "ushlash" yangiligi (tranzaksiya ichida)
+      const catchNewsIds = await catchNews.createForCatches({ session, user, players: drops });
+
       // Tranzaksiya yozuvida faqat kichik ma'lumot saqlanadi (rasmlar bilan katta bo'lib ketmasin)
       return {
         coinsDelta,
@@ -217,6 +227,7 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
           coins: user.coins,
           goldCoins: user.goldCoins || 0,
           currency: cur,
+          catchNewsIds,
         },
       };
     },

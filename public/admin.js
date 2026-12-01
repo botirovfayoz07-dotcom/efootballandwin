@@ -290,9 +290,39 @@ async function secMarket() {
 
 /* ---------- Yangiliklar ---------- */
 async function secNews() {
-  const items = await api('/admin/news');
+  const [items, catchCfg, players] = await Promise.all([
+    api('/admin/news'),
+    api('/admin/catch-news-settings'),
+    api('/admin/players'),
+  ]);
   ADMIN.data.news = items;
+  ADMIN.data.catchCfg = catchCfg;
+  ADMIN.data.players = players;
+  const playerName = (id) => {
+    const p = players.find((x) => x.id === id);
+    return p ? `${p.name} (${p.position})` : "O'chirilgan o'yinchi";
+  };
+  const overrides = Object.entries(catchCfg.byPlayer || {});
   adminBody().innerHTML = `
+    <div class="catch-box">
+      <h3>⚽ Ushlash xabarlari</h3>
+      <p class="muted">O'yinchi sotib olinganda yoki packdan ochilganda hammaga yangilik sifatida yuboriladi.
+        Placeholderlar: <b>{user}</b> foydalanuvchi, <b>{player}</b> o'yinchi, <b>{position}</b> pozitsiya, <b>{rating}</b> reyting, <b>{club}</b> klub.</p>
+      <form class="admin-form" data-admin-form="catchDefault">
+        ${textArea('defaultText', 'Umumiy matn (o\'yinchiga maxsus matn bo\'lmasa)', catchCfg.defaultText)}
+        <button class="btn small" type="submit">Umumiy matnni saqlash</button>
+      </form>
+      <div class="toolbar"><button class="btn small" data-admin="catchNew">+ O'yinchi uchun matn</button></div>
+      <div class="list">${overrides.map(([pid, text]) => `
+        <div class="row-card">
+          <div><b>${esc(playerName(pid))}</b><small>${esc(text).slice(0, 90)}</small></div>
+          <div class="row-actions">
+            <button class="icon-btn sm" data-admin="catchEdit" data-id="${pid}">✏️</button>
+            <button class="icon-btn sm" data-admin="catchDelete" data-id="${pid}">🗑️</button>
+          </div>
+        </div>`).join('') || '<div class="empty">Maxsus matnlar yo\'q (umumiy matn ishlatiladi)</div>'}</div>
+    </div>
+
     <div class="toolbar"><button class="btn small" data-admin="newsNew">+ Yangilik</button></div>
     <div class="list">${items.map((n) => `
       <div class="row-card ${n.isPublished ? '' : 'off'}">
@@ -302,6 +332,28 @@ async function secNews() {
           <button class="icon-btn sm" data-admin="newsDelete" data-id="${n._id}">🗑️</button>
         </div>
       </div>`).join('') || '<div class="empty">Yangilik yo\'q</div>'}</div>`;
+}
+
+// O'yinchi uchun ushlash matni formasi (pid bo'sh bo'lsa — yangi o'yinchi tanlanadi)
+function catchPlayerForm(pid = '', text = '') {
+  const players = ADMIN.data.players || [];
+  const options = players
+    .map((p) => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)} (${esc(p.position)}, ${p.rating})</option>`)
+    .join('');
+  openSheet(`
+    <h3>${pid ? "Ushlash matnini tahrirlash" : "O'yinchi uchun ushlash matni"}</h3>
+    <form class="admin-form" data-admin-form="catchPlayer">
+      <label class="field"><span>O'yinchi</span>
+        <select name="playerId" ${pid ? 'disabled' : ''}>${options}</select>
+      </label>
+      ${pid ? `<input type="hidden" name="playerId" value="${pid}">` : ''}
+      ${textArea('text', "Matn (bo'sh qoldirilsa umumiy matn ishlatiladi)", text)}
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>`);
+}
+
+async function saveCatchSettings(body) {
+  return api('/admin/catch-news-settings', { method: 'PUT', body });
 }
 
 function newsForm(n = {}) {
@@ -385,6 +437,16 @@ const ACTIONS = {
     reload();
   },
   newsNew: () => newsForm(),
+  catchNew: () => catchPlayerForm(),
+  catchEdit: (el, pid) => catchPlayerForm(pid, ADMIN.data.catchCfg.byPlayer[pid] || ''),
+  catchDelete: async (el, pid) => {
+    if (!(await confirmDialog("Bu o'yinchi uchun maxsus matn o'chirilsinmi?"))) return;
+    const byPlayer = { ...ADMIN.data.catchCfg.byPlayer };
+    delete byPlayer[pid];
+    await saveCatchSettings({ defaultText: ADMIN.data.catchCfg.defaultText, byPlayer });
+    toast("Maxsus matn o'chirildi");
+    reload();
+  },
   newsEdit: (el, id) => newsForm(ADMIN.data.news.find((n) => n._id === id)),
   newsDelete: async (el, id) => {
     if (!(await confirmDialog("Yangilik o'chirilsinmi?"))) return;
@@ -456,6 +518,22 @@ const FORMS = {
     const f = readForm(form);
     await api('/admin/market', { method: 'POST', body: { playerId: f.playerId, price: f.price, currency: f.currency }, key: newKey() });
     toast("Sotuvga qo'yildi ✅");
+    reload();
+  },
+
+  async catchDefault(form) {
+    const f = readForm(form);
+    await saveCatchSettings({ defaultText: f.defaultText, byPlayer: ADMIN.data.catchCfg.byPlayer });
+    toast('Umumiy matn saqlandi ✅');
+    reload();
+  },
+
+  async catchPlayer(form) {
+    const f = readForm(form);
+    const byPlayer = { ...ADMIN.data.catchCfg.byPlayer, [f.playerId]: f.text };
+    await saveCatchSettings({ defaultText: ADMIN.data.catchCfg.defaultText, byPlayer });
+    toast("O'yinchi matni saqlandi ✅");
+    closeSheet();
     reload();
   },
 

@@ -1,4 +1,5 @@
 const { debit } = require('./currency');
+const catchNews = require('./catchNewsService');
 const MarketListing = require('../models/MarketListing');
 const Player = require('../models/Player');
 const User = require('../models/User');
@@ -84,7 +85,7 @@ async function listActive(query = {}) {
   };
 }
 
-async function buyListing({ userId, listingId, idempotencyKey }) {
+async function buyListingTx({ userId, listingId, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
     type: 'market_buy',
@@ -115,13 +116,26 @@ async function buyListing({ userId, listingId, idempotencyKey }) {
       ]);
       await recalcUsers([userId], session);
 
+      // "Ushlash" yangiligi: tranzaksiya ichida yaratiladi, yuborish tranzaksiyadan keyin
+      const catchUser = await User.findById(userId).select('username firstName').session(session).lean();
+      const catchNewsIds = await catchNews.createForCatches({ session, user: catchUser, players: player ? [player] : [] });
+
       return {
         coinsDelta: cur === 'coin' ? -listing.price : 0,
         meta: { listingId: String(listing._id), currency: cur },
-        result: { ownedId: String(owned._id), player: serializePlayer(player), coins: user.coins, goldCoins: user.goldCoins || 0 },
+        result: {
+          ownedId: String(owned._id), player: serializePlayer(player), coins: user.coins, goldCoins: user.goldCoins || 0,
+          catchNewsIds,
+        },
       };
     },
   });
+}
+
+async function buyListing(args) {
+  const result = await buyListingTx(args);
+  catchNews.publish(result.catchNewsIds);
+  return result;
 }
 
 module.exports = { listActive, buyListing, PAGE_SIZE };

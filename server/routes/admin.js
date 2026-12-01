@@ -16,6 +16,7 @@ const referralService = require('../services/referralService');
 const generalSettings = require('../services/generalSettings');
 const pointsService = require('../services/pointsService');
 const newsBroadcast = require('../services/newsBroadcastService');
+const catchNewsService = require('../services/catchNewsService');
 const notify = require('../services/notifyService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
@@ -372,6 +373,15 @@ router.delete('/news/:id', asyncHandler(async (req, res) => {
   await News.findByIdAndDelete(req.params.id);
   await NewsRead.deleteMany({ news: req.params.id });
   res.json({ deleted: true });
+}));
+
+// "Ushlash" xabarlari: umumiy matn va o'yinchiga xos matnlar
+router.get('/catch-news-settings', asyncHandler(async (req, res) => {
+  res.json(await catchNewsService.getSettings());
+}));
+
+router.put('/catch-news-settings', asyncHandler(async (req, res) => {
+  res.json(await catchNewsService.saveSettings(req.body || {}));
 }));
 
 module.exports = router;

@@ -118,8 +118,11 @@ function slotHtml(s, i, o) {
   }
   const last = esc(o.player.name.split(' ').slice(-1)[0]);
   // Pozitsiya o'ringa mos kelmasa: match reytingi −2 (cheklov yo'q, faqat ogohlantirish)
-  const oop = ROLE_OF[o.player.position] !== s.role
-    ? `<span class="oop-badge" title="Pozitsiyaga mos emas: matchda reyting −2" style="position:absolute;top:-6px;right:-6px;background:#e0533d;color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−2</span>`
+  // GK masalasi (darvozabon o'rniga boshqa yoki GK boshqa o'rinda): −10; boshqa pozitsiya: −2
+  const gkMismatch = (o.player.position === 'GK') !== (s.role === 'GK');
+  const pen = gkMismatch ? 10 : ROLE_OF[o.player.position] !== s.role ? 2 : 0;
+  const oop = pen
+    ? `<span class="oop-badge" title="Pozitsiyaga mos emas: matchda reyting −${pen}" style="position:absolute;top:-6px;right:-6px;background:#e0533d;color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${pen}</span>`
     : '';
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
     ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
