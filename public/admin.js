@@ -306,7 +306,7 @@ async function secNews() {
   adminBody().innerHTML = `
     <div class="catch-box">
       <h3>⚽ Ushlash xabarlari</h3>
-      <p class="muted">O'yinchi sotib olinganda yoki packdan ochilganda hammaga yangilik sifatida yuboriladi.
+      <p class="muted">Faqat shu yerda belgilangan o'yinchilar sotib olinganda yoki packdan ochilganda hammaga yangilik sifatida yuboriladi.
         Placeholderlar: <b>{user}</b> foydalanuvchi, <b>{player}</b> o'yinchi, <b>{position}</b> pozitsiya, <b>{rating}</b> reyting, <b>{club}</b> klub.</p>
       <form class="admin-form" data-admin-form="catchDefault">
         ${textArea('defaultText', 'Umumiy matn (o\'yinchiga maxsus matn bo\'lmasa)', catchCfg.defaultText)}
@@ -315,7 +315,7 @@ async function secNews() {
       <div class="toolbar"><button class="btn small" data-admin="catchNew">+ O'yinchi uchun matn</button></div>
       <div class="list">${overrides.map(([pid, text]) => `
         <div class="row-card">
-          <div><b>${esc(playerName(pid))}</b><small>${esc(text).slice(0, 90)}</small></div>
+          <div><b>${esc(playerName(pid))}</b><small>${text ? esc(text).slice(0, 90) : 'Umumiy matn ishlatiladi'}</small></div>
           <div class="row-actions">
             <button class="icon-btn sm" data-admin="catchEdit" data-id="${pid}">✏️</button>
             <button class="icon-btn sm" data-admin="catchDelete" data-id="${pid}">🗑️</button>

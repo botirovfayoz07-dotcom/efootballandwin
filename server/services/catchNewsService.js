@@ -32,8 +32,8 @@ async function saveSettings(input = {}) {
   const src = input.byPlayer && typeof input.byPlayer === 'object' ? input.byPlayer : {};
   for (const [playerId, text] of Object.entries(src)) {
     if (!mongoose.isValidObjectId(playerId)) continue;
-    const clean = trimText(text);
-    if (clean) byPlayer[playerId] = clean;
+    // Admin belgilagan o'yinchi saqlanadi; matn bo'sh bo'lsa umumiy matn ishlatiladi
+    byPlayer[playerId] = trimText(text);
   }
   await Settings.updateOne(
     { key: KEY },
@@ -53,7 +53,8 @@ function displayName(user) {
 }
 
 /**
- * Tranzaksiya ichida (session bilan) har bir ushlangan o'yinchi uchun yangilik yaratadi.
+ * Tranzaksiya ichida (session bilan) admin belgilagan o'yinchilar ushlanganda yangilik yaratadi.
+ * Belgilanmagan o'yinchilar uchun hech narsa yuborilmaydi.
  * Qaytaradi: yaratilgan yangiliklarning id'lari. Yuborish publish() orqali tranzaksiya tugagach boshlanadi.
  */
 async function createForCatches({ session, user, players = [] }) {
@@ -62,7 +63,10 @@ async function createForCatches({ session, user, players = [] }) {
   const ids = [];
   for (const player of players) {
     if (!player) continue;
-    const template = settings.byPlayer[String(player._id)] || settings.defaultText;
+    // Faqat admin belgilagan o'yinchilar uchun yangilik yaratiladi
+    const id = String(player._id);
+    if (!Object.prototype.hasOwnProperty.call(settings.byPlayer, id)) continue;
+    const template = settings.byPlayer[id] || settings.defaultText;
     const vars = {
       user: displayName(user),
       player: player.name,
