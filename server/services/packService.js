@@ -203,7 +203,7 @@ async function openPack({ userId, packId, useBonus, count = 1, idempotencyKey })
       const drops = await pickDrops(pack, user._id, count, session);
       const owned = await OwnedPlayer.create(
         drops.map((p) => ({ owner: user._id, player: p._id, source: useBonus ? 'bonus' : 'pack', sourceRef: String(pack._id) })),
-        { session }
+        { session, ordered: true } // tranzaksiyada bir nechta hujjat: ordered shart (aks holda MongooseError)
       );
       await user.save({ session });
       await recalcUsers([user._id], session);
