@@ -107,14 +107,63 @@ async function hydrateAvatars() {
 }
 
 // O'yinchi kartasi: rasm butun kartani egallaydi
+// Karta ma'lumoti: uzoq bosilganda ochiladi (oddiy bosish tanlash tugmalariga tegmaydi)
+const PCACHE = new Map();
+let pseq = 0;
+function cacheCard(p) {
+  if (PCACHE.size > 500) PCACHE.clear();
+  const k = `p${++pseq}`;
+  PCACHE.set(k, p);
+  return k;
+}
+
 function miniCard(p) {
-  return `<div class="pcard ${tier(p.rating)}">
+  return `<div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     <span class="pc-rating">${p.rating}</span>
     <span class="pc-pos">${esc(p.position)}</span>
-    <div class="pc-info"><div class="pc-name">${esc(p.name)}</div></div>
   </div>`;
 }
+
+function openPlayerInfo(p) {
+  openSheet(`<div class="sheet-head">
+      <div class="pinfo-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : `<div class="pinfo-letter">${letter(p.name)}</div>`}</div>
+      <h3>${esc(p.name)}</h3>
+    </div>
+    <div class="pinfo-grid">
+      <div><small>Reyting</small><b>${p.rating}</b></div>
+      <div><small>Pozitsiya</small><b>${esc(p.position || '—')}</b></div>
+      <div><small>Klub</small><b>${esc(p.club || '—')}</b></div>
+      <div><small>Davlat</small><b>${esc(p.country || '—')}</b></div>
+      <div><small>Kod</small><b>#${esc(String(p.code || '—'))}</b></div>
+      <div><small>Kategoriya</small><b>${esc(p.category || '—')}</b></div>
+    </div>`);
+}
+
+// Uzoq bosish (~0.45 s): karta ma'lumoti ochiladi, keyingi "click" e'tiborsiz qoldiriladi
+let pressTimer = null;
+let pressFired = false;
+document.addEventListener('pointerdown', (e) => {
+  pressFired = false;
+  clearTimeout(pressTimer);
+  const card = e.target.closest?.('.pcard[data-pkey]');
+  if (!card) return;
+  pressTimer = setTimeout(() => {
+    const p = PCACHE.get(card.dataset.pkey);
+    if (!p) return;
+    pressFired = true;
+    tg?.HapticFeedback?.impactOccurred?.('medium');
+    openPlayerInfo(p);
+  }, 450);
+}, true);
+['pointerup', 'pointermove', 'pointerleave', 'pointercancel'].forEach((ev) =>
+  document.addEventListener(ev, () => clearTimeout(pressTimer), true));
+document.addEventListener('click', (e) => {
+  if (!pressFired) return;
+  pressFired = false;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
 
 function bigCard(p) {
   return `<div class="pcard gold">

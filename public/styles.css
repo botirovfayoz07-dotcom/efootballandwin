@@ -128,6 +128,13 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .rank-pts { color: var(--gold-2); font-variant-numeric: tabular-nums; }
 
 /* Sheet (modal) */
+.pinfo-art { width: 150px; height: 150px; border-radius: 16px; overflow: hidden; border: 2px solid var(--gold); background: rgba(0,0,0,.3); display: flex; align-items: center; justify-content: center; }
+.pinfo-art img { width: 100%; height: 100%; object-fit: cover; }
+.pinfo-letter { font-size: 56px; font-weight: 900; color: var(--gold); }
+.pinfo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.pinfo-grid > div { background: rgba(0,0,0,.25); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.pinfo-grid small { font-size: 11px; opacity: .7; }
+.pinfo-grid b { font-size: 15px; }
 .sheet-root { position: fixed; inset: 0; z-index: 50; }
 .sheet-root[hidden] { display: none; }
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
