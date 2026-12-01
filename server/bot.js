@@ -1,6 +1,7 @@
 const { Telegraf, Markup } = require('telegraf');
 const { handleReferral, getReferralReward } = require('./services/referralService');
 const User = require('./models/User');
+const { withUpsertRetry } = require('./utils/upsertRetry');
 const { getStartValues, startBonusPacks } = require('./services/generalSettings');
 const ProcessedUpdate = require('./models/ProcessedUpdate');
 const Settings = require('./models/Settings');
@@ -54,14 +55,14 @@ function createBot() {
     // Referraldan keyin bajariladi, chunki referral "yangi user" tekshiruvini talab qiladi.
     try {
       const start = await getStartValues();
-      await User.updateOne(
+      await withUpsertRetry(() => User.updateOne(
         { telegramId: ctx.from.id },
         {
           $set: { username: ctx.from.username || '', firstName: ctx.from.first_name || '', lastName: ctx.from.last_name || '' },
           $setOnInsert: { telegramId: ctx.from.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
         },
         { upsert: true }
-      );
+      ));
     } catch (err) {
       console.error('Start: user yaratishda xato:', err.message);
     }

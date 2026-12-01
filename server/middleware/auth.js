@@ -2,6 +2,7 @@ const User = require('../models/User');
 const { getStartValues, startBonusPacks } = require('../services/generalSettings');
 const { verifyInitData } = require('../utils/telegramAuth');
 const { asyncHandler } = require('../utils/asyncHandler');
+const { withUpsertRetry } = require('../utils/upsertRetry');
 
 const BLOCKED_MSG = "Hisobingiz bloklangan. Administrator bilan bog'laning.";
 
@@ -45,7 +46,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
   }
 
   lastWrite.set(tg.id, now);
-  const user = await User.findOneAndUpdate(
+  const user = await withUpsertRetry(() => User.findOneAndUpdate(
     { telegramId: tg.id },
     {
       $set: {
@@ -58,7 +59,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
       $setOnInsert: { telegramId: tg.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
+  ));
 
   if (user.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
   req.user = user;
