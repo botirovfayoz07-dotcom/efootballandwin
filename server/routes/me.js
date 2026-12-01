@@ -1,5 +1,6 @@
 const express = require('express');
 const User = require('../models/User');
+const Pack = require('../models/Pack');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
@@ -14,8 +15,19 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
     OwnedPlayer.countDocuments({ owner: req.user._id }),
     User.countDocuments({ referredBy: req.user._id }),
   ]);
+  // Bepul (admin bergan) packlar: kategoriya bo'yicha soni — Draw va bo'limlardagi qizil belgilar uchun
+  const bonusRows = (req.user.bonusPacks || []).filter((b) => b.quantity > 0);
+  const packDocs = bonusRows.length
+    ? await Pack.find({ _id: { $in: bonusRows.map((b) => b.pack) } }).select('category').lean()
+    : [];
+  const catOf = new Map(packDocs.map((p) => [String(p._id), p.category]));
+  const bonusByCategory = {};
+  for (const b of bonusRows) {
+    const cat = catOf.get(String(b.pack));
+    if (cat) bonusByCategory[cat] = (bonusByCategory[cat] || 0) + b.quantity;
+  }
   const user = serializeUser(req.user);
-  res.json({ ...user, ownedCount, invited, lineupSize: LINEUP_SIZE, lineupActive: lineupIsValid(req.user.lineup) });
+  res.json({ ...user, ownedCount, invited, bonusByCategory, lineupSize: LINEUP_SIZE, lineupActive: lineupIsValid(req.user.lineup) });
 }));
 
 // Har qanday login qilgan user boshqa userning avatarini ko'ra oladi (reyting uchun)

@@ -251,6 +251,11 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 /* Burchak tugmalari: aniq ko'rinadigan, matnli chip */
 .corner-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 20px; color: #fff; background: rgba(255,214,90,.14); border: 1px solid var(--gold); border-radius: 12px; cursor: pointer; }
 .corner-btn .corner-label { font-size: 14px; font-weight: 800; white-space: nowrap; }
+/* Bepul pack belgisi: bo'lim kartasining yuqori o'ng burchagida qizil doira */
+.sec-card { position: relative; }
+.sec-dot { position: absolute; top: 8px; right: 8px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #e53935; color: #fff; font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+/* Kuchaytirgich (training) belgisi: kartaning yuqori o'ng burchagida */
+.pc-boost { position: absolute; top: 6px; right: 6px; z-index: 3; background: #2ecc71; color: #06210f; font-size: 12px; font-weight: 900; padding: 1px 6px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
 .gp-profile { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .online-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .sub-chips { margin-top: -6px; }

@@ -35,7 +35,22 @@ async function api(path, { method = 'GET', body, key } = {}) {
   return data;
 }
 
-const refreshMe = async () => (state.me = await api('/me'));
+const refreshMe = async () => {
+  state.me = await api('/me');
+  applyDrawBadge();
+  return state.me;
+};
+
+// Bepul packlar soni kategoriya bo'yicha (Draw tabidagi va bo'limlardagi qizil belgilar)
+const bonusCount = (cats) => cats.reduce((n, c) => n + ((state.me?.bonusByCategory || {})[c] || 0), 0);
+const bonusDot = (n) => (n > 0 ? `<span class="sec-dot">${n}</span>` : '');
+function applyDrawBadge() {
+  const n = bonusCount(['box', 'icon', 'potw', 'selection']);
+  document.querySelectorAll('.draw-badge').forEach((b) => {
+    b.textContent = n > 99 ? '99+' : String(n);
+    b.hidden = !(n > 0);
+  });
+}
 
 // Yuqoridagi balans: coin va oltin coin
 const balancePill = () => `<span class="coin-pill">🪙 ${state.me.coins} · 🥇 ${state.me.goldCoins ?? 0}</span>`;
@@ -120,6 +135,7 @@ function cacheCard(p) {
 function miniCard(p) {
   return `<div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+    ${p.boost ? `<span class="pc-boost">+${p.boost}</span>` : ''}
   </div>`;
 }
 
@@ -129,7 +145,7 @@ function openPlayerInfo(p) {
       <h3>${esc(p.name)}</h3>
     </div>
     <div class="pinfo-grid">
-      <div><small>Reyting</small><b>${p.rating}</b></div>
+      <div><small>Reyting</small><b>${p.boost ? `${p.baseRating ?? p.rating - p.boost}+${p.boost}` : p.rating}</b></div>
       <div><small>Pozitsiya</small><b>${esc(p.position || '—')}</b></div>
       <div><small>Klub</small><b>${esc(p.club || '—')}</b></div>
       <div><small>Davlat</small><b>${esc(p.country || '—')}</b></div>
@@ -186,10 +202,10 @@ async function renderProfile() {
       <div><b>${me.invited || 0}</b><span>Taklif qilgan</span></div>
     </section>
     <section class="sections">
-      <button class="sec-card" data-action="section" data-id="box">
+      <button class="sec-card" data-action="section" data-id="box">${bonusDot(bonusCount(['box']))}
         <span class="sec-ico">📦</span><b>Standard Players Pack</b><small>Coin bilan oching</small>
       </button>
-      <button class="sec-card icons" data-action="special">
+      <button class="sec-card icons" data-action="special">${bonusDot(bonusCount(['icon', 'potw', 'selection']))}
         <span class="sec-ico">⭐</span><b>Special Players Pack</b><small>Gold coin bilan oching</small>
       </button>
       <button class="sec-card upgrade" data-action="section" data-id="upgrade">

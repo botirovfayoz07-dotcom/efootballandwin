@@ -29,12 +29,20 @@ async function listOwned(userId) {
   const owned = await OwnedPlayer.find({ owner: userId }).sort({ createdAt: -1 }).populate('player').lean();
   return owned
     .filter((o) => o.player)
-    .map((o) => ({
-      ownedId: String(o._id),
-      acquiredFrom: o.source,
-      boost: o.ratingBonus || 0,
-      player: serializePlayer({ ...o.player, rating: o.player.rating + (o.ratingBonus || 0) }),
-    }));
+    .map((o) => {
+      const bonus = o.ratingBonus || 0;
+      return {
+        ownedId: String(o._id),
+        acquiredFrom: o.source,
+        boost: bonus,
+        // reyting = bazaviy + boost; karta "80+1" ko'rinishi uchun bazaviy va boost alohida ham ketadi
+        player: {
+          ...serializePlayer({ ...o.player, rating: o.player.rating + bonus }),
+          baseRating: o.player.rating,
+          boost: bonus,
+        },
+      };
+    });
 }
 
 async function getClub(userId) {

@@ -51,7 +51,6 @@ async function renderUpgrade() {
       ${club.players.map((o) => `
         <div class="pick" data-boost="pick" data-owned="${o.ownedId}">
           ${miniCard(o.player)}
-          ${o.boost ? `<span class="boost-badge">+${o.boost}</span>` : ''}
         </div>`).join('') || '<div class="empty" style="grid-column:1/-1">Sizda o\'yinchi yo\'q</div>'}
     </div>`);
 }
