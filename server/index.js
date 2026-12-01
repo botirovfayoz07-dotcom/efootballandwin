@@ -69,8 +69,30 @@ async function syncAllIndexes() {
   }
 }
 
+// Kodda yo'q, eski versiyadan qolgan indekslar (users.referralCode_1 — unique, lekin maydon null bo'lishi mumkin).
+// Ular ikkinchi foydalanuvchini yaratishni buzadi, shuning uchun startda o'chiriladi.
+const STALE_INDEXES = { users: ['referralCode_1'] };
+
+async function dropStaleIndexes() {
+  for (const [collName, names] of Object.entries(STALE_INDEXES)) {
+    try {
+      const coll = mongoose.connection.collection(collName);
+      const existing = (await coll.indexes()).map((i) => i.name);
+      for (const name of names) {
+        if (existing.includes(name)) {
+          await coll.dropIndex(name);
+          console.log(`Eski indeks o'chirildi: ${collName}.${name}`);
+        }
+      }
+    } catch (err) {
+      console.error(`Eski indeksni o'chirishda xato (${collName}):`, err.message);
+    }
+  }
+}
+
 (async () => {
   await mongoose.connect(process.env.MONGODB_URI);
+  await dropStaleIndexes();
   await syncAllIndexes();
   await require('./services/configService').ensureDefaults();
   console.log(`MongoDB ulandi · versiya ${BUILD.version} (rasm havolalari: ${BUILD.mediaLinks ? 'yoqilgan' : 'o‘chiq'})`);
