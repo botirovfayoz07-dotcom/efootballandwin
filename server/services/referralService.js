@@ -38,18 +38,22 @@ async function saveReferralSettings(body) {
 }
 
 /**
- * Yangi user taklif havolasi orqali botga /start bosganda chaqiriladi.
- * Faqat yangi userlar uchun ishlaydi: mavjud user qayta taklif bilan coin bermaydi.
- * Har bir invitee uchun bir marta (idempotency kaliti telegramId bo'yicha).
+ * Taklif mukofotini yakunlaydi. Invitee /start bosganda yangi user sifatida pendingReferrerTg bilan saqlanadi.
+ * Mukofot faqat invitee majburiy kanalga obuna bo'lgandan keyin (yoki kanal o'chiq bo'lsa darhol) beriladi.
+ * Obuna bo'lmagan invitee taklif sifatida hisoblanmaydi. Har bir invitee uchun bir marta.
  */
-async function handleReferral({ inviteeTg, referrerTg }) {
-  if (!referrerTg || inviteeTg === referrerTg) return null;
+async function finalizeReferral(inviteeTg) {
+  const invitee = await User.findOne({ telegramId: inviteeTg, pendingReferrerTg: { $ne: null } })
+    .select('_id pendingReferrerTg referredBy')
+    .lean();
+  if (!invitee || invitee.referredBy) return null;
 
-  const alreadyKnown = await User.exists({ telegramId: inviteeTg });
-  if (alreadyKnown) return null;
-
-  const referrer = await User.findOne({ telegramId: referrerTg }).lean();
-  if (!referrer) return null;
+  const referrerTg = invitee.pendingReferrerTg;
+  const referrer = referrerTg !== inviteeTg ? await User.findOne({ telegramId: referrerTg }).lean() : null;
+  if (!referrer) {
+    await User.updateOne({ _id: invitee._id }, { $set: { pendingReferrerTg: null } });
+    return null;
+  }
 
   const reward = await getReferralReward();
   const maxPerUser = await getReferralMax();
@@ -59,25 +63,42 @@ async function handleReferral({ inviteeTg, referrerTg }) {
     type: 'referral_reward',
     userId: referrer._id,
     run: async (session) => {
-      const start = await getStartValues();
-      await User.create(
-        [{ telegramId: inviteeTg, referredBy: referrer._id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) }],
+      const moved = await User.updateOne(
+        { _id: invitee._id, referredBy: null },
+        { $set: { referredBy: referrer._id, pendingReferrerTg: null } },
         { session }
       );
+      if (!moved.modifiedCount) {
+        return {
+          coinsDelta: 0,
+          meta: { inviteeTg, referrerTg, currency: 'gold', amount: 0 },
+          result: { rewarded: false, referrerTg, referrerId: String(referrer._id), amount: 0 },
+        };
+      }
       // Chegaradan oshgan takliflar kuzatiladi (referredBy), lekin mukofot berilmaydi
-      const invitedIncludingThis = await User.countDocuments({ referredBy: referrer._id }).session(session);
-      const giveReward = reward > 0 && (maxPerUser === 0 || invitedIncludingThis - 1 < maxPerUser);
+      const invitedCount = await User.countDocuments({ referredBy: referrer._id }).session(session);
+      const giveReward = reward > 0 && (maxPerUser === 0 || invitedCount - 1 < maxPerUser);
       if (giveReward) {
         await User.updateOne({ _id: referrer._id }, { $inc: { goldCoins: reward } }, { session });
       }
-
       return {
         coinsDelta: 0,
         meta: { inviteeTg, referrerTg, currency: 'gold', amount: giveReward ? reward : 0 },
-        result: { rewarded: giveReward, referrerId: String(referrer._id), amount: giveReward ? reward : 0 },
+        result: { rewarded: giveReward, referrerTg, referrerId: String(referrer._id), amount: giveReward ? reward : 0 },
       };
     },
   });
 }
 
-module.exports = { handleReferral, getReferralReward, getReferralSettings, saveReferralSettings };
+// Mukofotni yakunlaydi va taklif qilgan do'stga xabar yuboradi (telegram bo'lsa)
+async function applyReferralAndNotify(inviteeTg, telegram) {
+  const r = await finalizeReferral(inviteeTg);
+  if (r?.rewarded && telegram) {
+    await telegram
+      .sendMessage(r.referrerTg, `🎉 Do'stingiz klubga qo'shildi! Sizga ${r.amount} oltin coin berildi.`)
+      .catch(() => {});
+  }
+  return r;
+}
+
+module.exports = { finalizeReferral, applyReferralAndNotify, getReferralReward, getReferralSettings, saveReferralSettings };

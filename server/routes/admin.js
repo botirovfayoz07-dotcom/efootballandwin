@@ -17,6 +17,15 @@ const generalSettings = require('../services/generalSettings');
 const pointsService = require('../services/pointsService');
 const newsBroadcast = require('../services/newsBroadcastService');
 const catchNewsService = require('../services/catchNewsService');
+const subscriptionService = require('../services/subscriptionService');
+
+router.get('/subscription-settings', asyncHandler(async (req, res) => {
+  res.json(await subscriptionService.getSettings());
+}));
+
+router.put('/subscription-settings', asyncHandler(async (req, res) => {
+  res.json(await subscriptionService.saveSettings(req.body || {}));
+}));
 const notify = require('../services/notifyService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');

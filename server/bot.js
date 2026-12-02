@@ -1,7 +1,8 @@
 const { Telegraf, Markup } = require('telegraf');
-const { handleReferral, getReferralReward } = require('./services/referralService');
+const { applyReferralAndNotify, getReferralReward } = require('./services/referralService');
 const User = require('./models/User');
 const { withUpsertRetry } = require('./utils/upsertRetry');
+const subscriptionService = require('./services/subscriptionService');
 const { getStartValues, startBonusPacks } = require('./services/generalSettings');
 const ProcessedUpdate = require('./models/ProcessedUpdate');
 const Settings = require('./models/Settings');
@@ -33,38 +34,34 @@ function createBot() {
   });
 
   bot.start(async (ctx) => {
-    // Taklif havolasi orqali kirgan bo'lsa: /start ref_<taklif qilganning telegramId>
+    // Taklif havolasi: /start ref_<taklif qilganning telegramId>. Faqat yangi user uchun saqlanadi
+    // (pendingReferrerTg); mukofot kanal obunasidan keyin hisoblanadi.
     const match = (ctx.startPayload || '').match(/^ref_(\d+)$/);
-    if (match) {
-      const referrerTg = Number(match[1]);
-      try {
-        const result = await handleReferral({ inviteeTg: ctx.from.id, referrerTg });
-        if (result?.rewarded) {
-          await ctx.telegram.sendMessage(
-            referrerTg,
-            `🎉 Do'stingiz klubga qo'shildi! Sizga ${result.amount} oltin coin berildi.`
-          ).catch(() => {});
-        }
-      } catch (err) {
-        console.error('Referral xatosi:', err.message);
-      }
-    }
+    const referrerTg = match ? Number(match[1]) : null;
 
     // /start: foydalanuvchini bazada yaratish yoki mavjudini saqlash.
-    // Referral allaqachon yaratgan bo'lsa, $setOnInsert hech narsani o'zgartirmaydi.
-    // Referraldan keyin bajariladi, chunki referral "yangi user" tekshiruvini talab qiladi.
+    // Mavjud user uchun $setOnInsert hech narsani o'zgartirmaydi (taklif faqat yangi userga bog'lanadi).
     try {
       const start = await getStartValues();
+      const setOnInsert = { telegramId: ctx.from.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) };
+      if (referrerTg && referrerTg !== ctx.from.id) setOnInsert.pendingReferrerTg = referrerTg;
       await withUpsertRetry(() => User.updateOne(
         { telegramId: ctx.from.id },
         {
           $set: { username: ctx.from.username || '', firstName: ctx.from.first_name || '', lastName: ctx.from.last_name || '' },
-          $setOnInsert: { telegramId: ctx.from.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
+          $setOnInsert: setOnInsert,
         },
         { upsert: true }
       ));
     } catch (err) {
       console.error('Start: user yaratishda xato:', err.message);
+    }
+
+    // Kanal obunasi yo'q bo'lsa, taklif mukofoti mini appda obuna bo'lgach hisoblanadi
+    if (await subscriptionService.isSubscribed(ctx.from.id)) {
+      await applyReferralAndNotify(ctx.from.id, ctx.telegram).catch((err) =>
+        console.error('Referral xatosi:', err.message)
+      );
     }
 
     // Xush kelibsiz xabari: ilovaga kirish (inline) tugmasi + do'stlarga taklif havolasi bitta xabarda.
@@ -151,6 +148,7 @@ async function acquirePollingLock() {
 
 async function startBot(app, { webhookPath = '/tg-webhook' } = {}) {
   const b = createBot();
+  subscriptionService.attachTelegram(b.telegram);
   const webhookUrl = resolveWebhookUrl();
 
   if (webhookUrl) {

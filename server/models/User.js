@@ -18,7 +18,8 @@ const userSchema = new Schema(
     bonusPoints: { type: Number, default: 0 }, // admin bergan qo'shimcha ball
     matchPoints: { type: Number, default: 0 }, // match natijalari uchun ballar (g'alaba/mag'lubiyat)
     rankedMatchCount: { type: Number, default: 0 }, // reytingga yozilgan penalti o'yinlari soni (limit uchun)
-    referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan
+    referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null }, // kim taklif qilgan (mukofot berilgandan keyin)
+    pendingReferrerTg: { type: Number, default: null }, // taklif qilgan telegramId; kanal obunasi bo'lgach hisoblanadi
     manager: { type: Schema.Types.ObjectId, ref: 'Manager', default: null },
     matchStats: {
       played: { type: Number, default: 0 },

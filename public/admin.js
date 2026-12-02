@@ -12,6 +12,7 @@ const SECTIONS = {
   news: 'Yangiliklar',
   reset: 'Reset',
   rating: 'Reyting',
+  subscription: 'Kanal obunasi',
 };
 
 const adminBody = () => document.getElementById('adminBody');
@@ -61,7 +62,7 @@ function readForm(form) {
 const ADMIN_GROUPS = [
   ['Database', ['players', 'clubs', 'countries']],
   ['Packlar', ['packs']],
-  ['Foydalanuvchilar', ['users', 'reset']],
+  ['Foydalanuvchilar', ['users', 'reset', 'subscription']],
   ['Shop', ['market', 'coins', 'payments', 'boosts']],
   ['News', ['news']],
   ['Taktics', ['formations', 'managers']],

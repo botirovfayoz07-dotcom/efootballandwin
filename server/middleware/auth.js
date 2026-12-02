@@ -3,6 +3,29 @@ const { getStartValues, startBonusPacks } = require('../services/generalSettings
 const { verifyInitData } = require('../utils/telegramAuth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { withUpsertRetry } = require('../utils/upsertRetry');
+const subscriptionService = require('../services/subscriptionService');
+const { applyReferralAndNotify } = require('../services/referralService');
+
+// Taklif mukofoti kutilayotgan bo'lsa (user kanal obunasidan o'tgach), fonda hisoblaydi
+function applyPendingReferral(user, tg) {
+  if (!user?.pendingReferrerTg) return;
+  applyReferralAndNotify(tg.id, subscriptionService.getTelegram()).catch((err) =>
+    console.error('Taklif mukofotini hisoblashda xato:', err.message)
+  );
+}
+
+// Majburiy kanal obunasi: obuna bo'lmagan foydalanuvchiga ilova ochilmaydi (adminlar bundan mustasno)
+async function subscriptionBlock(tg, role, res) {
+  if (role === 'admin') return false;
+  if (await subscriptionService.isSubscribed(tg.id)) return false;
+  const s = await subscriptionService.getSettings();
+  res.status(403).json({
+    error: "Ilovadan foydalanish uchun kanalimizga obuna bo'ling",
+    code: 'SUBSCRIPTION_REQUIRED',
+    link: s.link,
+  });
+  return true;
+}
 
 const BLOCKED_MSG = "Hisobingiz bloklangan. Administrator bilan bog'laning.";
 
@@ -40,6 +63,8 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     if (existing) {
       existing.role = role; // faqat xotirada; env o'zgarishi darhol ta'sir qiladi
       if (existing.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
+      if (await subscriptionBlock(tg, role, res)) return;
+      applyPendingReferral(existing, tg);
       req.user = existing;
       return next();
     }
@@ -62,6 +87,8 @@ const requireAuth = asyncHandler(async (req, res, next) => {
   ));
 
   if (user.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
+  if (await subscriptionBlock(tg, role, res)) return;
+  applyPendingReferral(user, tg);
   req.user = user;
   next();
 });

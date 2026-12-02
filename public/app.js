@@ -31,8 +31,29 @@ async function api(path, { method = 'GET', body, key } = {}) {
   if (key) headers['Idempotency-Key'] = key;
   const res = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && data.code === 'SUBSCRIPTION_REQUIRED') {
+    showSubscriptionGate(data.link);
+    throw new Error(data.error);
+  }
   if (!res.ok) throw new Error(data.error || `Xatolik: ${res.status}`);
   return data;
+}
+
+// Kanal obunasi yo'q bo'lsa: ilova ustida to'siq. "Tekshirish" — qayta yuklaydi.
+function showSubscriptionGate(link) {
+  if (document.getElementById('subGate')) return;
+  const gate = document.createElement('div');
+  gate.id = 'subGate';
+  gate.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:rgba(6,20,12,.97);color:#fff;text-align:center;font-family:inherit';
+  gate.innerHTML = `
+    <div style="font-size:48px">📢</div>
+    <div style="font-size:18px;font-weight:700">Ilovadan foydalanish uchun kanalga obuna bo'ling</div>
+    <div style="opacity:.8;font-size:14px">Obuna bo'lgach, "Tekshirish" tugmasini bosing.</div>
+    <button id="subJoin" style="padding:12px 24px;border-radius:12px;border:0;background:#f5c542;color:#222;font-weight:700;font-size:15px;width:100%;max-width:280px">📢 Kanalga obuna bo'lish</button>
+    <button id="subRecheck" style="padding:12px 24px;border-radius:12px;border:1px solid #f5c542;background:transparent;color:#f5c542;font-weight:700;font-size:15px;width:100%;max-width:280px">✅ Tekshirish</button>`;
+  document.body.appendChild(gate);
+  document.getElementById('subJoin').onclick = () => { if (link) openLink(link); };
+  document.getElementById('subRecheck').onclick = () => location.reload();
 }
 
 const refreshMe = async () => {
