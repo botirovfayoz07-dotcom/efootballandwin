@@ -19,13 +19,6 @@ const newsBroadcast = require('../services/newsBroadcastService');
 const catchNewsService = require('../services/catchNewsService');
 const subscriptionService = require('../services/subscriptionService');
 
-router.get('/subscription-settings', asyncHandler(async (req, res) => {
-  res.json(await subscriptionService.getSettings());
-}));
-
-router.put('/subscription-settings', asyncHandler(async (req, res) => {
-  res.json(await subscriptionService.saveSettings(req.body || {}));
-}));
 const notify = require('../services/notifyService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
@@ -33,8 +26,18 @@ const { AppError } = require('../errors');
 const admin = require('../services/adminService');
 const { serializePlayer } = require('../services/serializers');
 
+
 const router = express.Router();
+
 router.use(requireAuth, requireAdmin);
+
+router.get('/subscription-settings', asyncHandler(async (req, res) => {
+  res.json(await subscriptionService.getSettings());
+}));
+
+router.put('/subscription-settings', asyncHandler(async (req, res) => {
+  res.json(await subscriptionService.saveSettings(req.body || {}));
+}));
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
