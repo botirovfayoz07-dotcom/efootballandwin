@@ -16,6 +16,15 @@ const playerSchema = new Schema(
     rating: { type: Number, required: true, min: 1, max: 120 },
     price: { type: Number, required: true, min: 0 },
     mood: { type: String, enum: MOODS, default: 'Normal' },
+    // eFootball statistikasi (0–99). Kalitlar Mongo uchun nuqtasiz (att.awareness -> attAwareness)
+    stats: {
+      attAwareness: Number, ballControl: Number, dribbling: Number, tightPossession: Number,
+      lowPass: Number, loftedPass: Number, finishing: Number, heading: Number, setPieceTaking: Number,
+      curl: Number, speed: Number, acceleration: Number, kickingPower: Number, jumping: Number,
+      physicalContact: Number, balance: Number, stamina: Number, defAwareness: Number, defEngage: Number,
+      tackling: Number, aggression: Number, gkAwareness: Number, gkCatching: Number, gkParrying: Number,
+      gkReflexes: Number, gkReach: Number,
+    },
     category: { type: String, enum: PACK_CATEGORIES, required: true },
     isActive: { type: Boolean, default: true, index: true },
   },

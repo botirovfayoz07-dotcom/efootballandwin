@@ -103,6 +103,7 @@ function createBot() {
     console.error(`Bot xatosi (update ${ctx.update.update_id}):`, err);
   });
 
+  require('./services/botPlayerWizard').attach(bot, Markup); // admin: /newplayer (kanal posti orqali)
   return bot;
 }
 
