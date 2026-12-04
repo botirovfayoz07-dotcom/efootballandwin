@@ -134,6 +134,7 @@ function playerForm(p = {}) {
   openSheet(`
     <h3>${p.id ? "O'yinchini tahrirlash" : "Yangi o'yinchi"}</h3>
     <form class="admin-form" data-admin-form="player" data-id="${p.id || ''}">
+      ${!p.id ? field('channelUrl', "Kanal posti havolasi (bo'lsa, ism, reyting, statistika, pozitsiya, narx va rasm kanaldan olinadi)", '') : ''}
       ${field('name', 'Ism', p.name)}
       ${nameSelect('club', 'Klub', (ADMIN.data.clubs || []).map((c) => c.name), p.club)}
       ${nameSelect('country', 'Davlat', (ADMIN.data.countries || []).map((c) => c.name), p.country)}
@@ -464,7 +465,12 @@ const FORMS = {
   async player(form, id) {
     const body = readForm(form);
     if (id) await api(`/admin/players/${id}`, { method: 'PUT', body });
-    else await api('/admin/players', { method: 'POST', body });
+    else if (body.channelUrl) {
+      await api('/admin/players/from-channel', {
+        method: 'POST',
+        body: { url: body.channelUrl, club: body.club, country: body.country, category: body.category },
+      });
+    } else await api('/admin/players', { method: 'POST', body });
     toast('Saqlandi ✅');
     closeSheet();
     reload();

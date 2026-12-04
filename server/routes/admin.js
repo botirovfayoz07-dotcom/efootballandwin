@@ -25,6 +25,9 @@ const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/aut
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
 const admin = require('../services/adminService');
+const ChannelPost = require('../models/ChannelPost');
+const { parsePostText, parsePostUrl } = require('../services/botPlayerWizard');
+const { PACK_CATEGORIES } = require('../utils/categories');
 const { serializePlayer } = require('../services/serializers');
 
 
@@ -90,6 +93,37 @@ router.get('/players', asyncHandler(async (req, res) => {
   const q = req.query.category ? { category: req.query.category } : {};
   const players = await Player.find(q).sort({ code: 1 }).lean();
   res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
+}));
+
+// Kanal posti havolasi orqali yaratish: ism, reyting, statistika, pozitsiya, narx va rasm postdan olinadi
+router.post('/players/from-channel', asyncHandler(async (req, res) => {
+  const { url, club, country, category } = req.body || {};
+  const ref = parsePostUrl(String(url || '').trim());
+  if (!ref) throw new AppError(400, "Kanal havolasi noto'g'ri. Masalan: https://t.me/c/1234567890/42");
+  const post = await ChannelPost.findOne(
+    ref.chatId ? { chatId: ref.chatId, messageId: ref.messageId } : { chatUsername: ref.chatUsername, messageId: ref.messageId }
+  ).lean();
+  if (!post) throw new AppError(404, "Bu post topilmadi. Bot kanalda admin bo'lishi va post bot ulangandan keyin yuborilgan bo'lishi kerak");
+  if (!post.photoFileId) throw new AppError(400, "Postda rasm yo'q");
+  const parsed = parsePostText(post.text);
+  if (parsed.error) throw new AppError(400, `Postni o'qib bo'lmadi: ${parsed.error}`);
+  if (!String(club || '').trim()) throw new AppError(400, 'Klubni tanlang');
+  if (!String(country || '').trim()) throw new AppError(400, 'Davlatni tanlang');
+  if (!PACK_CATEGORIES.includes(category)) throw new AppError(400, "Turi noto'g'ri");
+  const code = await admin.nextPlayerCode();
+  const player = await Player.create({
+    code,
+    name: parsed.name,
+    rating: parsed.rating,
+    position: parsed.position,
+    price: parsed.price,
+    stats: parsed.stats,
+    photoUrl: `tg:${post.photoFileId}`,
+    club: String(club).trim().slice(0, 60),
+    country: String(country).trim().slice(0, 60),
+    category,
+  });
+  res.status(201).json(serializePlayer(player));
 }));
 
 router.post('/players', asyncHandler(async (req, res) => {
