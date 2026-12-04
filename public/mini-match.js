@@ -2,6 +2,7 @@
 let MM_TIMER = null;
 let MM_PLAY = null;
 let MM_CURRENT = null;
+const MM_SEEN = {}; // matchId -> ko'rsatilgan voqealar soni (qayta ochganda animatsiya takrorlanmasin)
 const MM_TACTICS = [['normal', 'Normal'], ['attack', 'Hujum'], ['defense', 'Himoya']];
 
 function mmStop() {
@@ -120,8 +121,15 @@ function renderMatch(m, root) {
     }
     return;
   }
+  const seenKey = m.id;
+  const showStatic = (events) => {
+    const log = root.querySelector('#mmLog');
+    if (log) log.innerHTML = events.slice().reverse().map((e) => eventText(e, names)).filter(Boolean).map((t) => `<div>${t}</div>`).join('');
+  };
   if (m.status === 'finished') {
     const r = m.result;
+    const seen = MM_SEEN[seenKey] ?? r.events.length;
+    MM_SEEN[seenKey] = r.events.length;
     const p = r.penaltyScore ? ` (pen. ${r.penaltyScore.join(':')})` : '';
     root.innerHTML = `
       <div class="mm-head">🏁 Yakun</div>
@@ -129,7 +137,8 @@ function renderMatch(m, root) {
       <div class="mm-minute" id="mmMinute">${r.decidedBy === 'penalties' ? 'Penaltilar' : r.decidedBy === 'extra_time' ? 'Extra vaqt' : 'Asosiy vaqt'}</div>
       ${teams ? pitchHtml(teams) : ''}
       <div class="mm-log" id="mmLog"></div>`;
-    playEvents(r.events, names, root);
+    showStatic(r.events.slice(0, seen));
+    playEvents(r.events.slice(seen), names, root);
     return;
   }
 
@@ -143,9 +152,12 @@ function renderMatch(m, root) {
     <div class="mm-timer" id="mmTimer">${m.ready[m.mySide] ? '⏳ Raqib kutilmoqda' : `⏱ Qaror uchun ${deadlineLeft} soniya`}</div>
     ${m.ready[m.mySide] ? '' : decisionHtml(m, teams)}
     <div class="mm-log" id="mmLog"></div>`;
-  // Voqealar (oldingi to'xtashgacha) — animatsiya bilan
-  const shown = m.pause.events.slice(-12);
-  playEvents(shown, names, root);
+  // Voqealar: yangilari animatsiya bilan, avval ko'rilganlari ro'yxatda turadi
+  const all = m.pause.events;
+  const seen = MM_SEEN[seenKey] ?? all.length;
+  MM_SEEN[seenKey] = all.length;
+  showStatic(all.slice(0, seen));
+  playEvents(all.slice(seen), names, root);
   if (!m.ready[m.mySide]) bindDecision(m, root);
 }
 

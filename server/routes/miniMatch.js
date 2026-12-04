@@ -6,6 +6,11 @@ const miniMatch = require('../services/miniMatchService');
 const router = express.Router();
 router.use(requireAuth);
 
+// Mening tugagan o'yinlarim
+router.get('/history', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.history(req.user._id));
+}));
+
 // Men qabul qilishim kerak bo'lgan takliflar
 router.get('/pending', asyncHandler(async (req, res) => {
   res.json(await miniMatch.pendingChallenges(req.user._id));

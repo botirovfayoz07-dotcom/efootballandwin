@@ -36,6 +36,8 @@ function defaultSettings(s = {}) {
     penaltiesEnabled: s.penaltiesEnabled !== false,
     maxSubs: clamp(Math.floor(Number(s.maxSubs) || 3), 0, 11),
     decisionSeconds: clamp(Math.floor(Number(s.decisionSeconds) || 30), 10, 300), // to'xtashda qaror uchun vaqt
+    rewardWinCoins: clamp(Math.floor(Number(s.rewardWinCoins) || 0), 0, 1000000), // g'alaba uchun coin
+    rewardWinGold: clamp(Math.floor(Number(s.rewardWinGold) || 0), 0, 100000), // g'alaba uchun gold
   };
 }
 

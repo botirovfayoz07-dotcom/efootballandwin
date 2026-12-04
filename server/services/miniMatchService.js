@@ -5,6 +5,7 @@ const Friendship = require('../models/Friendship');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { notifyUser } = require('./notifyService');
+const { runIdempotent } = require('./idempotency');
 
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -52,7 +53,7 @@ async function buildSide(userId) {
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   const lineup = [...(user.lineup || [])].sort((a, b) => a.slot - b.slot);
   if (lineup.length !== 11) {
-    throw new AppError(400, `Tarkib 11 ta o'yinchidan iborat bo'lishi kerak (hozir ${lineup.length})`);
+    throw new AppError(400, `Avval Game Plan bo'limida 11 ta o'yinchili tarkib tuzing (hozir ${lineup.length} ta)`);
   }
   const lineupIds = lineup.map((e) => e.owned);
   const [starterDocs, benchDocs] = await Promise.all([
@@ -145,6 +146,7 @@ async function acceptChallenge(matchId, userId) {
     : { status: 'finished', teams: [home, away], settings, seed, plan, pause: null, result: summarize(r), deadline: null };
   const res = await MiniMatch.updateOne({ _id: doc._id, status: 'invited' }, { $set: set, $inc: { version: 1 } });
   if (!res.modifiedCount) throw new AppError(409, 'Taklif holati o‘zgargan');
+  if (!r.paused) await grantWinReward(doc._id, { ...doc, teams: [home, away], settings }, set.result);
   const who = await nameOf(userId);
   notifyUser(doc.homeUser, `✅ <b>${esc(who)}</b> taklifingizni qabul qildi. O‘yin boshlandi!`, matchButton(String(doc._id)));
   return getMatch(matchId, userId);
@@ -179,6 +181,31 @@ async function settleTimeout(doc) {
   return advance(doc, doc.plan, [true, true]);
 }
 
+// O'yin tugaganda g'olibga admin belgilagan mukofot. Idempotent: har bir o'yin uchun bir marta.
+async function grantWinReward(matchId, doc, result) {
+  if (result.winner === null || result.winner === undefined) return null;
+  const s = doc.settings || {};
+  const coins = Number(s.rewardWinCoins) || 0;
+  const gold = Number(s.rewardWinGold) || 0;
+  if (!coins && !gold) return null;
+  const winnerUserId = doc.teams[result.winner].userId;
+  const reward = await runIdempotent({
+    key: `mini_match:${matchId}`,
+    type: 'mini_match_win',
+    userId: winnerUserId,
+    run: async (session) => {
+      await User.updateOne({ _id: winnerUserId }, { $inc: { coins, goldCoins: gold } }, { session });
+      return { result: { coins, gold }, coinsDelta: coins, meta: { matchId: String(matchId), gold } };
+    },
+  });
+  await MiniMatch.updateOne({ _id: matchId }, { $set: { 'result.reward': reward } });
+  const parts = [];
+  if (coins) parts.push(`${coins} coin`);
+  if (gold) parts.push(`${gold} gold`);
+  notifyUser(winnerUserId, `🏆 Mini o‘yinda g‘alaba! Mukofot: ${parts.join(' va ')}.`);
+  return reward;
+}
+
 // Keyingi to'xtashgacha o'ynatish va holatni saqlash (versiya tekshiruvi bilan)
 async function advance(doc, plan, ready) {
   const settings = doc.settings;
@@ -188,6 +215,7 @@ async function advance(doc, plan, ready) {
     : { plan, ready: [false, false], pause: null, deadline: null, status: 'finished', result: summarize(r) };
   const res = await MiniMatch.updateOne({ _id: doc._id, version: doc.version }, { $set: set, $inc: { version: 1 } });
   if (!res.modifiedCount) throw new AppError(409, "Holat o'zgargan, qayta urinib ko'ring");
+  if (!r.paused) await grantWinReward(doc._id, doc, set.result);
   return { ...doc, ...set, version: doc.version + 1 };
 }
 
@@ -247,7 +275,49 @@ async function decide(matchId, userId, body = {}) {
   return getMatch(matchId, userId);
 }
 
+// Foydalanuvchining tugagan o'yinlari (eng yangilari birinchi)
+async function history(userId) {
+  const rows = await MiniMatch.find({
+    status: 'finished',
+    $or: [{ homeUser: userId }, { awayUser: userId }],
+  }).sort({ updatedAt: -1 }).limit(20).lean();
+  return rows.map((d) => {
+    const mySide = sideOf(d, userId);
+    const r = d.result || {};
+    const outcome = r.winner === null || r.winner === undefined ? 'draw' : r.winner === mySide ? 'win' : 'loss';
+    return {
+      id: String(d._id),
+      mySide,
+      teamNames: (d.teams || []).map((t) => t.name),
+      score: r.score,
+      penaltyScore: r.penaltyScore || null,
+      decidedBy: r.decidedBy,
+      outcome,
+      reward: r.reward || null,
+      playedAt: d.updatedAt,
+    };
+  });
+}
+
+// Admin: so'nggi o'yinlar (nosozliklarni tekshirish uchun)
+async function adminList(limit = 100) {
+  const rows = await MiniMatch.find({}).sort({ updatedAt: -1 }).limit(Math.min(Number(limit) || 100, 200)).lean();
+  return rows.map((d) => ({
+    id: String(d._id),
+    status: d.status,
+    teamNames: (d.teams || []).map((t) => t.name),
+    homeUser: String(d.homeUser),
+    awayUser: String(d.awayUser),
+    score: d.status === 'finished' ? d.result?.score : d.pause?.score,
+    decidedBy: d.result?.decidedBy || null,
+    stoppage: d.pause ? `${d.pause.minute}' (${d.pause.kind})` : null,
+    version: d.version,
+    updatedAt: d.updatedAt,
+  }));
+}
+
 module.exports = {
+  history, adminList,
   getSettings, saveSettings, createChallenge, acceptChallenge, declineChallenge,
   pendingChallenges, getMatch, decide, areFriends,
 };

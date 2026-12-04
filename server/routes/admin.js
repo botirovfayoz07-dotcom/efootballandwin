@@ -48,6 +48,10 @@ router.put('/mini-match-settings', asyncHandler(async (req, res) => {
   res.json(await miniMatchService.saveSettings(req.body || {}));
 }));
 
+router.get('/mini-matches', asyncHandler(async (req, res) => {
+  res.json(await miniMatchService.adminList(req.query.limit));
+}));
+
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');

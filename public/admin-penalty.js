@@ -159,7 +159,12 @@ Object.assign(FORMS, {
 
 /* ----- Mini o'yin: o'yin vaqti, extra vaqt, penaltilar, zamena limiti ----- */
 async function secMiniMatch() {
-  const s = await api('/admin/mini-match-settings');
+  const [s, matches] = await Promise.all([api('/admin/mini-match-settings'), api('/admin/mini-matches')]);
+  const rows = matches.map((m) => `
+    <div class="row-card">
+      <div><b>${esc((m.teamNames || []).join(' — ') || "Noma'lum")}</b>
+        <small>${esc(m.status)} · ${m.score ? esc(m.score.join(' : ')) : '-'} · ${esc(m.stoppage || m.decidedBy || '')}</small></div>
+    </div>`).join('') || '<div class="empty">O‘yinlar yo‘q</div>';
   adminBody().innerHTML = `
     <form class="admin-form" data-admin-form="miniMatch">
       ${field('matchMinutes', "O'yin vaqti (daqiqa, 3–90)", s.matchMinutes, 'number')}
@@ -168,9 +173,13 @@ async function secMiniMatch() {
       ${check('penaltiesEnabled', 'Penaltilar yoqilgan', s.penaltiesEnabled)}
       ${field('maxSubs', 'Zamena soni (har bir jamoa uchun, 0–11)', s.maxSubs, 'number')}
       ${field('decisionSeconds', "To'xtashda qaror vaqti (soniya, 10–300)", s.decisionSeconds, 'number')}
+      ${field('rewardWinCoins', "G'alaba uchun coin (0 = yo'q)", s.rewardWinCoins, 'number')}
+      ${field('rewardWinGold', "G'alaba uchun gold (0 = yo'q)", s.rewardWinGold, 'number')}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
-    <p class="muted">Sozlamalar yangi o'yinlarga qo'llanadi. Boshlangan o'yinlar eski sozlamada davom etadi.</p>`;
+    <p class="muted">Sozlamalar yangi o'yinlarga qo'llanadi. Boshlangan o'yinlar eski sozlamada davom etadi.</p>
+    <h3>So'nggi o'yinlar</h3>
+    <div class="list">${rows}</div>`;
 }
 
 Object.assign(FORMS, {
@@ -186,6 +195,8 @@ Object.assign(FORMS, {
         penaltiesEnabled: flag('penaltiesEnabled'),
         maxSubs: f.maxSubs,
         decisionSeconds: f.decisionSeconds,
+        rewardWinCoins: f.rewardWinCoins,
+        rewardWinGold: f.rewardWinGold,
       },
     });
     toast('Saqlandi ✅');
