@@ -58,13 +58,31 @@
 .mm-ev-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mm-ev-club { font-size: 11px; color: var(--muted); font-weight: 700; }
 .mm-ev-text { color: #f1f6f2; line-height: 1.35; }
-.mm-ev.goal { border-left-color: #6be58a; background: rgba(107, 229, 138, 0.12); }
-.mm-ev.dangerous_attack { border-left-color: #ff9800; background: rgba(255, 152, 0, 0.08); }
-.mm-ev.attack { border-left-color: rgba(255, 255, 255, 0.25); }
-.mm-ev.yellow_card { border-left-color: #f5c542; background: rgba(245, 197, 66, 0.08); }
-.mm-ev.red_card { border-left-color: #ff5b5b; background: rgba(255, 91, 91, 0.14); }
-.mm-ev.sub { border-left-color: #7cc7ff; background: rgba(124, 199, 255, 0.10); }
-.mm-ev.halftime, .mm-ev.fulltime { border-left-color: var(--gold); background: rgba(245, 197, 66, 0.14); }
+.mm-ev.mm-ev-goal {
+  border-left: 4px solid #6be58a;
+  background: linear-gradient(135deg, rgba(46, 204, 113, 0.22), rgba(245, 197, 66, 0.14));
+  border-top: 1px solid rgba(107, 229, 138, 0.35);
+  border-right: 1px solid rgba(107, 229, 138, 0.2);
+  border-bottom: 1px solid rgba(107, 229, 138, 0.2);
+  padding: 10px 12px;
+}
+.mm-goal-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mm-goal-badge {
+  background: linear-gradient(135deg, #6be58a, #2ecc71); color: #052310;
+  font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; letter-spacing: 0.3px;
+}
+.mm-goal-score {
+  margin-left: auto; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(245, 197, 66, 0.45);
+  color: var(--gold-2); font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.mm-goal-scorer { font-size: 14px; font-weight: 800; color: #fff; margin-top: 3px; }
+.mm-ev.mm-ev-dangerous_attack { border-left-color: #ff9800; background: rgba(255, 152, 0, 0.08); }
+.mm-ev.mm-ev-attack { border-left-color: rgba(255, 255, 255, 0.25); }
+.mm-ev.mm-ev-yellow_card { border-left-color: #f5c542; background: rgba(245, 197, 66, 0.08); }
+.mm-ev.mm-ev-red_card { border-left-color: #ff5b5b; background: rgba(255, 91, 91, 0.14); }
+.mm-ev.mm-ev-sub { border-left-color: #7cc7ff; background: rgba(124, 199, 255, 0.10); }
+.mm-ev.mm-ev-halftime, .mm-ev.mm-ev-fulltime { border-left-color: var(--gold); background: rgba(245, 197, 66, 0.14); }
 
 /* Statistika */
 .mm-stat-list { display: flex; flex-direction: column; gap: 10px; }

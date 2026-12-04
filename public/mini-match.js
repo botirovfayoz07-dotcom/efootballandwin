@@ -100,7 +100,22 @@ function formatEvent(ev, teamNames) {
 
 function eventRowHtml(ev, teamNames) {
   const f = formatEvent(ev, teamNames);
-  return `<div class="mm-ev ${esc(f.type)}" data-seq="${f.seq}">
+  const typeCls = `mm-ev-${esc(f.type)}`;
+  if (f.type === 'goal') {
+    const sc = ev.score ? ev.score.join(' : ') : '';
+    return `<div class="mm-ev ${typeCls}" data-seq="${f.seq}">
+      <div class="mm-ev-min">${f.min}</div>
+      <div class="mm-ev-body">
+        <div class="mm-goal-head">
+          <span class="mm-goal-badge">⚽ GOL!</span>
+          <span class="mm-ev-club">${f.club}</span>
+          ${sc ? `<span class="mm-goal-score">${esc(sc)}</span>` : ''}
+        </div>
+        <div class="mm-goal-scorer">${esc(ev.player || '')}${ev.assist ? ` <small class="muted">· assist: ${esc(ev.assist)}</small>` : ''}</div>
+      </div>
+    </div>`;
+  }
+  return `<div class="mm-ev ${typeCls}" data-seq="${f.seq}">
     <div class="mm-ev-min">${f.min}</div>
     <div class="mm-ev-body">
       <div class="mm-ev-club">${f.club}</div>
