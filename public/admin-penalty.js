@@ -163,9 +163,16 @@ async function secMiniMatch() {
   const dur = s.durationMinutes ?? 5;
   const rows = matches.map((m) => `
     <div class="row-card">
-      <div><b>${esc((m.teamNames || []).join(' — ') || "Noma'lum")}</b>
-        <small>${esc(m.status)} · ${m.score ? esc(m.score.join(' : ')) : '-'} · ${m.minute ? `${m.minute}'` : ''} · ${m.durationMinutes || 5} daq</small></div>
+      <label class="check" style="flex:1;min-width:0;cursor:pointer">
+        <input type="checkbox" name="mmPick" value="${esc(m.id)}">
+        <div style="min-width:0;display:flex;flex-direction:column">
+          <b>${esc((m.teamNames || []).join(' — ') || "Noma'lum")}</b>
+          <small>${esc(m.status)} · ${m.score ? esc(m.score.join(' : ')) : '-'} · ${m.minute ? `${m.minute}'` : ''} · ${m.durationMinutes || 5} daq</small>
+        </div>
+      </label>
+      <button class="icon-btn sm" data-admin="mmDeleteOne" data-id="${esc(m.id)}" title="O'chirish">🗑️</button>
     </div>`).join('') || '<div class="empty">O‘yinlar yo‘q</div>';
+
   adminBody().innerHTML = `
     <form class="admin-form" data-admin-form="miniMatch">
       <label class="field"><span>Match davomiyligi (3–10 daqiqa)</span>
@@ -176,9 +183,62 @@ async function secMiniMatch() {
       <button class="btn full" type="submit">Saqlash</button>
     </form>
     <p class="muted">Standart qiymat: 5 daqiqa (min: 3, max: 10). Sozlamalar faqat yangi boshlanadigan Online Matchlarga tatbiq etiladi.</p>
-    <h3>So'nggi Online Matchlar</h3>
-    <div class="list">${rows}</div>`;
+    <h3>So'nggi Online Matchlar (${matches.length})</h3>
+    ${matches.length ? `
+      <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <label class="check" style="cursor:pointer"><input type="checkbox" id="mmPickAll"> Hammasini tanlash</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn small danger" id="mmDelSelBtn" data-admin="mmDeleteSelected" disabled>🗑️ Tanlanganlarni o'chirish</button>
+          <button class="btn small danger" data-admin="mmDeleteAll">🧹 Hammasini tozalash</button>
+        </div>
+      </div>` : ''}
+    <div class="list" id="mmAdminList">${rows}</div>`;
 }
+
+function updateMmSelectCount() {
+  const btn = document.getElementById('mmDelSelBtn');
+  if (!btn) return;
+  const checked = document.querySelectorAll('#mmAdminList input[name="mmPick"]:checked').length;
+  btn.disabled = checked === 0;
+  btn.textContent = checked ? `🗑️ Tanlanganlarni (${checked})` : "🗑️ Tanlanganlarni o'chirish";
+}
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'mmPickAll') {
+    const on = e.target.checked;
+    document.querySelectorAll('#mmAdminList input[name="mmPick"]').forEach((cb) => { cb.checked = on; });
+    updateMmSelectCount();
+  } else if (e.target.closest('#mmAdminList') && e.target.name === 'mmPick') {
+    const all = document.querySelectorAll('#mmAdminList input[name="mmPick"]');
+    const checked = document.querySelectorAll('#mmAdminList input[name="mmPick"]:checked');
+    const master = document.getElementById('mmPickAll');
+    if (master) master.checked = all.length > 0 && all.length === checked.length;
+    updateMmSelectCount();
+  }
+});
+
+Object.assign(ACTIONS, {
+  mmDeleteOne: async (el, id) => {
+    if (!(await confirmDialog("Bu Online Match o'chirilsinmi?"))) return;
+    const r = await api('/admin/mini-matches', { method: 'DELETE', body: { ids: [id] } });
+    toast(`${r.deleted} ta match o'chirildi`);
+    reload();
+  },
+  mmDeleteSelected: async () => {
+    const ids = [...document.querySelectorAll('#mmAdminList input[name="mmPick"]:checked')].map((cb) => cb.value);
+    if (!ids.length) return toast("Avval matchlarni tanlang");
+    if (!(await confirmDialog(`Tanlangan ${ids.length} ta Online Match o'chirilsinmi? Qaytarib bo'lmaydi.`))) return;
+    const r = await api('/admin/mini-matches', { method: 'DELETE', body: { ids } });
+    toast(`${r.deleted} ta match o'chirildi`);
+    reload();
+  },
+  mmDeleteAll: async () => {
+    if (!(await confirmDialog("Barcha Online Matchlar o'chirilsinmi? Qaytarib bo'lmaydi."))) return;
+    const r = await api('/admin/mini-matches?all=1', { method: 'DELETE', body: { all: true } });
+    toast(`${r.deleted} ta match tozalandi`);
+    reload();
+  },
+});
 
 Object.assign(FORMS, {
   async miniMatch(form) {

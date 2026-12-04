@@ -55,6 +55,12 @@ router.get('/mini-matches', asyncHandler(async (req, res) => {
   res.json(await miniMatchService.adminList(req.query.limit));
 }));
 
+router.delete('/mini-matches', asyncHandler(async (req, res) => {
+  const all = req.query.all === '1' || req.body?.all === true;
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  res.json(await miniMatchService.adminDeleteMatches({ ids, all }));
+}));
+
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'maxRating', 'stats', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');

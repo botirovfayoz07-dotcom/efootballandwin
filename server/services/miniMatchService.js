@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const MiniMatch = require('../models/MiniMatch');
 const MiniQueue = require('../models/MiniMatchQueue');
 const User = require('../models/User');
@@ -830,6 +831,30 @@ async function adminList(limit = 100) {
   });
 }
 
+// Admin: tanlangan yoki barcha Online Matchlarni tozalash
+async function adminDeleteMatches({ ids = [], all = false } = {}) {
+  if (all) {
+    for (const id of [...activeMatches.keys()]) unregisterActive(id);
+    const [res] = await Promise.all([
+      MiniMatch.deleteMany({}),
+      MiniQueue.deleteMany({ matchId: { $ne: null } }),
+    ]);
+    return { deleted: res.deletedCount || 0 };
+  }
+  const validIds = (Array.isArray(ids) ? ids : [])
+    .map(String)
+    .filter((id) => mongoose.isValidObjectId(id));
+  if (!validIds.length) {
+    throw new AppError(400, "O'chiriladigan matchlarni tanlang");
+  }
+  for (const id of validIds) unregisterActive(id);
+  const [res] = await Promise.all([
+    MiniMatch.deleteMany({ _id: { $in: validIds } }),
+    MiniQueue.deleteMany({ matchId: { $in: validIds } }),
+  ]);
+  return { deleted: res.deletedCount || 0 };
+}
+
 // Turnir matchini real-time rejimda boshlash (MiniMatch yaratadi va ishga tushiradi)
 async function startTournamentMatch({ homeUserId, awayUserId, tournamentMatchId, matchRules }) {
   const [home, away] = await Promise.all([buildSide(homeUserId, 6), buildSide(awayUserId, 6)]);
@@ -908,6 +933,7 @@ module.exports = {
   profileSummary,
   heartbeat,
   adminList,
+  adminDeleteMatches,
   getSettings,
   saveSettings,
   createChallenge,
