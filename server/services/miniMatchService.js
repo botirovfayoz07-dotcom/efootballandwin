@@ -172,34 +172,59 @@ async function declineChallenge(matchId, userId) {
 // ---- Online qidiruv (navbat). Birinchi bo'lib kelgan, boshqa navbatdagi bilan juftlanadi.
 const SEARCH_WINDOW_MS = 5 * 60 * 1000;
 
+const LINEUP_SIZE = 11;
+
+async function lineupOk(userId) {
+  const u = await User.findById(userId).select('lineup').lean();
+  return (u?.lineup || []).length === LINEUP_SIZE;
+}
+
 async function onlineStatus(userId) {
   const q = await MiniQueue.findOne({ userId }).lean();
-  if (!q) return { status: 'idle' };
-  if (q.matchId) {
+  if (q && q.matchId) {
     await MiniQueue.deleteOne({ _id: q._id });
     return { status: 'matched', matchId: String(q.matchId) };
   }
-  return { status: 'searching' };
+  if (q) return { status: 'searching' };
+  return { status: 'idle', lineupReady: await lineupOk(userId) };
 }
 
 async function onlineJoin(userId) {
   const current = await onlineStatus(userId);
   if (current.status !== 'idle') return current;
+  if (!current.lineupReady) {
+    throw new AppError(400, `Avval Game Plan bo'limida ${LINEUP_SIZE} ta o'yinchili tarkib tuzing`);
+  }
 
+  // Raqib: navbatda kutayotgan, tarkibi to'liq, muddati o'tmagan. Tarkibi yo'q raqib navbatda qoladi.
   const since = new Date(Date.now() - SEARCH_WINDOW_MS);
-  const opponent = await MiniQueue.findOneAndDelete(
-    { userId: { $ne: userId }, matchId: null, createdAt: { $gte: since } },
-    { sort: { createdAt: 1 } }
-  ).lean();
-  if (!opponent) {
+  const candidates = await MiniQueue.find({ userId: { $ne: userId }, matchId: null, createdAt: { $gte: since } })
+    .sort({ createdAt: 1 }).limit(20).lean();
+  let opponentEntry = null;
+  for (const c of candidates) {
+    if (await lineupOk(c.userId)) { opponentEntry = c; break; }
+  }
+  if (!opponentEntry) {
     await MiniQueue.create({ userId });
     return { status: 'searching' };
   }
-  const doc = await MiniMatch.create({ homeUser: opponent.userId, awayUser: userId, status: 'invited', ready: [false, false] });
-  const matchId = await beginMatch(doc.toObject());
-  // Navbatda kutgan o'yinchiga o'z o'yini haqida xabar
-  await MiniQueue.create({ userId: opponent.userId, matchId });
-  return { status: 'matched', matchId: String(matchId) };
+
+  // Raqibni navbatdan atomik olamiz (boshqa so'rov allaqachon olgan bo'lsa — qidiruvni qaytadan boshlaymiz)
+  const taken = await MiniQueue.deleteOne({ _id: opponentEntry._id, matchId: null });
+  if (!taken.deletedCount) return onlineJoin(userId);
+
+  let doc = null;
+  try {
+    doc = await MiniMatch.create({ homeUser: opponentEntry.userId, awayUser: userId, status: 'invited', ready: [false, false] });
+    const matchId = await beginMatch(doc.toObject());
+    await MiniQueue.create({ userId: opponentEntry.userId, matchId });
+    return { status: 'matched', matchId: String(matchId) };
+  } catch (err) {
+    // Muvaffaqiyatsiz bo'lsa: raqibni navbatga qaytaramiz, yarim tayyor o'yinni o'chiramiz
+    if (doc) await MiniMatch.deleteOne({ _id: doc._id }).catch(() => {});
+    await MiniQueue.create({ userId: opponentEntry.userId }).catch(() => {});
+    throw err;
+  }
 }
 
 async function onlineLeave(userId) {

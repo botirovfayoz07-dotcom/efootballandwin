@@ -41,8 +41,9 @@ async function renderMatch() {
 
   if (active.status === 'active') return openStadium(active.matchId); // uzilib qolgan matchni davom ettirish
   startLivePoll();
-  if (queue.status === 'waiting') startSearching(new Date(Date.now() - 600000).toISOString());
-  else showOnlineButton();
+  // Eski penalti navbati qolib ketgan bo'lsa, jim bekor qilamiz
+  if (queue.status === 'waiting') await api('/match/queue', { method: 'DELETE' }).catch(() => {});
+  showOnlineButton();
 }
 
 /* ---------- Onlayn holat va do'stlardan takliflar ---------- */
@@ -112,10 +113,10 @@ async function refreshLive() {
   }
 }
 
+// Online Penalty bu yerdan olib tashlangan: faqat mini futbol (online) qoladi
 function showOnlineButton() {
-  $('#matchHub').innerHTML = `
-    <button class="online-btn" data-match="join">⚽ Online Penalty</button>
-    <p class="online-hint">Klubingizda kamida 6 ta o'yinchi va darvozabon o'rni (1-o'rin) to'ldirilgan bo'lishi kerak. Raqib avtomatik topiladi.</p>`;
+  const hub = $('#matchHub');
+  if (hub) hub.innerHTML = '';
 }
 
 function startSearching(since) {

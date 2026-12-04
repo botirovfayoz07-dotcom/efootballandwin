@@ -195,7 +195,14 @@ function bindDecision(m, root) {
   });
 }
 
+// Boshqa ekranlarning (Match tab) taymerlari mini o'yin ekranini bosib ketmasin
+function mmStopOthers() {
+  if (typeof stopMatchTimer === 'function') stopMatchTimer();
+  if (typeof stopLivePoll === 'function') stopLivePoll();
+}
+
 async function openMiniMatch(id) {
+  mmStopOthers();
   mmStop();
   window.MM_SEL = {};
   window.MM_TAC = undefined;
@@ -211,7 +218,13 @@ async function openMiniMatch(id) {
       return mmStop();
     }
     m.id = id;
-    renderMatch(m, root);
+    try {
+      renderMatch(m, root);
+    } catch (err) {
+      console.error('Mini o‘yin ekrani:', err);
+      root.innerHTML = `<div class="empty">⚠️ Ekranni ko‘rsatishda xato: ${esc(err.message)}</div>`;
+      return mmStop();
+    }
     if (m.status === 'waiting' || m.status === 'invited') {
       MM_TIMER = setInterval(() => {
         const t = document.getElementById('mmTimer');
@@ -252,6 +265,14 @@ function mmLobbyStop() {
 function renderLobby(state) {
   const root = document.getElementById('mmLobby');
   if (!root) return;
+  if (state.status === 'idle' && state.lineupReady === false) {
+    root.innerHTML = `
+      <div class="mm-head">🌐 Online o‘yin</div>
+      <p>Online o‘yin uchun Game Plan bo‘limida 11 ta o‘yinchili tarkib tuzing.</p>
+      <button class="mm-btn" disabled>🔎 Raqib qidirish</button>
+      <button class="mm-btn alt" data-mm-back>← Orqaga</button>`;
+    return;
+  }
   if (state.status === 'searching') {
     root.innerHTML = `
       <div class="mm-head">🌐 Online o‘yin</div>
@@ -267,6 +288,7 @@ function renderLobby(state) {
 }
 
 async function openMiniMatchLobby() {
+  mmStopOthers();
   mmStop();
   mmLobbyStop();
   view.innerHTML = '<div class="mm-root" id="mmLobby"></div>';
