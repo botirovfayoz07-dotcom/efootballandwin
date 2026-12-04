@@ -2,7 +2,7 @@
 // Barcha amallar serverda ham requireAdmin bilan himoyalangan.
 
 const ADMIN = { section: 'players', data: {} };
-const POSITIONS = ['GK', 'CB', 'LCB', 'RCB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'AMF', 'LMF', 'RMF', 'LW', 'RW', 'LWF', 'RWF', 'SS', 'ST', 'CF'];
+const POSITIONS = ['CF', 'SS', 'LWF', 'RWF', 'AMF', 'LMF', 'RMF', 'CMF', 'DMF', 'LB', 'RB', 'CB', 'GK'];
 const MOODS = ['Great', 'Good', 'Normal', 'Poor', 'Terrible'];
 const SECTIONS = {
   players: "O'yinchilar",
@@ -141,13 +141,13 @@ function playerForm(p = {}) {
       ${nameSelect('club', 'Klub', (ADMIN.data.clubs || []).map((c) => c.name), p.club)}
       ${nameSelect('country', 'Davlat', (ADMIN.data.countries || []).map((c) => c.name), p.country)}
       ${isNew ? '' : `<div class="row">
-        ${select('position', 'Pozitsiya', POSITIONS, p.position || 'ST')}
+        ${select('position', 'Pozitsiya', POSITIONS.includes(p.position) || !p.position ? POSITIONS : [...POSITIONS, p.position], p.position || 'CF')}
         ${categorySelect('category', 'Turi', p.category || 'box')}
       </div>`}
       ${isNew ? categorySelect('category', 'Turi', 'box') : ''}
       <div class="row">
         ${isNew ? '' : field('rating', 'Reyting', p.rating ?? 80, 'number')}
-        ${field('maxRating', 'Maksimal reyting (bo‘sh = 99)', p.maxRating ?? '', 'number')}
+        ${field('maxRating', 'Maksimal reyting (bo‘sh = 120)', p.maxRating ?? '', 'number')}
         ${isNew ? '' : field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
       ${isNew ? '' : imageField('photoUrl', 'Rasm', p.photoUrl)}

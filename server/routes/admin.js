@@ -73,7 +73,7 @@ const playerBody = async (body) => {
   return b;
 };
 
-// Maksimal reyting: bo'sh yoki null bo'lsa umumiy 99. Bo'lsa — 1..120 butun son va joriy reytingdan kam emas.
+// Maksimal reyting: bo'sh yoki null bo'lsa umumiy 120. Bo'lsa — 1..120 butun son va joriy reytingdan kam emas.
 function validateMaxRating(body, currentRating) {
   if (body.maxRating === undefined) return;
   if (body.maxRating === null || body.maxRating === '') { body.maxRating = null; return; }

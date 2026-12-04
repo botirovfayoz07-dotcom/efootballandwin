@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
-const POSITIONS = ['GK', 'CB', 'LCB', 'RCB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'AMF', 'LMF', 'RMF', 'LW', 'RW', 'LWF', 'RWF', 'SS', 'ST', 'CF'];
+const { POSITIONS, ENUM: POSITION_ENUM } = require('../utils/positions');
 const MOODS = ['Great', 'Good', 'Normal', 'Poor', 'Terrible'];
 const { PACK_CATEGORIES } = require('../utils/categories');
 
@@ -12,9 +12,9 @@ const playerSchema = new Schema(
     photoUrl: { type: String, default: '' },
     club: { type: String, default: '', maxlength: 60 },
     country: { type: String, default: '', maxlength: 60 },
-    position: { type: String, enum: POSITIONS, required: true },
+    position: { type: String, enum: POSITION_ENUM, required: true },
     rating: { type: Number, required: true, min: 1, max: 120 },
-    maxRating: { type: Number, min: 1, max: 120, default: null }, // kuchaytirish chegarasi (null = umumiy 99)
+    maxRating: { type: Number, min: 1, max: 120, default: null }, // kuchaytirish chegarasi (null = umumiy 120)
     price: { type: Number, required: true, min: 0 },
     mood: { type: String, enum: MOODS, default: 'Normal' },
     // eFootball statistikasi (0–99). Kalitlar Mongo uchun nuqtasiz (att.awareness -> attAwareness)

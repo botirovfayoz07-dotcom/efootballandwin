@@ -13,11 +13,17 @@ function mmStop() {
 }
 
 const ROW_Y = { DEF: 74, MID: 50, FWD: 24, GK: 92 };
+const MM_ROLE = {
+  GK: 'GK',
+  CB: 'DEF', LB: 'DEF', RB: 'DEF',
+  DMF: 'MID', CMF: 'MID', AMF: 'MID', LMF: 'MID', RMF: 'MID',
+  CF: 'FWD', SS: 'FWD', LWF: 'FWD', RWF: 'FWD',
+  LCB: 'DEF', RCB: 'DEF', LWB: 'DEF', RWB: 'DEF',
+  CDM: 'MID', CM: 'MID', CAM: 'MID',
+  LW: 'FWD', RW: 'FWD', ST: 'FWD',
+};
 function roleOf(pos) {
-  if (pos === 'GK') return 'GK';
-  if (/^(CB|LCB|RCB|LB|RB|LWB|RWB)$/.test(pos)) return 'DEF';
-  if (/^(ST|CF|SS|LW|RW|LWF|RWF)$/.test(pos)) return 'FWD';
-  return 'MID';
+  return MM_ROLE[pos] || 'MID';
 }
 
 // O'yinchilarni maydon qatorlari bo'yicha joylashtirish. Ikkinchi jamoa ko'zgu tasvirida (yuqorida).

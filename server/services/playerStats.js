@@ -9,12 +9,7 @@ const GROUP_STATS = {
   FWD: ['finishing', 'dribbling', 'speed', 'acceleration', 'ballControl', 'attAwareness'],
 };
 
-function roleOf(pos) {
-  if (pos === 'GK') return 'GK';
-  if (/^(CB|LCB|RCB|LB|RB|LWB|RWB)$/.test(pos)) return 'DEF';
-  if (/^(ST|CF|SS|LW|RW|LWF|RWF)$/.test(pos)) return 'FWD';
-  return 'MID';
-}
+const { roleOfPos: roleOf } = require('../utils/positions');
 
 // player: { position, rating, stats }, bonus: ratingBonus
 function effectiveStats(player, bonus = 0) {

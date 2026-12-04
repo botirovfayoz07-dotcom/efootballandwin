@@ -6,7 +6,7 @@ const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 
 // O'yinchi reytingining yuqori chegarasi (kuchaytirish shu chegaradan oshmaydi)
-const MAX_RATING = 99;
+const MAX_RATING = 120; // umumiy maksimal reyting (o'yinchida belgilanmagan bo'lsa)
 
 async function listShop(userId) {
   const boosts = await Boost.find({ isActive: true }).sort({ price: 1 }).lean();

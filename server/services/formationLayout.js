@@ -2,12 +2,7 @@
 // Slot 0 — darvozabon, keyin orqadan oldinga.
 
 // Futbolchi pozitsiyasi → maydon roli (DEF/MID/FWD). Pozitsiya o'rin roliga mos kelmasa, match reytingi −2.
-const POSITION_ROLE = {
-  GK: 'GK',
-  CB: 'DEF', LCB: 'DEF', RCB: 'DEF', LB: 'DEF', RB: 'DEF', LWB: 'DEF', RWB: 'DEF',
-  CDM: 'MID', CM: 'MID', CAM: 'MID', AMF: 'MID', LMF: 'MID', RMF: 'MID',
-  LW: 'FWD', RW: 'FWD', LWF: 'FWD', RWF: 'FWD', SS: 'FWD', ST: 'FWD', CF: 'FWD',
-};
+const { ROLE: POSITION_ROLE } = require('../utils/positions');
 const OUT_OF_POSITION_PENALTY = 2; // oddiy pozitsiya mos kelmasa
 const GK_MISMATCH_PENALTY = 10; // darvozabon o'rniga boshqa o'yinchi yoki GK boshqa o'ringa qo'yilsa
 

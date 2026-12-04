@@ -40,7 +40,7 @@ async function listOwned(userId) {
           ...serializePlayer({ ...o.player, rating: o.player.rating + bonus }),
           baseRating: o.player.rating,
           boost: bonus,
-          maxRating: o.player.maxRating || 99,
+          maxRating: o.player.maxRating || 120,
         },
       };
     });

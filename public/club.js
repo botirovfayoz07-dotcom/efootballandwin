@@ -1,9 +1,12 @@
 // Klub: taktika, stadion maydoni (6–11 ta asosiy o'yinchi), zaxira
 const ROLE_OF = {
   GK: 'GK',
-  CB: 'DEF', LCB: 'DEF', RCB: 'DEF', LB: 'DEF', RB: 'DEF', LWB: 'DEF', RWB: 'DEF',
-  CDM: 'MID', CM: 'MID', CAM: 'MID', AMF: 'MID', LMF: 'MID', RMF: 'MID',
-  LW: 'FWD', RW: 'FWD', LWF: 'FWD', RWF: 'FWD', SS: 'FWD', ST: 'FWD', CF: 'FWD',
+  CB: 'DEF', LB: 'DEF', RB: 'DEF',
+  DMF: 'MID', CMF: 'MID', AMF: 'MID', LMF: 'MID', RMF: 'MID',
+  CF: 'FWD', SS: 'FWD', LWF: 'FWD', RWF: 'FWD',
+  LCB: 'DEF', RCB: 'DEF', LWB: 'DEF', RWB: 'DEF',
+  CDM: 'MID', CM: 'MID', CAM: 'MID',
+  LW: 'FWD', RW: 'FWD', ST: 'FWD',
 };
 const ROLE_LABEL = { GK: 'Darvozabon', DEF: 'Himoya', MID: 'Yarim himoya', FWD: 'Hujum' };
 let MIN_LINEUP = 6; // serverdagi qiymat bilan /club javobidan yangilanadi

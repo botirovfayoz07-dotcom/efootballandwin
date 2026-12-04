@@ -41,7 +41,7 @@ async function listActive(query = {}) {
   }
 
   const playerMatch = {};
-  if (Player.POSITIONS.includes(query.position)) playerMatch['player.position'] = query.position;
+  if (require('../utils/positions').ENUM.includes(query.position)) playerMatch['player.position'] = query.position;
   const minRating = num(query.minRating);
   const maxRating = num(query.maxRating);
   if (Number.isFinite(minRating) || Number.isFinite(maxRating)) {
