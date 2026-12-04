@@ -12,10 +12,11 @@ function stopMatchTimer() {
 async function renderMatch() {
   stopMatchTimer();
   await refreshMe();
-  const [data, active, queue] = await Promise.all([
+  const [data, active, queue, activeOnline] = await Promise.all([
     api('/match/summary'),
     api('/match/active'),
     api('/match/queue'),
+    api('/mini-match/active').catch(() => ({ status: 'none' })),
   ]);
   const s = data.stats;
 
@@ -24,7 +25,7 @@ async function renderMatch() {
       <h2>Match</h2>
       <button class="corner-btn" data-go="rankings" title="Reyting">🏆<span class="corner-label">Reyting</span></button>
     </header>
-    <div class="section"><button class="btn full" data-mm-lobby>⚽ Mini futbol (online)</button></div>
+    <div class="section"><button class="btn full" data-mm-lobby>⚽ Online Match (90')</button></div>
     <div class="online-bar" id="onlineBar"></div>
     <div id="challengeBox"></div>
     <div id="matchHub"></div>
@@ -39,6 +40,7 @@ async function renderMatch() {
       ${data.history.map(historyRow).join('') || '<div class="empty">Hali o\'yin yo\'q. Birinchi penalti matchini boshlang!</div>'}
     </div>`);
 
+  if (activeOnline.status === 'active' && typeof openMiniMatch === 'function') return openMiniMatch(activeOnline.matchId);
   if (active.status === 'active') return openStadium(active.matchId); // uzilib qolgan matchni davom ettirish
   startLivePoll();
   // Eski penalti navbati qolib ketgan bo'lsa, jim bekor qilamiz

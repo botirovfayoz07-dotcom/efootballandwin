@@ -1,7 +1,10 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Pack = require('../models/Pack');
 const OwnedPlayer = require('../models/OwnedPlayer');
+const Formation = require('../models/Formation');
+const Manager = require('../models/Manager');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { serializeUser, serializePlayer, serializeClub } = require('../services/serializers');
@@ -41,16 +44,11 @@ router.get('/users/:userId/avatar', requireAuth, asyncHandler(async (req, res) =
   res.send(photo.buffer);
 }));
 
-// Boshqa user profili: username, ballar va oxirgi 5 ta o'yinchi
+// Boshqa user profili (ommaviy): klub nomi, ballar va username
 router.get('/users/:userId/profile', requireAuth, asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.userId)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
   const user = await User.findById(req.params.userId).select('username firstName club points').lean();
   if (!user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
-
-  const last = await OwnedPlayer.find({ owner: user._id })
-    .sort({ createdAt: -1 })
-    .limit(5)
-    .populate('player')
-    .lean();
 
   res.json({
     id: String(user._id),
@@ -59,7 +57,77 @@ router.get('/users/:userId/profile', requireAuth, asyncHandler(async (req, res) 
     club: serializeClub(user),
     points: user.points,
     telegramLink: user.username ? `https://t.me/${user.username}` : null,
-    lastPlayers: last.filter((o) => o.player).map((o) => serializePlayer(o.player)),
+  });
+}));
+
+// Boshqa foydalanuvchining ommaviy Game Plan ma'lumotlari (faqat ko'rish rejimi, shaxsiy ma'lumotlarsiz)
+router.get('/users/:userId/game-plan', requireAuth, asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.userId)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
+  const user = await User.findById(req.params.userId)
+    .select('username firstName club formation lineup manager points')
+    .populate('manager', 'name imageUrl rating power specialBonus isActive')
+    .lean();
+  if (!user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
+
+  const formationKey = user.formation || '4-3-3';
+  const [formationDoc, ownedDocs] = await Promise.all([
+    Formation.findOne({ key: formationKey }).select('key name imageUrl').lean(),
+    OwnedPlayer.find({ owner: user._id }).populate('player').lean(),
+  ]);
+
+  const byOwnedId = new Map();
+  const allOwned = [];
+  for (const o of ownedDocs) {
+    if (!o.player) continue;
+    const bonus = o.ratingBonus || 0;
+    const item = {
+      ownedId: String(o._id),
+      player: {
+        ...serializePlayer({ ...o.player, rating: o.player.rating + bonus }),
+        baseRating: o.player.rating,
+        boost: bonus,
+        maxRating: o.player.maxRating || 120,
+      },
+    };
+    byOwnedId.set(item.ownedId, item);
+    allOwned.push(item);
+  }
+
+  const starterIds = new Set();
+  const starters = [];
+  for (const entry of (user.lineup || [])) {
+    const item = byOwnedId.get(String(entry.owned));
+    if (!item || starterIds.has(item.ownedId)) continue;
+    starterIds.add(item.ownedId);
+    starters.push({ slot: entry.slot, ownedId: item.ownedId, player: item.player });
+  }
+  starters.sort((a, b) => a.slot - b.slot);
+
+  const bench = allOwned
+    .filter((item) => !starterIds.has(item.ownedId))
+    .sort((a, b) => (b.player.rating || 0) - (a.player.rating || 0));
+
+  const mgr = user.manager && user.manager.name ? {
+    id: String(user.manager._id),
+    name: user.manager.name,
+    imageUrl: user.manager.imageUrl || '',
+    rating: user.manager.rating || 0,
+    power: user.manager.power || 0,
+    specialBonus: user.manager.specialBonus || 0,
+  } : null;
+
+  res.json({
+    userId: String(user._id),
+    username: user.username || '',
+    firstName: user.firstName || '',
+    club: serializeClub(user),
+    points: user.points || 0,
+    formation: formationKey,
+    tactic: formationDoc ? { key: formationDoc.key, name: formationDoc.name, imageUrl: formationDoc.imageUrl || '' } : { key: formationKey, name: formationKey, imageUrl: '' },
+    manager: mgr,
+    starters,
+    bench,
+    readOnly: true,
   });
 }));
 

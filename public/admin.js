@@ -13,7 +13,7 @@ const SECTIONS = {
   reset: 'Reset',
   rating: 'Reyting',
   subscription: 'Kanal obunasi',
-  miniMatch: 'Mini o\'yin',
+  miniMatch: 'Online Match',
 };
 
 const adminBody = () => document.getElementById('adminBody');

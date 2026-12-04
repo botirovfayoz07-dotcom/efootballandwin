@@ -66,7 +66,8 @@ app.use(errorHandler);
 async function syncAllIndexes() {
   const names = [
     'Player', 'Pack', 'Transaction', 'PenaltyMatch', 'PenaltyChallenge', 'Friendship',
-    'MarketListing', 'NewsDelivery', 'ProcessedUpdate', 'OwnedPlayer', 'News',
+    'MarketListing', 'NewsDelivery', 'ProcessedUpdate', 'OwnedPlayer', 'News', 'MiniMatch', 'MiniMatchQueue',
+    'Tournament', 'TournamentParticipant', 'TournamentMatch', 'TournamentStat',
   ];
   for (const name of names) {
     try {
@@ -113,10 +114,11 @@ async function dropStaleIndexes() {
   initRealtime(server);
   server.listen(PORT, () => console.log(`Server ${PORT}-portda (Socket.IO yoqilgan)`));
 
-  // Fon ishlari: vaqti o'tgan penalti matchlarini yakunlash va to'xtab qolgan yangilik yuborishni davom ettirish.
-  // Bir nechta nusxada ishlasa ham xavfsiz (atomik shartli yozuvlar va ijara qulfi).
+  // Fon ishlari: vaqti o'tgan penalti matchlarini yakunlash, faol Online Matchlarni tiklash va yangiliklar
   const penaltyService = require('./services/penaltyService');
+  const miniMatchService = require('./services/miniMatchService');
   const newsBroadcast = require('./services/newsBroadcastService');
+  await miniMatchService.recoverActiveMatches().catch((e) => console.error('recoverActiveMatches:', e.message));
   const timers = [
     setInterval(() => penaltyService.sweepMatches().catch((e) => console.error('sweepMatches:', e.message)), 10 * 1000),
     setInterval(() => newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message)), 60 * 1000),
@@ -126,6 +128,7 @@ async function dropStaleIndexes() {
 
   const shutdown = (signal) => {
     timers.forEach(clearInterval);
+    miniMatchService.stopTicker();
     botRuntime.stop(signal);
     server.close(() => mongoose.connection.close().finally(() => process.exit(0)));
     setTimeout(() => process.exit(0), 8000).unref();

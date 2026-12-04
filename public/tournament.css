@@ -1,0 +1,122 @@
+/* Turnirlar va ommaviy Game Plan (faqat ko'rish) uslublari */
+.tr-root { display: flex; flex-direction: column; gap: 12px; }
+.tr-sec-head { font-size: 14px; font-weight: 800; color: var(--gold-2); margin: 8px 0 4px; display: flex; align-items: center; gap: 6px; }
+.tr-card {
+  width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px; padding: 12px; display: flex; align-items: center; gap: 12px; cursor: pointer; color: #fff;
+}
+.tr-card.active { border-color: rgba(107, 229, 138, 0.5); }
+.tr-card.upcoming { border-color: rgba(245, 197, 66, 0.4); }
+.tr-logo {
+  width: 52px; height: 52px; border-radius: 14px; background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(245, 197, 66, 0.35); display: flex; align-items: center; justify-content: center;
+  font-size: 24px; overflow: hidden; flex-shrink: 0;
+}
+.tr-logo.lg { width: 64px; height: 64px; font-size: 28px; }
+.tr-logo img { width: 100%; height: 100%; object-fit: cover; }
+.tr-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tr-card-body b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-card-body small { color: var(--muted); font-size: 12px; }
+.tr-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.tr-pill {
+  font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); color: #e6efe8;
+}
+.tr-pill.active { background: rgba(107, 229, 138, 0.2); color: #8ff5aa; }
+.tr-pill.upcoming { background: rgba(245, 197, 66, 0.2); color: var(--gold-2); }
+.tr-pill.paused { background: rgba(255, 167, 38, 0.2); color: #ffcc80; }
+.tr-pill.finished { background: rgba(180, 200, 190, 0.18); color: #cfd8dc; }
+.tr-pill.joined { background: rgba(100, 181, 246, 0.22); color: #90caf9; }
+
+.tr-hero {
+  background: linear-gradient(160deg, rgba(16, 52, 29, 0.92), rgba(6, 20, 12, 0.94));
+  border: 1px solid rgba(245, 197, 66, 0.35); border-radius: 18px; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.tr-hero-top { display: flex; align-items: center; gap: 12px; }
+.tr-hero-info { flex: 1; min-width: 0; }
+.tr-hero-info h3 { margin: 0 0 4px; color: var(--gold); font-size: 18px; }
+
+.tr-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.tr-tabs::-webkit-scrollbar { display: none; }
+.tr-tab {
+  flex-shrink: 0; background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+  border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.tr-tab.on { background: rgba(245, 197, 66, 0.18); border-color: var(--gold); color: var(--gold-2); }
+
+.tr-box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.tr-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.tr-kv:last-child { border-bottom: none; }
+.tr-kv span { color: var(--muted); }
+
+/* Turnir jadvali */
+.tr-table-wrap { overflow-x: auto; }
+.tr-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tr-table th, .tr-table td { padding: 7px 5px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.tr-table th:nth-child(2), .tr-table td:nth-child(2) { text-align: left; }
+.tr-table tr.qual td:first-child { color: #8ff5aa; font-weight: 900; }
+.tr-table tr.elim { opacity: 0.6; }
+
+/* Match kartalari */
+.tr-match {
+  background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+}
+.tr-match-top { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.tr-match-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.tr-match-row .home { text-align: right; font-weight: 700; }
+.tr-match-row .away { text-align: left; font-weight: 700; }
+.tr-match-row .win { color: var(--gold-2); }
+.tr-match-score { font-weight: 900; font-size: 15px; background: rgba(255, 255, 255, 0.07); padding: 3px 10px; border-radius: 8px; white-space: nowrap; }
+
+/* Play-off setkasi */
+.tr-bracket { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.tr-b-col { min-width: 210px; flex: 0 0 210px; display: flex; flex-direction: column; gap: 8px; }
+.tr-b-title { font-size: 12px; font-weight: 800; color: var(--gold); text-align: center; padding: 4px; background: rgba(245, 197, 66, 0.12); border-radius: 8px; }
+.tr-b-card { background: rgba(0, 0, 0, 0.34); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.tr-b-line { display: flex; justify-content: space-between; gap: 6px; }
+.tr-b-line.win { color: var(--gold-2); font-weight: 800; }
+
+/* Statistika qatorlari */
+.tr-stat-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border-radius: 12px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.tr-stat-rank { width: 22px; text-align: center; font-weight: 900; color: var(--gold); font-size: 13px; }
+.tr-stat-pic {
+  width: 38px; height: 38px; border-radius: 10px; overflow: hidden; flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: center; font-weight: 800;
+}
+.tr-stat-pic img { width: 100%; height: 100%; object-fit: cover; }
+.tr-stat-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tr-stat-info b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-stat-info small { font-size: 11px; color: var(--muted); }
+.tr-stat-val { font-weight: 900; color: var(--gold-2); font-size: 14px; white-space: nowrap; }
+
+/* Ommaviy Game Plan (faqat ko'rish) */
+.ro-badge { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(124, 199, 255, 0.18); color: #cfe8ff; border: 1px solid rgba(124, 199, 255, 0.35); }
+.ro-club-head { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+.ro-club-name { font-size: 17px; font-weight: 800; color: #fff; }
+.ro-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.ro-meta-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ro-meta-lbl { font-size: 11px; color: var(--muted); }
+.ro-meta-val { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ro-meta-val > div { min-width: 0; display: flex; flex-direction: column; }
+.ro-meta-val b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ro-mini-img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+.ro-mini-ico { width: 34px; height: 34px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ro-slot { cursor: default; }
+.ro-bench-list { display: flex; flex-direction: column; gap: 8px; }
+.ro-bench-card {
+  display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 14px; padding: 8px 10px;
+}
+.ro-bench-art {
+  width: 44px; height: 44px; border-radius: 10px; overflow: hidden; flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: center; font-weight: 800;
+}
+.ro-bench-art img { width: 100%; height: 100%; object-fit: cover; }
+.ro-bench-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ro-bench-info b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ro-bench-info small { color: var(--muted); font-size: 12px; }

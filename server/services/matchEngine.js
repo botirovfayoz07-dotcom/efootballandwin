@@ -1,21 +1,19 @@
-// Mini futbol matchi — serverda hisoblanadi (pure funksiya, baza yo'q). Mini app natijani animatsiya qilib ko'rsatadi.
-// Qoidalar:
-//  - Zamena va tactika faqat o'yin to'xtaganda qo'llaniladi (gol, yarim vaqt, boshlanish).
-//  - Asosiy o'yinchi zamenaga chiqsa, shu o'yinda qayta tushmaydi. Zamena soni cheklangan (maxSubs).
-//  - Charchash: energiya o'yin davomida kamayadi; chidamlilik (stamina) qancha yuqori bo'lsa, shuncha sekin tushadi.
-//  - Extra vaqt admin sozlamasi bilan yoqiladi/o'chadi. Penaltilar faqat extra vaqt ham durang bo'lsa o'ynaladi.
+// 90 daqiqalik deterministik futbol match simulyatori (pure funksiyalar, baza yo'q).
+// Bir xil tarkib, bir xil seed va bir xil zamena rejasi uchun natija 100% deterministik.
 
-const TACTICS = ['normal', 'attack', 'defense'];
+const { roleOfPos } = require('../utils/positions');
+const { AppError } = require('../errors');
 
-// O'yin to'xtaganda (stoppage) jarayonni to'xtatish signali. simulate() uni ushlab, holatni qaytaradi.
-class PauseSignal {
-  constructor(info) {
-    this.info = info;
-  }
-}
-const STAT_FALLBACK = (p, k) => (p.stats && Number.isFinite(p.stats[k]) ? p.stats[k] : p.rating);
-const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const MIN_DURATION_MINUTES = 3;
+const MAX_DURATION_MINUTES = 10;
+const DEFAULT_DURATION_MINUTES = 5;
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+
+function statVal(p, k) {
+  return p.stats && Number.isFinite(p.stats[k]) ? p.stats[k] : (Number(p.rating) || 70);
+}
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -28,278 +26,948 @@ function mulberry32(seed) {
   };
 }
 
+// Har bir futbol daqiqasi (1..90) uchun alohida deterministik RNG oqimi.
+// Shunda o'yin davomida zamena qilinganda ham oldingi daqiqalar o'zgarmaydi va qayta hisoblash bir xil natija beradi.
+function minuteRng(seed, minute) {
+  let h = ((Number(seed) || 1) ^ Math.imul(minute + 1, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return mulberry32(((h ^ (h >>> 16)) >>> 0) || 1);
+}
+
 function defaultSettings(s = {}) {
+  const rawDur = s.durationMinutes !== undefined ? s.durationMinutes : s.matchMinutes;
+  const durNum = Math.floor(Number(rawDur));
+  const durationMinutes =
+    Number.isFinite(durNum) && durNum >= MIN_DURATION_MINUTES && durNum <= MAX_DURATION_MINUTES
+      ? durNum
+      : DEFAULT_DURATION_MINUTES;
+
+  const subsNum = Math.floor(Number(s.maxSubs));
+  const maxSubs = Number.isFinite(subsNum) ? clamp(subsNum, 0, 11) : 3;
+
   return {
-    matchMinutes: clamp(Math.floor(Number(s.matchMinutes) || 6), 3, 90),
-    extraTimeEnabled: s.extraTimeEnabled !== false,
-    extraMinutes: clamp(Math.floor(Number(s.extraMinutes) || 3), 1, 30),
-    maxSubs: clamp(Math.floor(Number(s.maxSubs) || 3), 0, 11),
-    decisionSeconds: clamp(Math.floor(Number(s.decisionSeconds) || 30), 10, 300), // to'xtashda qaror uchun vaqt
-    rewardWinCoins: clamp(Math.floor(Number(s.rewardWinCoins) || 0), 0, 1000000), // g'alaba uchun coin
-    rewardWinGold: clamp(Math.floor(Number(s.rewardWinGold) || 0), 0, 100000), // g'alaba uchun gold
+    durationMinutes,
+    maxSubs,
+    rewardWinCoins: clamp(Math.floor(Number(s.rewardWinCoins) || 0), 0, 1000000),
+    rewardWinGold: clamp(Math.floor(Number(s.rewardWinGold) || 0), 0, 100000),
   };
 }
 
-// Har bir o'yinchi uchun kerakli ko'rsatkichlar
+function validateSettings(body = {}) {
+  const dur = Number(body.durationMinutes);
+  if (!Number.isFinite(dur) || !Number.isInteger(dur) || dur < MIN_DURATION_MINUTES || dur > MAX_DURATION_MINUTES) {
+    throw new AppError(400, `Match davomiyligi ${MIN_DURATION_MINUTES} dan ${MAX_DURATION_MINUTES} daqiqagacha butun son bo'lishi kerak`);
+  }
+  const maxSubs = Number(body.maxSubs ?? 3);
+  if (!Number.isFinite(maxSubs) || !Number.isInteger(maxSubs) || maxSubs < 0 || maxSubs > 11) {
+    throw new AppError(400, "Zamena soni 0 dan 11 gacha butun son bo'lishi kerak");
+  }
+  const rewardWinCoins = Number(body.rewardWinCoins ?? 0);
+  if (!Number.isFinite(rewardWinCoins) || rewardWinCoins < 0 || rewardWinCoins > 1000000) {
+    throw new AppError(400, "G'alaba uchun coin 0–1 000 000 oralig'ida bo'lsin");
+  }
+  const rewardWinGold = Number(body.rewardWinGold ?? 0);
+  if (!Number.isFinite(rewardWinGold) || rewardWinGold < 0 || rewardWinGold > 100000) {
+    throw new AppError(400, "G'alaba uchun gold 0–100 000 oralig'ida bo'lsin");
+  }
+  return {
+    durationMinutes: dur,
+    maxSubs,
+    rewardWinCoins: Math.floor(rewardWinCoins),
+    rewardWinGold: Math.floor(rewardWinGold),
+  };
+}
+
+// 90 futbol daqiqasi tanlangan real vaqtga mutanosib taqsimlanadi; tanaffus umumiy davomiylik ichiga kiradi (10%).
+function computeTiming(durationMinutes, startedAt = new Date()) {
+  const dur = clamp(Math.floor(Number(durationMinutes) || DEFAULT_DURATION_MINUTES), 1, 15);
+  const totalMs = dur * 60 * 1000;
+  const halfPlayMs = Math.round((totalMs * 0.9) / 2);
+  const halftimeMs = totalMs - 2 * halfPlayMs;
+  const startMs = new Date(startedAt).getTime();
+  return {
+    startedAt: new Date(startMs),
+    halfPlayMs,
+    halftimeMs,
+    totalMs,
+    endsAt: new Date(startMs + totalMs),
+  };
+}
+
 function playerProfile(p) {
-  const isGk = p.position === 'GK';
+  const role = roleOfPos(p.position);
+  const isNaturalGk = p.position === 'GK';
+  const rating = clamp(Number(p.rating) || 70, 30, 120);
+  const attBase = avg([
+    statVal(p, 'finishing'),
+    statVal(p, 'attAwareness'),
+    statVal(p, 'dribbling'),
+    statVal(p, 'speed'),
+    statVal(p, 'acceleration'),
+    statVal(p, 'kickingPower'),
+    statVal(p, 'heading'),
+    statVal(p, 'ballControl'),
+    rating,
+  ]);
+  const midBase = avg([
+    statVal(p, 'lowPass'),
+    statVal(p, 'loftedPass'),
+    statVal(p, 'tightPossession'),
+    statVal(p, 'ballControl'),
+    statVal(p, 'stamina'),
+    rating,
+  ]);
+  const defBase = avg([
+    statVal(p, 'tackling'),
+    statVal(p, 'defAwareness'),
+    statVal(p, 'defEngage'),
+    statVal(p, 'physicalContact'),
+    statVal(p, 'aggression'),
+    statVal(p, 'jumping'),
+    rating,
+  ]);
+  const gkRaw = avg([
+    statVal(p, 'gkReflexes'),
+    statVal(p, 'gkCatching'),
+    statVal(p, 'gkParrying'),
+    statVal(p, 'gkReach'),
+    statVal(p, 'gkAwareness'),
+    rating,
+  ]);
+  const gkBase = isNaturalGk ? gkRaw : Math.max(35, gkRaw * 0.72);
+  const stamina = clamp(statVal(p, 'stamina'), 35, 99);
   return {
     id: String(p.id),
-    name: p.name,
-    position: p.position,
-    isGk,
-    finishing: STAT_FALLBACK(p, 'finishing'),
-    attack: avg([STAT_FALLBACK(p, 'finishing'), STAT_FALLBACK(p, 'dribbling'), STAT_FALLBACK(p, 'speed'), STAT_FALLBACK(p, 'ballControl')]),
-    mid: avg([STAT_FALLBACK(p, 'lowPass'), STAT_FALLBACK(p, 'loftedPass'), STAT_FALLBACK(p, 'tightPossession'), STAT_FALLBACK(p, 'ballControl')]),
-    def: avg([STAT_FALLBACK(p, 'tackling'), STAT_FALLBACK(p, 'defAwareness'), STAT_FALLBACK(p, 'defEngage'), STAT_FALLBACK(p, 'physicalContact')]),
-    gk: isGk ? avg([STAT_FALLBACK(p, 'gkReflexes'), STAT_FALLBACK(p, 'gkCatching'), STAT_FALLBACK(p, 'gkParrying'), STAT_FALLBACK(p, 'gkReach')]) : 0,
-    drain: 0.5 + (99 - clamp(STAT_FALLBACK(p, 'stamina'), 1, 99)) / 200,
+    catalogPlayerId: p.catalogPlayerId ? String(p.catalogPlayerId) : '',
+    photoUrl: p.photoUrl || '',
+    name: p.name || 'Futbolchi',
+    position: p.position || 'CM',
+    role,
+    rating,
+    finishing: statVal(p, 'finishing'),
+    passing: avg([statVal(p, 'lowPass'), statVal(p, 'loftedPass'), statVal(p, 'ballControl')]),
+    aggression: statVal(p, 'aggression'),
+    tackling: statVal(p, 'tackling'),
+    att: attBase,
+    mid: midBase,
+    def: defBase,
+    gk: gkBase,
+    drain: 0.28 + ((99 - stamina) / 99) * 0.34,
   };
 }
 
-// Jamoa: { name, players: [...], starters: [id x11] }. Birinchi 11 — boshlang'ich tarkib, qolgani zaxira.
-function buildTeam(team, index) {
+function buildTeamState(team, index) {
   const all = (team.players || []).map(playerProfile);
   const byId = new Map(all.map((p) => [p.id, p]));
   const startIds = (team.starters && team.starters.length ? team.starters : all.slice(0, 11).map((p) => p.id)).map(String);
-  if (startIds.length !== 11) throw new Error(`Jamoa ${index}: 11 ta boshlang'ich o'yinchi kerak`);
-  const starters = startIds.map((id) => {
+  if (startIds.length < 6) throw new Error(`Jamoa ${index}: kamida 6 ta boshlang'ich o'yinchi kerak`);
+
+  const onField = [];
+  const used = [];
+  const sentOff = [];
+
+  startIds.forEach((id, slotIdx) => {
     const p = byId.get(id);
     if (!p) throw new Error(`Jamoa ${index}: o'yinchi topilmadi (${id})`);
-    return p;
+    onField.push({
+      id: p.id,
+      name: p.name,
+      position: p.position,
+      role: p.role,
+      rating: p.rating,
+      isGk: slotIdx === 0,
+      slot: slotIdx,
+      energy: 100,
+      yellowCards: 0,
+      redCard: false,
+      profile: p,
+    });
   });
-  if (starters.filter((p) => p.isGk).length !== 1) throw new Error(`Jamoa ${index}: aynan 1 ta darvozabon kerak`);
-  const onField = new Map(starters.map((p) => [p.id, { p, energy: 100 }]));
-  const bench = all.filter((p) => !startIds.includes(p.id));
-  return { name: team.name || `Jamoa ${index + 1}`, onField, bench, used: new Set(), subsMade: 0, tactic: 'normal' };
-}
 
-function teamStrength(t) {
-  const field = [...t.onField.values()];
-  const factor = (e) => 0.75 + (0.25 * e.energy) / 100;
-  const mult = t.tactic === 'attack' ? { a: 1.15, d: 0.9 } : t.tactic === 'defense' ? { a: 0.9, d: 1.15 } : { a: 1, d: 1 };
-  const outfield = field.filter((e) => !e.p.isGk);
-  const gk = field.find((e) => e.p.isGk);
+  const startSet = new Set(startIds);
+  const bench = all
+    .filter((p) => !startSet.has(p.id))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      position: p.position,
+      role: p.role,
+      rating: p.rating,
+      profile: p,
+    }));
+
   return {
-    att: avg(outfield.map((e) => e.p.attack * factor(e))) * mult.a,
-    mid: avg(outfield.map((e) => e.p.mid * factor(e))),
-    def: avg(outfield.map((e) => e.p.def * factor(e))) * mult.d,
-    gk: gk ? gk.p.gk * factor(gk) : 0,
+    userId: team.userId ? String(team.userId) : '',
+    name: team.name || `Klub ${index + 1}`,
+    subsMade: 0,
+    onField,
+    bench,
+    used,
+    sentOff,
   };
 }
 
-function pickScorer(t, rnd) {
-  const cands = [...t.onField.values()].filter((e) => !e.p.isGk);
-  const weights = cands.map((e) => Math.max(1, e.p.attack * (0.6 + e.energy / 250)));
+function teamStrength(team) {
+  const field = team.onField;
+  const factor = (e) => 0.72 + 0.28 * (clamp(e.energy, 0, 100) / 100);
+  const outfield = field.filter((e) => !e.isGk);
+  const gkEntry = field.find((e) => e.isGk);
+
+  const wAvg = (list, fn) => {
+    let sum = 0;
+    let wSum = 0;
+    for (const e of list) {
+      const { val, w } = fn(e);
+      sum += val * w;
+      wSum += w;
+    }
+    return wSum ? sum / wSum : 55;
+  };
+
+  const att = wAvg(outfield, (e) => {
+    const w = e.role === 'FWD' ? 1.4 : e.role === 'MID' ? 0.9 : 0.4;
+    return { val: e.profile.att * factor(e), w };
+  });
+  const mid = wAvg(outfield, (e) => {
+    const w = e.role === 'MID' ? 1.4 : e.role === 'FWD' ? 0.8 : 0.75;
+    return { val: e.profile.mid * factor(e), w };
+  });
+  const def = wAvg(outfield, (e) => {
+    const w = e.role === 'DEF' ? 1.4 : e.role === 'MID' ? 0.85 : 0.35;
+    return { val: e.profile.def * factor(e), w };
+  });
+  const gk = gkEntry ? gkEntry.profile.gk * factor(gkEntry) : 45;
+
+  // Qizil kartochka o'yinchi sonini kamaytirganda jamoa kuchi pasayadi
+  const countFactor = Math.pow(clamp(field.length, 6, 11) / 11, 0.85);
+  return {
+    att: att * countFactor,
+    mid: mid * countFactor,
+    def: def * countFactor,
+    gk,
+  };
+}
+
+function pickWeighted(list, weightFn, rnd) {
+  if (!list.length) return null;
+  const weights = list.map((item) => Math.max(0.5, weightFn(item)));
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rnd() * total;
-  for (let i = 0; i < cands.length; i++) {
+  for (let i = 0; i < list.length; i++) {
     r -= weights[i];
-    if (r <= 0) return cands[i].p;
+    if (r <= 0) return list[i];
   }
-  return cands[cands.length - 1].p;
+  return list[list.length - 1];
 }
 
-function applyStoppage(state, minute, plan, events) {
-  // Zamenalar (rejalashtirilgan minutdan keyin, birinchi to'xtashda)
-  for (const s of plan.subs) {
-    if (s.done || s.minute > minute) continue;
-    s.done = true;
-    const t = state.teams[s.team];
-    const out = t.onField.get(String(s.outId));
-    const inn = t.bench.find((p) => p.id === String(s.inId));
-    if (!out || !inn || t.used.has(inn.id) || t.subsMade >= state.settings.maxSubs) {
-      events.push({ minute, type: 'sub_rejected', team: s.team, detail: 'Zamena bajarilmadi (qoida buzilgan yoki limit tugagan)' });
-      continue;
+function pushEvent(state, ev) {
+  state.seq += 1;
+  const full = { seq: state.seq, ...ev };
+  state.events.push(full);
+  return full;
+}
+
+function bumpPerf(state, playerId, delta) {
+  if (!playerId) return;
+  const key = String(playerId);
+  state.playerPerf[key] = (state.playerPerf[key] || 0) + delta;
+}
+
+function createInitialState({ teams, settings, seed }) {
+  const built = [buildTeamState(teams[0], 0), buildTeamState(teams[1], 1)];
+  const playerPerf = {};
+  const playerMeta = {};
+  for (let side = 0; side < 2; side++) {
+    for (const p of built[side].onField) {
+      playerPerf[p.id] = p.rating * 0.45;
+      playerMeta[p.id] = {
+        name: p.name,
+        position: p.position,
+        rating: p.rating,
+        catalogPlayerId: p.profile.catalogPlayerId || '',
+        photoUrl: p.profile.photoUrl || '',
+        side,
+      };
     }
-    t.onField.delete(out.p.id);
-    t.used.add(out.p.id);
-    t.onField.set(inn.id, { p: inn, energy: 100 });
-    t.bench = t.bench.filter((p) => p.id !== inn.id);
-    t.subsMade += 1;
-    events.push({ minute, type: 'sub', team: s.team, out: out.p.name, in: inn.name });
-  }
-  // Tactika (o'yin to'xtaganda qo'llaniladi)
-  for (const tc of plan.tactics) {
-    if (tc.done || tc.minute > minute) continue;
-    tc.done = true;
-    state.teams[tc.team].tactic = TACTICS.includes(tc.tactic) ? tc.tactic : 'normal';
-    events.push({ minute, type: 'tactic', team: tc.team, tactic: state.teams[tc.team].tactic });
-  }
-}
-
-// Har bir to'xtashda: avval pauza tekshiriladi (qaror berish uchun), keyin rejalashtirilgan zamena/tactika qo'llanadi.
-function stop(state, minute, kind, plan, events) {
-  const idx = state.stopIndex++;
-  if (state.stopAt !== undefined && idx === state.stopAt) {
-    throw new PauseSignal({ index: idx, minute, kind });
-  }
-  applyStoppage(state, minute, plan, events);
-}
-
-function stopOrPause(state, minute, kind, plan, events) {
-  try {
-    stop(state, minute, kind, plan, events);
-  } catch (e) {
-    if (e instanceof PauseSignal) {
-      e.info.events = events;
-      e.info.score = [...state.score];
-      e.info.teams = snapshot(state);
+    for (const p of built[side].bench) {
+      playerMeta[p.id] = {
+        name: p.name,
+        position: p.position,
+        rating: p.rating,
+        catalogPlayerId: p.profile.catalogPlayerId || '',
+        photoUrl: p.profile.photoUrl || '',
+        side,
+      };
     }
-    throw e;
+  }
+  return {
+    seed: Number(seed) || 1,
+    settings: defaultSettings(settings),
+    teams: built,
+    score: [0, 0],
+    possessionTicks: [0, 0],
+    stats: {
+      shots: [0, 0],
+      shotsOnTarget: [0, 0],
+      corners: [0, 0],
+      fouls: [0, 0],
+      yellowCards: [0, 0],
+      redCards: [0, 0],
+    },
+    playerPerf,
+    playerMeta,
+    events: [],
+    scorers: [],
+    seq: 0,
+    simulatedMinute: 0,
+    halftimeEmitted: false,
+    fulltimeEmitted: false,
+  };
+}
+
+function applySubstitution(state, sub, maxSubs) {
+  const side = Number(sub.team);
+  if (side !== 0 && side !== 1) throw new AppError(400, "Noto'g'ri jamoa");
+  const t = state.teams[side];
+  if (t.subsMade >= maxSubs) {
+    throw new AppError(400, `Zamenalar limiti tugagan (maksimal ${maxSubs} ta)`);
+  }
+  const outIdx = t.onField.findIndex((p) => p.id === String(sub.outId));
+  if (outIdx === -1) {
+    throw new AppError(400, "Chiqariladigan o'yinchi maydonda emas");
+  }
+  const inIdx = t.bench.findIndex((p) => p.id === String(sub.inId));
+  if (inIdx === -1) {
+    throw new AppError(400, "Kiritiladigan o'yinchi zaxirada emas");
+  }
+  if (t.used.includes(String(sub.inId))) {
+    throw new AppError(400, "Bu o'yinchi allaqachon zamenaga chiqqan");
+  }
+
+  const outPlayer = t.onField[outIdx];
+  const inPlayer = t.bench[inIdx];
+
+  t.onField.splice(outIdx, 1);
+  t.used.push(outPlayer.id);
+  t.bench.splice(inIdx, 1);
+
+  const wasGk = outPlayer.isGk;
+  const entered = {
+    id: inPlayer.id,
+    name: inPlayer.name,
+    position: inPlayer.position,
+    role: inPlayer.role,
+    rating: inPlayer.rating,
+    isGk: wasGk,
+    slot: outPlayer.slot,
+    energy: 100,
+    yellowCards: 0,
+    redCard: false,
+    profile: inPlayer.profile,
+  };
+  // Agar darvozabon o'rniga maydon o'yinchisi tushsa yoki aksincha, gk kuchi qayta hisoblanadi
+  if (wasGk && inPlayer.position !== 'GK') {
+    entered.profile = { ...inPlayer.profile, gk: Math.max(35, inPlayer.profile.gk * 0.72) };
+  }
+  t.onField.push(entered);
+  t.subsMade += 1;
+
+  if (state.playerPerf[entered.id] === undefined) {
+    state.playerPerf[entered.id] = entered.rating * 0.35;
+  }
+
+  const minute = clamp(Number(sub.minute) || state.simulatedMinute || 1, 1, 90);
+  const ev = pushEvent(state, {
+    minute,
+    type: 'sub',
+    team: side,
+    teamName: t.name,
+    outId: outPlayer.id,
+    out: outPlayer.name,
+    inId: entered.id,
+    in: entered.name,
+  });
+  return ev;
+}
+
+function sendOffPlayer(state, teamIdx, playerEntry) {
+  const t = state.teams[teamIdx];
+  const idx = t.onField.findIndex((p) => p.id === playerEntry.id);
+  if (idx === -1) return;
+  t.onField.splice(idx, 1);
+  t.sentOff.push({ id: playerEntry.id, name: playerEntry.name, position: playerEntry.position });
+  // Agar GK chetlatilsa, eng himoyachi maydon o'yinchisi vaqtincha darvozaga turadi
+  if (playerEntry.isGk && t.onField.length) {
+    t.onField[0].isGk = true;
   }
 }
 
-function playMinutes(state, fromMinute, toMinute, plan, rnd, events, half) {
-  for (let m = fromMinute; m < toMinute; m++) {
-    const minute = m + 1;
-    // Charchash
-    for (const t of state.teams) for (const e of t.onField.values()) e.energy = Math.max(0, e.energy - e.p.drain);
+function simulateMinute(state, minute, seed) {
+  if (minute <= state.simulatedMinute || minute > 120) return [];
+  const rnd = minuteRng(seed || state.seed, minute);
+  const newEvents = [];
 
-    const sA = teamStrength(state.teams[0]);
-    const sB = teamStrength(state.teams[1]);
-    const possA = sA.mid / (sA.mid + sB.mid || 1);
-    // Har daqiqada ikkala jamoa ham hujum qilishi mumkin; egalik va hujum/himoya nisbati imkoniyatni belgilaydi
-    let scored = false;
-    for (const attIdx of [0, 1]) {
-      const A = state.teams[attIdx], D = state.teams[1 - attIdx];
-      const sa = attIdx === 0 ? sA : sB, sd = attIdx === 0 ? sB : sA;
-      const poss = attIdx === 0 ? possA : 1 - possA;
-      const shotChance = clamp(0.35 * (poss * 2) * ((2 * sa.att) / (sa.att + sd.def || 1)), 0.02, 0.6);
-      if (rnd() < shotChance) {
-        const shooter = pickScorer(A, rnd);
-        const goalChance = clamp(0.25 + 0.25 * (shooter.finishing / 99) - 0.2 * (sd.gk / 99), 0.05, 0.7);
-        const isGoal = rnd() < goalChance;
-        events.push({ minute, type: isGoal ? 'goal' : 'shot', team: attIdx, player: shooter.name });
-        if (isGoal) {
-          state.score[attIdx] += 1;
-          scored = true;
+  // Charchash: maydondagi har bir o'yinchining energiyasi kamayadi
+  for (const t of state.teams) {
+    for (const p of t.onField) {
+      p.energy = Math.max(25, p.energy - p.profile.drain);
+    }
+  }
+
+  const s0 = teamStrength(state.teams[0]);
+  const s1 = teamStrength(state.teams[1]);
+  const midSum = s0.mid + s1.mid || 1;
+  const basePoss0 = clamp(s0.mid / midSum, 0.25, 0.75);
+  const tickPoss0 = clamp(basePoss0 + (rnd() - 0.5) * 0.14, 0.2, 0.8);
+  state.possessionTicks[0] += tickPoss0;
+  state.possessionTicks[1] += 1 - tickPoss0;
+
+  // Daqiqa voqealarining asosiy oqimi: hujumchi jamoa egalik va yarim himoya kuchiga ko'ra aniqlanadi
+  const attIdx = rnd() < tickPoss0 ? 0 : 1;
+  const defIdx = 1 - attIdx;
+  const A = state.teams[attIdx];
+  const D = state.teams[defIdx];
+  const sa = attIdx === 0 ? s0 : s1;
+  const sd = attIdx === 0 ? s1 : s0;
+
+  const outfieldA = A.onField.filter((p) => !p.isGk);
+  const outfieldD = D.onField.filter((p) => !p.isGk);
+  const gkD = D.onField.find((p) => p.isGk) || D.onField[0];
+
+  const attVsDef = sa.att / (sa.att + sd.def || 1);
+  const actionRoll = rnd();
+
+  // 1) Zarba / Gol / Seyv / Burchak (~16% per minute -> ~14-15 zarba per match)
+  const shotProb = clamp(0.11 + (attVsDef - 0.5) * 0.18 + (sa.mid - sd.mid) * 0.0012, 0.06, 0.24);
+  if (actionRoll < shotProb && outfieldA.length) {
+    const shooter = pickWeighted(
+      outfieldA,
+      (p) => (p.role === 'FWD' ? 3.2 : p.role === 'MID' ? 1.7 : 0.5) * (0.6 + p.profile.att / 140) * (0.7 + p.energy / 300),
+      rnd
+    );
+    state.stats.shots[attIdx] += 1;
+
+    const onTargetProb = clamp(0.38 + (shooter.profile.finishing - sd.def) * 0.0045, 0.22, 0.68);
+    if (rnd() < onTargetProb) {
+      state.stats.shotsOnTarget[attIdx] += 1;
+      const gkFactor = sd.gk;
+      const goalProb = clamp(0.28 + (shooter.profile.finishing - gkFactor) * 0.0065, 0.12, 0.58);
+
+      if (rnd() < goalProb) {
+        state.score[attIdx] += 1;
+        bumpPerf(state, shooter.id, 40);
+        const assistCands = outfieldA.filter((p) => p.id !== shooter.id);
+        const assister = assistCands.length && rnd() < 0.82
+          ? pickWeighted(assistCands, (p) => (p.role === 'MID' ? 2.8 : p.role === 'FWD' ? 1.8 : 0.8) * (0.6 + p.profile.passing / 140), rnd)
+          : null;
+        if (assister) bumpPerf(state, assister.id, 22);
+        const goalEv = pushEvent(state, {
+          minute,
+          type: 'goal',
+          team: attIdx,
+          teamName: A.name,
+          playerId: shooter.id,
+          player: shooter.name,
+          assistId: assister ? assister.id : '',
+          assist: assister ? assister.name : '',
+          score: [...state.score],
+        });
+        state.scorers.push({
+          team: attIdx,
+          teamName: A.name,
+          playerId: shooter.id,
+          player: shooter.name,
+          assistId: assister ? assister.id : '',
+          assist: assister ? assister.name : '',
+          minute,
+        });
+        newEvents.push(goalEv);
+      } else {
+        bumpPerf(state, shooter.id, 6);
+        if (gkD) bumpPerf(state, gkD.id, 18);
+        newEvents.push(pushEvent(state, {
+          minute,
+          type: 'save',
+          team: defIdx,
+          teamName: D.name,
+          playerId: gkD ? gkD.id : '',
+          player: gkD ? gkD.name : 'Darvozabon',
+          shooter: shooter.name,
+        }));
+        // Seyvdan keyin burchak to'pi bo'lish ehtimoli
+        if (rnd() < 0.42) {
+          state.stats.corners[attIdx] += 1;
+          bumpPerf(state, shooter.id, 3);
+          newEvents.push(pushEvent(state, {
+            minute,
+            type: 'corner',
+            team: attIdx,
+            teamName: A.name,
+            player: shooter.name,
+          }));
         }
       }
+    } else {
+      bumpPerf(state, shooter.id, 2);
+      newEvents.push(pushEvent(state, {
+        minute,
+        type: 'shot',
+        team: attIdx,
+        teamName: A.name,
+        playerId: shooter.id,
+        player: shooter.name,
+        onTarget: false,
+      }));
+      if (rnd() < 0.25) {
+        state.stats.corners[attIdx] += 1;
+        newEvents.push(pushEvent(state, {
+          minute,
+          type: 'corner',
+          team: attIdx,
+          teamName: A.name,
+          player: shooter.name,
+        }));
+      }
     }
-    if (scored) stopOrPause(state, minute, 'goal', plan, events);
-    if (half && minute === half) {
-      events.push({ minute, type: 'halftime', score: [...state.score] });
-      stopOrPause(state, minute, 'halftime', plan, events);
+  } else if (actionRoll < shotProb + 0.055 && outfieldA.length) {
+    // 2) Burchak to'pi (qanot hujumidan)
+    const kicker = pickWeighted(outfieldA, (p) => (p.role === 'FWD' || p.role === 'MID' ? 2 : 0.7), rnd);
+    state.stats.corners[attIdx] += 1;
+    bumpPerf(state, kicker.id, 4);
+    newEvents.push(pushEvent(state, {
+      minute,
+      type: 'corner',
+      team: attIdx,
+      teamName: A.name,
+      playerId: kicker.id,
+      player: kicker.name,
+    }));
+  } else if (actionRoll < shotProb + 0.205 && outfieldD.length && outfieldA.length) {
+    // 3) Foul -> Jarima zarbasi + Sariq / Qizil kartochka
+    const fouler = pickWeighted(
+      outfieldD,
+      (p) => (p.role === 'DEF' ? 2.1 : p.role === 'MID' ? 1.5 : 0.7) * (0.7 + p.profile.aggression / 140),
+      rnd
+    );
+    const victim = pickWeighted(outfieldA, (p) => (p.role === 'FWD' ? 2.2 : 1.2), rnd);
+    state.stats.fouls[defIdx] += 1;
+    bumpPerf(state, fouler.id, -2);
+    bumpPerf(state, victim.id, 4);
+
+    newEvents.push(pushEvent(state, {
+      minute,
+      type: 'free_kick',
+      team: attIdx,
+      teamName: A.name,
+      playerId: victim.id,
+      player: victim.name,
+      foulBy: fouler.name,
+    }));
+
+    const cardRoll = rnd();
+    const directRedProb = clamp(0.008 + (fouler.profile.aggression - fouler.profile.tackling) * 0.0002, 0.004, 0.02);
+    const yellowProb = clamp(0.20 + (fouler.profile.aggression - 70) * 0.002, 0.14, 0.30);
+
+    if (cardRoll < directRedProb && D.onField.length > 7) {
+      state.stats.redCards[defIdx] += 1;
+      bumpPerf(state, fouler.id, -25);
+      fouler.redCard = true;
+      sendOffPlayer(state, defIdx, fouler);
+      newEvents.push(pushEvent(state, {
+        minute,
+        type: 'red_card',
+        team: defIdx,
+        teamName: D.name,
+        playerId: fouler.id,
+        player: fouler.name,
+        reason: 'direct',
+      }));
+    } else if (cardRoll < directRedProb + yellowProb) {
+      state.stats.yellowCards[defIdx] += 1;
+      fouler.yellowCards += 1;
+      bumpPerf(state, fouler.id, -8);
+      newEvents.push(pushEvent(state, {
+        minute,
+        type: 'yellow_card',
+        team: defIdx,
+        teamName: D.name,
+        playerId: fouler.id,
+        player: fouler.name,
+      }));
+      if (fouler.yellowCards >= 2 && D.onField.length > 7) {
+        state.stats.redCards[defIdx] += 1;
+        bumpPerf(state, fouler.id, -20);
+        fouler.redCard = true;
+        sendOffPlayer(state, defIdx, fouler);
+        newEvents.push(pushEvent(state, {
+          minute,
+          type: 'red_card',
+          team: defIdx,
+          teamName: D.name,
+          playerId: fouler.id,
+          player: fouler.name,
+          reason: 'second_yellow',
+        }));
+      }
+    }
+  } else if (actionRoll < shotProb + 0.25 && outfieldA.length) {
+    // 4) Ofsayd
+    const offPlayer = pickWeighted(outfieldA, (p) => (p.role === 'FWD' ? 3.5 : p.role === 'MID' ? 0.9 : 0.2), rnd);
+    newEvents.push(pushEvent(state, {
+      minute,
+      type: 'offside',
+      team: attIdx,
+      teamName: A.name,
+      playerId: offPlayer.id,
+      player: offPlayer.name,
+    }));
+  } else if (actionRoll < shotProb + 0.37 && outfieldA.length) {
+    // 5) Aut
+    const thrower = pickWeighted(outfieldA, (p) => (p.role === 'DEF' ? 2.2 : p.role === 'MID' ? 1.4 : 0.7), rnd);
+    newEvents.push(pushEvent(state, {
+      minute,
+      type: 'throw_in',
+      team: attIdx,
+      teamName: A.name,
+      playerId: thrower.id,
+      player: thrower.name,
+    }));
+  }
+
+  // Har daqiqada faol o'yinchilarga kichik barqaror reyting balli
+  for (const t of state.teams) {
+    for (const p of t.onField) {
+      bumpPerf(state, p.id, p.rating * 0.008);
     }
   }
+
+  state.simulatedMinute = minute;
+  return newEvents;
 }
 
-function takePenalties(state, rnd, events) {
-  const kickers = (t) => [...t.onField.values()].map((e) => e.p).filter((p) => !p.isGk).sort((a, b) => b.finishing - a.finishing);
-  const ka = kickers(state.teams[0]), kb = kickers(state.teams[1]);
-  const gkA = [...state.teams[0].onField.values()].find((e) => e.p.isGk).p;
-  const gkB = [...state.teams[1].onField.values()].find((e) => e.p.isGk).p;
+function emitHalftime(state) {
+  if (state.halftimeEmitted) return null;
+  state.halftimeEmitted = true;
+  return pushEvent(state, {
+    minute: 45,
+    type: 'halftime',
+    team: null,
+    teamName: '',
+    score: [...state.score],
+  });
+}
+
+function takePenalties(state, seed) {
+  const rnd = minuteRng(seed || state.seed, 121);
+  const kickersOf = (t) => {
+    const out = t.onField.filter((p) => !p.isGk).sort((a, b) => (b.profile?.finishing || b.rating) - (a.profile?.finishing || a.rating));
+    return out.length ? out : t.onField;
+  };
+  const ka = kickersOf(state.teams[0]);
+  const kb = kickersOf(state.teams[1]);
+  const gkA = state.teams[0].onField.find((p) => p.isGk) || state.teams[0].onField[0];
+  const gkB = state.teams[1].onField.find((p) => p.isGk) || state.teams[1].onField[0];
   const score = [0, 0];
+
   const kick = (team, shooter, gk) => {
-    const chance = clamp(0.75 + 0.2 * (shooter.finishing / 99) - 0.25 * (gk.gk / 99), 0.1, 0.95);
+    const shFin = shooter?.profile?.finishing || shooter?.rating || 75;
+    const gkVal = gk?.profile?.gk || gk?.rating || 75;
+    const chance = clamp(0.75 + 0.2 * (shFin / 99) - 0.25 * (gkVal / 99), 0.15, 0.95);
     const ok = rnd() < chance;
     if (ok) score[team] += 1;
-    events.push({ type: 'penalty', team, player: shooter.name, goal: ok });
+    pushEvent(state, {
+      minute: state.simulatedMinute >= 120 ? 120 : 90,
+      type: 'penalty',
+      team,
+      teamName: state.teams[team].name,
+      playerId: shooter?.id || '',
+      player: shooter?.name || 'Futbolchi',
+      goal: ok,
+    });
   };
+
   for (let r = 0; r < 5; r++) {
     kick(0, ka[r % ka.length], gkB);
     kick(1, kb[r % kb.length], gkA);
   }
   let round = 5;
-  while (score[0] === score[1] && round < 25) {
+  while (score[0] === score[1] && round < 20) {
     kick(0, ka[round % ka.length], gkB);
     kick(1, kb[round % kb.length], gkA);
     round += 1;
   }
+  if (score[0] === score[1]) {
+    if (rnd() < 0.5) score[0] += 1;
+    else score[1] += 1;
+  }
+  state.penaltyScore = score;
   return score;
 }
 
-/**
- * simulate(input) → { events, score, winner, decidedBy, penaltyScore? }
- * input = {
- *   teams: [ {name, players:[{id,name,position,rating,stats}], starters:[11 id]} , ... ],
- *   settings: {matchMinutes, extraTimeEnabled, extraMinutes, penaltiesEnabled, maxSubs},
- *   plan: { subs: [{team, minute, outId, inId}], tactics: [{team, minute, tactic}] },
- *   seed: number
- * }
- */
-function snapshot(state) {
+// Turnir matchlarida durangga ruxsat bo'lmaganda qo'shimcha vaqt (91–120') va penalti
+function resolveTiebreaker(state, seed, rules = {}) {
+  if (rules.allowDraw !== false) return;
+  if (state.score[0] !== state.score[1]) return;
+
+  if (rules.allowExtraTime) {
+    pushEvent(state, { minute: 90, type: 'extra_time_start', team: null, teamName: '', score: [...state.score] });
+    for (let m = 91; m <= 120; m++) {
+      simulateMinute(state, m, seed);
+    }
+    state.extraTimeScore = [...state.score];
+    if (state.score[0] !== state.score[1]) {
+      state.decidedBy = 'extra_time';
+      return;
+    }
+  }
+
+  if (rules.allowPenalties || rules.allowDraw === false) {
+    pushEvent(state, { minute: state.simulatedMinute >= 120 ? 120 : 90, type: 'penalties_start', team: null, teamName: '', score: [...state.score] });
+    takePenalties(state, seed);
+    state.decidedBy = 'penalties';
+  }
+}
+
+function emitFulltime(state, minute = 90) {
+  if (state.fulltimeEmitted) return null;
+  state.fulltimeEmitted = true;
+  // Darvozabonga quruq o'yin (clean sheet) bonusi
+  for (const side of [0, 1]) {
+    if (state.score[1 - side] === 0) {
+      const gk = state.teams[side].onField.find((p) => p.isGk);
+      if (gk) bumpPerf(state, gk.id, 15);
+    }
+  }
+  return pushEvent(state, {
+    minute,
+    type: 'fulltime',
+    team: null,
+    teamName: '',
+    score: [...state.score],
+  });
+}
+
+function computeStatsView(state) {
+  const t0 = state.possessionTicks[0] || 0;
+  const t1 = state.possessionTicks[1] || 0;
+  const total = t0 + t1;
+  const poss0 = total > 0 ? Math.round((t0 / total) * 100) : 50;
+  const poss1 = 100 - poss0;
+  return {
+    possession: [poss0, poss1],
+    shots: [...state.stats.shots],
+    shotsOnTarget: [...state.stats.shotsOnTarget],
+    corners: [...state.stats.corners],
+    fouls: [...state.stats.fouls],
+    yellowCards: [...state.stats.yellowCards],
+    redCards: [...state.stats.redCards],
+  };
+}
+
+function finalizeResult(state) {
+  const pen = state.penaltyScore || null;
+  const winner =
+    state.score[0] > state.score[1] ? 0
+    : state.score[1] > state.score[0] ? 1
+    : pen && pen[0] !== pen[1] ? (pen[0] > pen[1] ? 0 : 1)
+    : null;
+  const decidedBy = state.decidedBy || (winner === null ? 'draw' : 'regulation');
+
+  // G'olib jamoa o'yinchilariga MVP uchun qo'shimcha ball
+  const perfBonus = new Map();
+  if (winner !== null) {
+    for (const p of state.teams[winner].onField) perfBonus.set(p.id, 10);
+  }
+
+  // Barcha ishtirok etgan o'yinchilarni yig'ish (maydondagi + zamenaga chiqqan + chetlatilgan)
+  const candidates = [];
+  for (let side = 0; side < 2; side++) {
+    const t = state.teams[side];
+    const seen = new Set();
+    for (const p of t.onField) {
+      seen.add(p.id);
+      const meta = state.playerMeta?.[p.id] || {};
+      candidates.push({
+        id: p.id, name: p.name, position: p.position, rating: p.rating,
+        team: side, teamName: t.name, isGk: !!p.isGk,
+        catalogPlayerId: meta.catalogPlayerId || '', photoUrl: meta.photoUrl || '',
+      });
+    }
+    for (const uid of t.used) {
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      const meta = state.playerMeta?.[uid] || {};
+      candidates.push({
+        id: uid, name: meta.name || uid, position: meta.position || '', rating: meta.rating || 0,
+        team: side, teamName: t.name, isGk: false,
+        catalogPlayerId: meta.catalogPlayerId || '', photoUrl: meta.photoUrl || '',
+      });
+    }
+    for (const sp of (t.sentOff || [])) {
+      if (seen.has(sp.id)) continue;
+      seen.add(sp.id);
+      const meta = state.playerMeta?.[sp.id] || {};
+      candidates.push({
+        id: sp.id, name: sp.name || meta.name || sp.id, position: sp.position || meta.position || '', rating: meta.rating || 0,
+        team: side, teamName: t.name, isGk: false,
+        catalogPlayerId: meta.catalogPlayerId || '', photoUrl: meta.photoUrl || '',
+      });
+    }
+  }
+
+  const goalsByPlayer = {};
+  const assistsByPlayer = {};
+  const savesByPlayer = {};
+  for (const ev of state.events) {
+    if (ev.type === 'goal') {
+      if (ev.playerId) goalsByPlayer[ev.playerId] = (goalsByPlayer[ev.playerId] || 0) + 1;
+      if (ev.assistId) assistsByPlayer[ev.assistId] = (assistsByPlayer[ev.assistId] || 0) + 1;
+    }
+    if (ev.type === 'save' && ev.playerId) savesByPlayer[ev.playerId] = (savesByPlayer[ev.playerId] || 0) + 1;
+  }
+
+  let mvp = null;
+  let bestScore = -Infinity;
+  for (const c of candidates) {
+    const base = state.playerPerf[c.id];
+    if (base === undefined) continue;
+    const score = base + (perfBonus.get(c.id) || 0);
+    if (score > bestScore || (score === bestScore && mvp && c.id < mvp.id)) {
+      bestScore = score;
+      mvp = {
+        id: c.id,
+        catalogPlayerId: c.catalogPlayerId || '',
+        photoUrl: c.photoUrl || '',
+        name: c.name,
+        position: c.position,
+        rating: c.rating,
+        team: c.team,
+        teamName: c.teamName,
+        goals: goalsByPlayer[c.id] || 0,
+        assists: assistsByPlayer[c.id] || 0,
+        saves: savesByPlayer[c.id] || 0,
+      };
+    }
+  }
+
+  if (mvp && mvp.name === mvp.id) {
+    const subEv = state.events.find((e) => e.type === 'sub' && e.outId === mvp.id);
+    if (subEv) mvp.name = subEv.out;
+  }
+
+  // Turnir statistikasi uchun har bir ishtirok etgan o'yinchi xulosasi
+  const playerStats = candidates.map((c) => {
+    const conceded = state.score[1 - c.team] || 0;
+    const isKeeper = c.isGk || c.position === 'GK';
+    return {
+      playerId: c.id,
+      catalogPlayerId: c.catalogPlayerId || '',
+      photoUrl: c.photoUrl || '',
+      name: c.name,
+      position: c.position || 'CM',
+      team: c.team,
+      teamName: c.teamName,
+      goals: goalsByPlayer[c.id] || 0,
+      assists: assistsByPlayer[c.id] || 0,
+      saves: savesByPlayer[c.id] || 0,
+      cleanSheet: isKeeper && conceded === 0 ? 1 : 0,
+      goalsConceded: isKeeper ? conceded : 0,
+      isMvp: mvp ? mvp.id === c.id : false,
+    };
+  });
+
+  return {
+    score: [...state.score],
+    extraTimeScore: state.extraTimeScore || null,
+    penaltyScore: pen,
+    winner,
+    decidedBy,
+    stats: computeStatsView(state),
+    events: state.events,
+    scorers: state.scorers,
+    mvp,
+    playerStats,
+  };
+}
+
+function teamsSnapshot(state) {
   return state.teams.map((t) => ({
+    userId: t.userId,
     name: t.name,
-    tactic: t.tactic,
     subsMade: t.subsMade,
-    onField: [...t.onField.values()].map((e) => ({ id: e.p.id, name: e.p.name, position: e.p.position, energy: Math.round(e.energy) })),
-    bench: t.bench.map((p) => ({ id: p.id, name: p.name, position: p.position })),
-    used: [...t.used],
+    onField: t.onField.map((p) => ({
+      id: p.id,
+      name: p.name,
+      position: p.position,
+      rating: p.rating,
+      isGk: !!p.isGk,
+      energy: Math.round(p.energy),
+      yellowCards: p.yellowCards,
+    })),
+    bench: t.bench.map((p) => ({
+      id: p.id,
+      name: p.name,
+      position: p.position,
+      rating: p.rating,
+    })),
+    sentOff: t.sentOff || [],
+    used: t.used || [],
   }));
 }
 
-function simulate(input, opts = {}) {
-  try {
-    return runMatch(input, opts);
-  } catch (e) {
-    if (!(e instanceof PauseSignal)) throw e;
-    return { paused: true, stoppage: e.info, events: e.info.events || [], score: e.info.score, teams: e.info.teams };
-  }
-}
-
-function runMatch(input, opts) {
+/**
+ * Bir xil tarkib, seed va zamena rejasi uchun to'liq 90 daqiqalik sinxron simulyatsiya (deterministik).
+ */
+function simulate(input) {
   const settings = defaultSettings(input.settings);
-  const rnd = mulberry32(Number(input.seed) || 1);
-  const plan = {
-    subs: (input.plan?.subs || []).map((s) => ({ ...s, team: Number(s.team), minute: Number(s.minute) })),
-    tactics: (input.plan?.tactics || []).map((t) => ({ ...t, team: Number(t.team), minute: Number(t.minute) })),
-  };
-  const state = {
-    settings,
-    teams: [buildTeam(input.teams[0], 0), buildTeam(input.teams[1], 1)],
-    score: [0, 0],
-    stopIndex: 0,
-    stopAt: opts.stopAt,
-  };
-  const events = [{ minute: 0, type: 'kickoff' }];
-  try {
-    stop(state, 0, 'kickoff', plan, events);
-  } catch (e) {
-    if (e instanceof PauseSignal) {
-      e.info.events = events;
-      e.info.score = [...state.score];
-      e.info.teams = snapshot(state);
+  const seed = Number(input.seed) || 1;
+  const state = createInitialState({ teams: input.teams, settings, seed });
+  const subs = Array.isArray(input.plan?.subs) ? input.plan.subs : [];
+
+  const subsByMinute = new Map();
+  for (const s of subs) {
+    const m = clamp(Math.floor(Number(s.minute) || 0), 0, 90);
+    if (!subsByMinute.has(m)) subsByMinute.set(m, []);
+    subsByMinute.get(m).push(s);
+  }
+
+  for (const s of subsByMinute.get(0) || []) {
+    applySubstitution(state, { ...s, minute: 1 }, settings.maxSubs);
+  }
+
+  for (let m = 1; m <= 90; m++) {
+    simulateMinute(state, m, seed);
+    if (m === 45) emitHalftime(state);
+    for (const s of subsByMinute.get(m) || []) {
+      applySubstitution(state, { ...s, minute: m }, settings.maxSubs);
     }
-    throw e;
   }
 
-  const half = Math.floor(settings.matchMinutes / 2);
-  playMinutes(state, 0, settings.matchMinutes, plan, rnd, events, half);
-  events.push({ minute: settings.matchMinutes, type: 'fulltime', score: [...state.score] });
-
-  let decidedBy = 'regulation';
-  if (state.score[0] === state.score[1] && settings.extraTimeEnabled) {
-    events.push({ minute: settings.matchMinutes, type: 'extra_time_start' });
-    stopOrPause(state, settings.matchMinutes, 'extra_time', plan, events);
-    const etHalf = settings.matchMinutes + Math.floor(settings.extraMinutes / 2);
-    playMinutes(state, settings.matchMinutes, settings.matchMinutes + settings.extraMinutes, plan, rnd, events, etHalf);
-    decidedBy = 'extra_time';
+  if (input.rules && input.rules.allowDraw === false) {
+    resolveTiebreaker(state, seed, input.rules);
   }
-
-  // Penaltilar faqat extra vaqt o'ynalgandan keyin durang bo'lsa
-  let penaltyScore;
-  if (state.score[0] === state.score[1] && decidedBy === 'extra_time') {
-    events.push({ type: 'penalties_start' });
-    penaltyScore = takePenalties(state, rnd, events);
-    decidedBy = 'penalties';
-  }
-
-  const winner =
-    state.score[0] !== state.score[1] ? (state.score[0] > state.score[1] ? 0 : 1)
-    : penaltyScore && penaltyScore[0] !== penaltyScore[1] ? (penaltyScore[0] > penaltyScore[1] ? 0 : 1)
-    : null;
-
-  return {
-    paused: false,
-    events,
-    score: state.score,
-    penaltyScore: penaltyScore || null,
-    winner,
-    decidedBy: winner === null ? 'draw' : decidedBy,
-    teams: state.teams.map((t) => ({ name: t.name, subsMade: t.subsMade })),
-  };
+  emitFulltime(state, state.simulatedMinute > 90 ? state.simulatedMinute : 90);
+  return finalizeResult(state);
 }
 
-module.exports = { simulate, defaultSettings, mulberry32, TACTICS, PauseSignal };
+module.exports = {
+  MIN_DURATION_MINUTES,
+  MAX_DURATION_MINUTES,
+  DEFAULT_DURATION_MINUTES,
+  defaultSettings,
+  validateSettings,
+  computeTiming,
+  createInitialState,
+  applySubstitution,
+  simulateMinute,
+  emitHalftime,
+  emitFulltime,
+  resolveTiebreaker,
+  computeStatsView,
+  finalizeResult,
+  teamsSnapshot,
+  simulate,
+  mulberry32,
+  minuteRng,
+};

@@ -2,6 +2,7 @@ const { Server } = require('socket.io');
 const User = require('../models/User');
 const Friendship = require('../models/Friendship');
 const penalty = require('../services/penaltyService');
+const miniMatch = require('../services/miniMatchService');
 const { verifyInitData } = require('../utils/telegramAuth');
 const { setIO } = require('./emitter');
 
@@ -58,8 +59,12 @@ function initRealtime(httpServer) {
 
     // Reconnecting user: tell the client about an unfinished match so it can resume.
     try {
-      const active = await penalty.activeMatch(userId);
+      const [active, activeOnline] = await Promise.all([
+        penalty.activeMatch(userId),
+        miniMatch.getActiveMatch(userId),
+      ]);
       if (active.status === 'active') socket.emit('match:update', { matchId: active.matchId, status: 'active' });
+      if (activeOnline.status === 'active') socket.emit('mm:active', { matchId: activeOnline.matchId });
     } catch (err) {
       console.error('realtime: activeMatch xatosi', err.message);
     }

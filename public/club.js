@@ -303,3 +303,106 @@ document.addEventListener('click', async (e) => {
     toast(err.message);
   }
 });
+
+/* ---------- Boshqa foydalanuvchining Game Plan sahifasi (FAQAT KO'RISH REJIMI) ---------- */
+function roSlotCard(s, item) {
+  const style = `left:${s.x}%;top:${s.y}%`;
+  if (!item || !item.player) {
+    return `<div class="slot-pos ro-slot" style="${style}">
+      <span class="slot-empty">—</span>
+      <span class="slot-role">${esc(ROLE_LABEL[s.role] || s.role)}</span>
+    </div>`;
+  }
+  const p = item.player;
+  return `<div class="slot-pos ro-slot" style="${style}">
+    <div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
+      <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+      <span class="pc-rating">${p.rating}</span>
+      <span class="pc-pos">${esc(p.position || '')}</span>
+      ${p.boost ? `<span class="pc-boost">+${p.boost}</span>` : ''}
+      <div class="pc-info"><div class="pc-name">${esc(p.name)}</div></div>
+    </div>
+  </div>`;
+}
+
+function roBenchRow(item) {
+  const p = item.player;
+  return `<div class="ro-bench-card">
+    <div class="ro-bench-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+    <div class="ro-bench-info">
+      <b>${esc(p.name)}</b>
+      <small>${esc(p.position || '—')} · Reyting: <b>${p.rating}</b></small>
+    </div>
+  </div>`;
+}
+
+async function renderPublicGamePlan(userId, backTab = 'rankings') {
+  view.innerHTML = '<div class="loading">Yuklanmoqda…</div>';
+  let gp;
+  try {
+    gp = await api(`/users/${encodeURIComponent(userId)}/game-plan`);
+  } catch (err) {
+    return setView(`
+      <header class="page-head"><button class="back" data-go="${esc(backTab)}">‹</button><h2>Game Plan</h2></header>
+      <div class="empty">⚠️ ${esc(err.message)}</div>`);
+  }
+
+  const formation = gp.formation || '4-3-3';
+  const layout = slotsFor(formation);
+  const bySlot = new Map((gp.starters || []).map((s) => [s.slot, s]));
+  const mgr = gp.manager;
+  const tac = gp.tactic;
+
+  setView(`
+    <header class="page-head">
+      <button class="back" data-go="${esc(backTab)}">‹</button>
+      <h2>Game Plan</h2>
+      <span class="ro-badge">Faqat ko‘rish</span>
+    </header>
+
+    <section class="gp-profile ro-club-head">
+      ${avatarSlot(gp.userId, gp.club?.name || gp.firstName, 'avatar lg')}
+      <div style="flex:1;min-width:0">
+        <div class="ro-club-name">${esc(gp.club?.name || 'Klub')}</div>
+        <div class="muted">${gp.username ? `@${esc(gp.username)} · ` : ''}🏆 ${gp.points || 0} ball</div>
+      </div>
+    </section>
+
+    <section class="ro-meta-grid">
+      <div class="ro-meta-card">
+        <span class="ro-meta-lbl">Murabbiy</span>
+        <div class="ro-meta-val">
+          ${mgr?.imageUrl ? `<img class="ro-mini-img" src="${esc(mgr.imageUrl)}" alt="">` : '<span class="ro-mini-ico">👔</span>'}
+          <div>
+            <b>${esc(mgr ? mgr.name : 'Tanlanmagan')}</b>
+            ${mgr ? `<small class="muted">Reyting ${mgr.rating} · Kuch ${mgr.power}</small>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="ro-meta-card">
+        <span class="ro-meta-lbl">Taktika / Formatsiya</span>
+        <div class="ro-meta-val">
+          ${tac?.imageUrl ? `<img class="ro-mini-img" src="${esc(tac.imageUrl)}" alt="">` : '<span class="ro-mini-ico">🧭</span>'}
+          <div>
+            <b>${esc(tac?.name || formation)}</b>
+            <small class="muted">${esc(formation)}</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <h3 class="section-title">Asosiy tarkib (${(gp.starters || []).length}/11)</h3>
+    <div class="pitch-wrap">
+      <div class="pitch">
+        <div class="box top"></div>
+        <div class="box bottom"></div>
+        ${layout.map((s, i) => roSlotCard(s, bySlot.get(i))).join('')}
+      </div>
+    </div>
+
+    <h3 class="section-title">Zaxiradagi futbolchilar (${(gp.bench || []).length})</h3>
+    <div class="ro-bench-list">
+      ${(gp.bench || []).map(roBenchRow).join('') || '<div class="empty">Zaxirada futbolchi yo‘q</div>'}
+    </div>`);
+}
+window.renderPublicGamePlan = renderPublicGamePlan;

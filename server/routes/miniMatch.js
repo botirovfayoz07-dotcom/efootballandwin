@@ -1,5 +1,5 @@
 const express = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, idempotencyKey } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const miniMatch = require('../services/miniMatchService');
 
@@ -17,6 +17,11 @@ router.post('/online/join', asyncHandler(async (req, res) => {
 
 router.post('/online/leave', asyncHandler(async (req, res) => {
   res.json(await miniMatch.onlineLeave(req.user._id));
+}));
+
+// Uzilib qolgan faol matchni tiklash
+router.get('/active', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.getActiveMatch(req.user._id));
 }));
 
 // Mening tugagan o'yinlarim
@@ -46,8 +51,9 @@ router.get('/:id', asyncHandler(async (req, res) => {
   res.json(await miniMatch.getMatch(req.params.id, req.user._id));
 }));
 
-router.post('/:id/decide', asyncHandler(async (req, res) => {
-  res.json(await miniMatch.decide(req.params.id, req.user._id, req.body || {}));
+// Zamena qilish: body { outId, inId }
+router.post('/:id/sub', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.substitute(req.params.id, req.user._id, req.body || {}, idempotencyKey(req) || ''));
 }));
 
 module.exports = router;

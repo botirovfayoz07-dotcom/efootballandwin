@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Futbol Klub</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="styles.css?v=38" />
+  <link rel="stylesheet" href="styles.css?v=42" />
   <link rel="stylesheet" href="cards.css?v=38" />
   <link rel="stylesheet" href="admin.css?v=38" />
   <link rel="stylesheet" href="match.css?v=38" />
   <link rel="stylesheet" href="penalty.css?v=38" />
-  <link rel="stylesheet" href="mini-match.css?v=40" />
+  <link rel="stylesheet" href="mini-match.css?v=42" />
+  <link rel="stylesheet" href="tournament.css?v=42" />
 </head>
 <body>
   <script>
@@ -42,6 +43,7 @@
     <button class="tab active" data-tab="profile"><span class="ico">🎴</span><span>Draw</span><span class="tab-badge draw-badge" hidden></span></button>
     <button class="tab" data-tab="club"><span class="ico">🛡️</span><span>Game Plan</span><span class="tab-badge news-badge" hidden></span></button>
     <button class="tab" data-tab="match"><span class="ico">⚽</span><span>Match</span></button>
+    <button class="tab" data-tab="tournament"><span class="ico">🏆</span><span>Turnir</span></button>
     <button class="tab" data-tab="market"><span class="ico">🛒</span><span>Shop</span></button>
     <button class="tab" data-tab="admin" hidden><span class="ico">⚙️</span><span>Admin</span></button>
   </nav>
@@ -49,20 +51,22 @@
   <div id="sheet" class="sheet-root" hidden></div>
   <div id="fx"></div>
 
-  <script src="app.js?v=38"></script>
-  <script src="mini-match.js?v=40"></script>
-  <script src="club.js?v=38"></script>
+  <script src="app.js?v=42"></script>
+  <script src="mini-match.js?v=42"></script>
+  <script src="club.js?v=42"></script>
   <script src="penalty.js?v=38"></script>
-  <script src="match.js?v=38"></script>
+  <script src="match.js?v=41"></script>
+  <script src="tournament.js?v=42"></script>
   <script src="friends.js?v=38"></script>
   <script src="news.js?v=38"></script>
   <script src="coins.js?v=38"></script>
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
-  <script src="realtime.js?v=38"></script>
-  <script src="admin.js?v=39"></script>
+  <script src="realtime.js?v=42"></script>
+  <script src="admin.js?v=42"></script>
   <script src="admin-extra.js?v=38"></script>
   <script src="admin-match.js?v=38"></script>
-  <script src="admin-penalty.js?v=39"></script>
+  <script src="admin-penalty.js?v=41"></script>
+  <script src="admin-tournaments.js?v=42"></script>
   <script src="admin-subscription.js?v=39"></script>
   <script src="admin-lists.js?v=38"></script>
   <script src="boosts.js?v=38"></script>

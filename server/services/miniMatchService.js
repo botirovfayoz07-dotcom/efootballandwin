@@ -6,8 +6,25 @@ const Friendship = require('../models/Friendship');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { notifyUser } = require('./notifyService');
+const { notifyUsers } = require('../realtime/emitter');
 const { runIdempotent } = require('./idempotency');
 const { effectiveStats } = require('./playerStats');
+const { positionPenalty } = require('./formationLayout');
+const { mediaUrl } = require('./mediaService');
+const {
+  defaultSettings,
+  validateSettings,
+  computeTiming,
+  createInitialState,
+  applySubstitution,
+  simulateMinute,
+  emitHalftime,
+  emitFulltime,
+  resolveTiebreaker,
+  computeStatsView,
+  finalizeResult,
+  teamsSnapshot,
+} = require('./matchEngine');
 
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -20,15 +37,69 @@ function matchButton(matchId) {
 }
 
 async function nameOf(userId) {
-  const User = require('../models/User');
   const u = await User.findById(userId).select('firstName username club').lean();
-  return u?.club?.name || u?.firstName || 'Do‘stingiz';
+  return u?.club?.name || u?.firstName || "Do'stingiz";
 }
-const { simulate, defaultSettings, TACTICS } = require('./matchEngine');
 
 const KEY = 'mini_match';
 const BENCH_SIZE = 7;
-const MAX_SUBS_PER_STOP = 3;
+const LINEUP_SIZE = 11;
+const SEARCH_WINDOW_MS = 5 * 60 * 1000;
+
+// Faol matchlar uchun in-memory taymer va qulf (MongoDB ga ortiqcha so'rov yubormaslik uchun)
+const activeMatches = new Map(); // matchId -> { homeUser, awayUser, timing, lastSimulatedMinute, lastPhase }
+const matchLocks = new Map();
+let ticker = null;
+
+function withMatchLock(matchId, fn) {
+  const id = String(matchId);
+  const prev = matchLocks.get(id) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.then(
+    () => { if (matchLocks.get(id) === tail) matchLocks.delete(id); },
+    () => { if (matchLocks.get(id) === tail) matchLocks.delete(id); }
+  );
+  matchLocks.set(id, tail);
+  return next;
+}
+
+function ensureTicker() {
+  if (ticker || activeMatches.size === 0) return;
+  ticker = setInterval(() => {
+    tickAllActive().catch((e) => console.error('onlineMatch ticker:', e.message));
+  }, 1000);
+  if (typeof ticker.unref === 'function') ticker.unref();
+}
+
+function stopTicker() {
+  if (ticker) {
+    clearInterval(ticker);
+    ticker = null;
+  }
+  activeMatches.clear();
+}
+
+function registerActive(doc) {
+  if (!doc || doc.status !== 'live' || !doc.timing?.startedAt) return;
+  const id = String(doc._id);
+  const clock = computeClock(doc, Date.now());
+  activeMatches.set(id, {
+    homeUser: String(doc.homeUser),
+    awayUser: String(doc.awayUser),
+    timing: doc.timing,
+    lastSimulatedMinute: doc.simulatedMinute || 0,
+    lastPhase: clock.phase,
+  });
+  ensureTicker();
+}
+
+function unregisterActive(matchId) {
+  activeMatches.delete(String(matchId));
+  if (activeMatches.size === 0 && ticker) {
+    clearInterval(ticker);
+    ticker = null;
+  }
+}
 
 async function getSettings() {
   const d = await Settings.findOne({ key: KEY }).lean();
@@ -36,7 +107,7 @@ async function getSettings() {
 }
 
 async function saveSettings(body = {}) {
-  const s = defaultSettings(body);
+  const s = validateSettings(body);
   await Settings.updateOne({ key: KEY }, { $set: { key: KEY, values: s } }, { upsert: true });
   return s;
 }
@@ -49,55 +120,75 @@ async function areFriends(a, b) {
   return !!f;
 }
 
-// Jamoa tarkibi: 11 ta boshlang'ich (lineup, slot tartibida) + zaxira (qolgan o'yinchilar)
-async function buildSide(userId) {
-  const user = await User.findById(userId).select('lineup club').lean();
+// Jamoa tarkibi: boshlang'ich (lineup, slot tartibida) + zaxira (qolgan o'yinchilar)
+async function buildSide(userId, minLineup = LINEUP_SIZE) {
+  const user = await User.findById(userId).select('lineup formation club').lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   const lineup = [...(user.lineup || [])].sort((a, b) => a.slot - b.slot);
-  if (lineup.length !== 11) {
-    throw new AppError(400, `Avval Game Plan bo'limida 11 ta o'yinchili tarkib tuzing (hozir ${lineup.length} ta)`);
+  if (lineup.length < minLineup) {
+    throw new AppError(400, `Avval Game Plan bo'limida kamida ${minLineup} ta o'yinchili tarkib tuzing (hozir ${lineup.length} ta)`);
   }
+  const formation = user.formation || '4-3-3';
   const lineupIds = lineup.map((e) => e.owned);
   const [starterDocs, benchDocs] = await Promise.all([
-    OwnedPlayer.find({ _id: { $in: lineupIds } }).populate('player').lean(),
+    OwnedPlayer.find({ _id: { $in: lineupIds }, owner: userId }).populate('player').lean(),
     OwnedPlayer.find({ owner: userId, _id: { $nin: lineupIds } }).sort({ createdAt: -1 }).limit(BENCH_SIZE).populate('player').lean(),
   ]);
-  const byId = new Map(starterDocs.map((o) => [String(o._id), o]));
-  const toP = (o) => ({
-    id: String(o._id),
-    name: o.player?.name || '?',
-    position: o.player?.position || 'CM',
-    rating: (o.player?.rating || 0) + (o.ratingBonus || 0),
-    stats: effectiveStats(o.player, o.ratingBonus || 0),
-  });
+  const byId = new Map(starterDocs.filter((o) => o.player).map((o) => [String(o._id), o]));
+  const toPlayer = (o, slot = null) => {
+    const baseRating = (o.player?.rating || 70) + (o.ratingBonus || 0);
+    const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot) : 0;
+    const effRating = Math.max(30, baseRating - pen);
+    const stats = effectiveStats(o.player, (o.ratingBonus || 0) - pen);
+    return {
+      id: String(o._id),
+      catalogPlayerId: o.player?._id ? String(o.player._id) : '',
+      photoUrl: o.player?._id ? mediaUrl('player', o.player._id, o.player.photoUrl) : '',
+      name: o.player?.name || '?',
+      position: o.player?.position || 'CM',
+      rating: effRating,
+      stats,
+      slot,
+    };
+  };
   const starters = lineup.map((e) => {
     const o = byId.get(String(e.owned));
     if (!o) throw new AppError(400, "Tarkibda noma'lum o'yinchi bor, tarkibni qayta saqlang");
-    return toP(o);
+    return toPlayer(o, e.slot);
   });
+  const bench = benchDocs.filter((o) => o.player).map((o) => toPlayer(o, null));
   return {
     userId: String(userId),
     name: user.club?.name || 'Klub',
-    players: [...starters, ...benchDocs.map(toP)],
+    formation,
+    players: [...starters, ...bench],
     starters: starters.map((p) => p.id),
   };
 }
 
-function engineInput(doc, plan) {
-  return {
-    teams: doc.teams.map((t) => ({ name: t.name, players: t.players, starters: t.starters })),
-    settings: doc.settings,
-    seed: doc.seed,
-    plan: plan || doc.plan,
-  };
-}
-
-function summarize(r) {
-  return { score: r.score, penaltyScore: r.penaltyScore, winner: r.winner, decidedBy: r.decidedBy, events: r.events };
-}
-
-function pauseFrom(r) {
-  return { index: r.stoppage.index, minute: r.stoppage.minute, kind: r.stoppage.kind, events: r.events, score: r.score, teams: r.teams };
+function computeClock(doc, now = Date.now()) {
+  if (doc.status === 'finished') {
+    return { minute: 90, phase: 'finished', halftimeLeftSec: 0 };
+  }
+  if (!doc.timing || !doc.timing.startedAt) {
+    return { minute: 1, phase: 'invited', halftimeLeftSec: 0 };
+  }
+  const { startedAt, halfPlayMs, halftimeMs, totalMs } = doc.timing;
+  const elapsed = Math.max(0, now - new Date(startedAt).getTime());
+  if (elapsed < halfPlayMs) {
+    const minute = Math.min(45, Math.max(1, Math.floor((elapsed / halfPlayMs) * 45) + 1));
+    return { minute, phase: 'first_half', halftimeLeftSec: 0 };
+  }
+  if (elapsed < halfPlayMs + halftimeMs) {
+    const halftimeLeftSec = Math.max(0, Math.ceil((halfPlayMs + halftimeMs - elapsed) / 1000));
+    return { minute: 45, phase: 'halftime', halftimeLeftSec };
+  }
+  if (elapsed < totalMs) {
+    const elapsed2 = elapsed - halfPlayMs - halftimeMs;
+    const minute = Math.min(90, Math.max(46, 45 + Math.floor((elapsed2 / halfPlayMs) * 45) + 1));
+    return { minute, phase: 'second_half', halftimeLeftSec: 0 };
+  }
+  return { minute: 90, phase: 'finished', halftimeLeftSec: 0 };
 }
 
 function sideOf(doc, userId) {
@@ -109,78 +200,335 @@ function sideOf(doc, userId) {
 function view(doc, userId) {
   const side = sideOf(doc, userId);
   if (side < 0) throw new AppError(403, "Bu o'yin sizniki emas");
+  const now = Date.now();
+  const clock = computeClock(doc, now);
+  const st = doc.liveState;
+  const res = doc.result;
   return {
     id: String(doc._id),
     status: doc.status,
     mySide: side,
-    ready: doc.ready,
-    deadline: doc.deadline,
     teamNames: (doc.teams || []).map((t) => t.name),
-    pause: doc.pause,
-    result: doc.result,
+    teamUserIds: [String(doc.homeUser), String(doc.awayUser)],
     settings: doc.settings,
+    timing: doc.timing,
+    serverTime: now,
+    clock,
+    score: doc.status === 'finished' ? (res?.score || [0, 0]) : (st?.score || [0, 0]),
+    stats: doc.status === 'finished' ? res?.stats : (st ? computeStatsView(st) : null),
+    events: doc.status === 'finished' ? (res?.events || []) : (st?.events || []),
+    teams: st ? teamsSnapshot(st) : null,
+    result: doc.status === 'finished' ? res : null,
   };
 }
 
-// Do'st o'yin taklif qiladi. Tarkib qabul qilingan paytda olinadi.
+function emitMatchUpdate(doc) {
+  if (!doc) return;
+  notifyUsers([doc.homeUser], 'mm:update', view(doc, doc.homeUser));
+  notifyUsers([doc.awayUser], 'mm:update', view(doc, doc.awayUser));
+}
+
+// O'yin tugaganda g'olibga admin belgilagan mukofot. Ikki qavat himoya: rewardGranted atomik bayrog'i + runIdempotent.
+async function grantWinReward(matchId, doc) {
+  const result = doc?.result;
+  if (!result || result.winner === null || result.winner === undefined) return null;
+  const s = doc.settings || {};
+  const coins = Number(s.rewardWinCoins) || 0;
+  const gold = Number(s.rewardWinGold) || 0;
+  if (!coins && !gold) return null;
+
+  const locked = await MiniMatch.findOneAndUpdate(
+    { _id: matchId, status: 'finished', rewardGranted: { $ne: true } },
+    { $set: { rewardGranted: true } },
+    { new: true }
+  ).lean();
+  if (!locked) return doc.result?.reward || null;
+
+  const winnerUserId = doc.teams[result.winner].userId;
+  const reward = await runIdempotent({
+    key: `mini_match:${matchId}`,
+    type: 'mini_match_win',
+    userId: winnerUserId,
+    run: async (session) => {
+      await User.updateOne({ _id: winnerUserId }, { $inc: { coins, goldCoins: gold } }, { session });
+      return { result: { coins, gold }, coinsDelta: coins, meta: { matchId: String(matchId), gold } };
+    },
+  });
+  await MiniMatch.updateOne({ _id: matchId }, { $set: { 'result.reward': reward } });
+  const parts = [];
+  if (coins) parts.push(`${coins} coin`);
+  if (gold) parts.push(`${gold} gold`);
+  notifyUser(winnerUserId, `🏆 Online Matchda g‘alaba! Mukofot: ${parts.join(' va ')}.`, matchButton(String(matchId)));
+  return reward;
+}
+
+// Vaqt bo'yicha state ni sinxronlash (advanceMatchDoc va substitute uchun umumiy yordamchi)
+function syncStateToClock(state, clock, seed, matchRules = null) {
+  let changed = false;
+  const targetMinute =
+    clock.phase === 'first_half' ? Math.min(45, clock.minute)
+    : clock.phase === 'halftime' ? 45
+    : clock.phase === 'second_half' ? Math.min(90, clock.minute)
+    : 90;
+
+  const firstLimit = Math.min(45, targetMinute);
+  while (state.simulatedMinute < firstLimit) {
+    simulateMinute(state, state.simulatedMinute + 1, seed);
+    changed = true;
+  }
+
+  if ((clock.phase === 'halftime' || clock.phase === 'second_half' || clock.phase === 'finished') && state.simulatedMinute >= 45 && !state.halftimeEmitted) {
+    emitHalftime(state);
+    changed = true;
+  }
+
+  if (targetMinute > 45) {
+    while (state.simulatedMinute < targetMinute) {
+      simulateMinute(state, state.simulatedMinute + 1, seed);
+      changed = true;
+    }
+  }
+
+  let finalResult = null;
+  if (clock.phase === 'finished') {
+    if (!state.halftimeEmitted) {
+      emitHalftime(state);
+      changed = true;
+    }
+    while (state.simulatedMinute < 90) {
+      simulateMinute(state, state.simulatedMinute + 1, seed);
+      changed = true;
+    }
+    if (matchRules && matchRules.allowDraw === false) {
+      resolveTiebreaker(state, seed, matchRules);
+    }
+    if (!state.fulltimeEmitted) {
+      emitFulltime(state, state.simulatedMinute > 90 ? state.simulatedMinute : 90);
+      changed = true;
+    }
+    finalResult = finalizeResult(state);
+    changed = true;
+  }
+
+  return { changed, finalResult };
+}
+
+// Vaqt bo'yicha matchni oldinga siljitish (faqat yangi daqiqalar simulyatsiya qilinadi)
+async function advanceMatchDoc(matchId) {
+  return withMatchLock(matchId, async () => {
+    const doc = await MiniMatch.findById(matchId).lean();
+    if (!doc) {
+      unregisterActive(matchId);
+      return null;
+    }
+    if (doc.status !== 'live') {
+      unregisterActive(matchId);
+      return doc;
+    }
+
+    const now = Date.now();
+    const clock = computeClock(doc, now);
+    const state = doc.liveState;
+    if (!state) return doc;
+
+    const { changed, finalResult } = syncStateToClock(state, clock, doc.seed, doc.matchRules);
+
+    if (!changed) {
+      const meta = activeMatches.get(String(matchId));
+      if (meta) {
+        meta.lastSimulatedMinute = state.simulatedMinute;
+        meta.lastPhase = clock.phase;
+      }
+      return doc;
+    }
+
+    const nextStatus = clock.phase === 'finished' ? 'finished' : 'live';
+    const setFields = {
+      simulatedMinute: state.simulatedMinute,
+      halftimeEmitted: !!state.halftimeEmitted,
+      fulltimeEmitted: !!state.fulltimeEmitted,
+      liveState: state,
+    };
+    if (nextStatus === 'finished') {
+      setFields.status = 'finished';
+      setFields.result = finalResult;
+    }
+
+    const updated = await MiniMatch.findOneAndUpdate(
+      { _id: doc._id, version: doc.version, status: 'live' },
+      { $set: setFields, $inc: { version: 1 } },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return MiniMatch.findById(matchId).lean();
+    }
+
+    if (nextStatus === 'finished') {
+      unregisterActive(matchId);
+      const reward = await grantWinReward(doc._id, updated);
+      if (reward && updated.result) updated.result.reward = reward;
+      if (updated.tournamentMatch) {
+        require('./tournamentService').onMatchFinished(updated).catch((e) => console.error('tournament onMatchFinished:', e.message));
+      }
+    } else {
+      const meta = activeMatches.get(String(matchId));
+      if (meta) {
+        meta.lastSimulatedMinute = updated.simulatedMinute;
+        meta.lastPhase = clock.phase;
+      }
+    }
+
+    emitMatchUpdate(updated);
+    return updated;
+  });
+}
+
+async function tickAllActive() {
+  if (activeMatches.size === 0) return;
+  const now = Date.now();
+  const entries = [...activeMatches.entries()];
+  for (const [matchId, meta] of entries) {
+    const clock = computeClock({ status: 'live', timing: meta.timing }, now);
+    const targetMin =
+      clock.phase === 'first_half' ? Math.min(45, clock.minute)
+      : clock.phase === 'halftime' ? 45
+      : clock.phase === 'second_half' ? Math.min(90, clock.minute)
+      : 90;
+
+    if (targetMin > meta.lastSimulatedMinute || clock.phase !== meta.lastPhase) {
+      advanceMatchDoc(matchId).catch((e) => console.error(`advanceMatch(${matchId}):`, e.message));
+    } else {
+      // Daqiqa o'zgarmagan bo'lsa ham ikkala mijozda vaqt va tanaffus hisoblagichini sinxron ushlab turish
+      notifyUsers([meta.homeUser, meta.awayUser], 'mm:tick', {
+        id: matchId,
+        minute: clock.minute,
+        phase: clock.phase,
+        halftimeLeftSec: clock.halftimeLeftSec,
+        serverTime: now,
+      });
+    }
+  }
+}
+
+// Server qayta ishga tushganda barcha faol matchlarni tiklash
+async function recoverActiveMatches() {
+  const liveDocs = await MiniMatch.find({ status: 'live' }).select('_id').lean();
+  for (const d of liveDocs) {
+    try {
+      const updated = await advanceMatchDoc(d._id);
+      if (updated && updated.status === 'live') {
+        registerActive(updated);
+      }
+    } catch (err) {
+      console.error(`recoverActiveMatches(${d._id}):`, err.message);
+    }
+  }
+  if (liveDocs.length) {
+    console.log(`Online Match tiklandi: ${activeMatches.size} ta faol match`);
+  }
+}
+
+// Do'stga o'yin taklif qilish
 async function createChallenge({ homeUserId, awayUserId }) {
   if (String(homeUserId) === String(awayUserId)) throw new AppError(400, "O'zingiz bilan o'ynab bo'lmaydi");
   if (!(await areFriends(homeUserId, awayUserId))) throw new AppError(403, "Faqat do'stingiz bilan o'ynash mumkin");
-  const doc = await MiniMatch.create({ homeUser: homeUserId, awayUser: awayUserId, status: 'invited', ready: [false, false] });
+  const doc = await MiniMatch.create({ homeUser: homeUserId, awayUser: awayUserId, status: 'invited' });
   const from = await nameOf(homeUserId);
-  notifyUser(awayUserId, `⚽ <b>${esc(from)}</b> sizni mini o‘yinga taklif qildi. Qabul qilish uchun ilovani oching.`, matchButton(String(doc._id)));
+  notifyUser(awayUserId, `⚽ <b>${esc(from)}</b> sizni Online Matchga taklif qildi. Qabul qilish uchun ilovani oching.`, matchButton(String(doc._id)));
+  notifyUsers([awayUserId], 'mm:challenge', { matchId: String(doc._id), from: String(homeUserId) });
   return view(doc.toObject(), homeUserId);
 }
 
-// Matchni shu paytdagi tarkib bilan boshlash (invited doc'dan). Taklif va online qidiruv uchun umumiy.
+// Matchni shu paytdagi tarkib va joriy admin sozlamasi bilan boshlash
 async function beginMatch(doc) {
   const settings = await getSettings();
   const [home, away] = await Promise.all([buildSide(doc.homeUser), buildSide(doc.awayUser)]);
   const seed = Math.floor(Math.random() * 1e9) + 1;
-  const plan = { subs: [], tactics: [] };
-  // Boshlanish to'xtashida kutilmaydi: o'yin darhol boshlanadi, birinchi to'xtash — gol yoki yarim vaqt
-  const r = simulate({ teams: [home, away], settings, seed, plan }, { stopAt: 1 });
-  const set = r.paused
-    ? { status: 'waiting', teams: [home, away], settings, seed, plan, pause: pauseFrom(r), deadline: deadlineFor(settings), ready: [false, false] }
-    : { status: 'finished', teams: [home, away], settings, seed, plan, pause: null, result: summarize(r), deadline: null };
-  const res = await MiniMatch.updateOne({ _id: doc._id, status: 'invited' }, { $set: set, $inc: { version: 1 } });
-  if (!res.modifiedCount) throw new AppError(409, 'Holat o‘zgargan');
-  if (!r.paused) await grantWinReward(doc._id, { ...doc, teams: [home, away], settings }, set.result);
-  return doc._id;
+  const timing = computeTiming(settings.durationMinutes, new Date());
+  const state = createInitialState({ teams: [home, away], settings, seed });
+
+  // 1-daqiqadan boshlanadi
+  simulateMinute(state, 1, seed);
+
+  const updated = await MiniMatch.findOneAndUpdate(
+    { _id: doc._id, status: 'invited' },
+    {
+      $set: {
+        status: 'live',
+        teams: [home, away],
+        settings,
+        timing,
+        seed,
+        plan: { subs: [] },
+        subKeys: [],
+        simulatedMinute: state.simulatedMinute,
+        halftimeEmitted: false,
+        fulltimeEmitted: false,
+        liveState: state,
+        result: null,
+        rewardGranted: false,
+      },
+      $inc: { version: 1 },
+    },
+    { new: true }
+  ).lean();
+
+  if (!updated) throw new AppError(409, "Holat o'zgargan");
+  registerActive(updated);
+  emitMatchUpdate(updated);
+  return updated._id;
 }
 
-// Taklifni qabul qilish: o'yin shu paytdagi tarkib bilan boshlanadi (birinchi to'xtash — boshlanish)
 async function acceptChallenge(matchId, userId) {
   const doc = await MiniMatch.findById(matchId).lean();
   if (!doc) throw new AppError(404, "O'yin topilmadi");
-  if (String(doc.awayUser) !== String(userId)) throw new AppError(403, "Bu taklif sizga emas");
-  if (doc.status !== 'invited') throw new AppError(400, "Taklif allaqachon javob berilgan");
+  if (String(doc.awayUser) !== String(userId)) throw new AppError(403, 'Bu taklif sizga emas');
+  if (doc.status !== 'invited') throw new AppError(400, 'Taklif allaqachon javob berilgan');
   await beginMatch(doc);
   const who = await nameOf(userId);
-  notifyUser(doc.homeUser, `✅ <b>${esc(who)}</b> taklifingizni qabul qildi. O‘yin boshlandi!`, matchButton(String(doc._id)));
+  notifyUser(doc.homeUser, `✅ <b>${esc(who)}</b> taklifingizni qabul qildi. Online Match boshlandi!`, matchButton(String(doc._id)));
   return getMatch(matchId, userId);
 }
 
 async function declineChallenge(matchId, userId) {
   const doc = await MiniMatch.findById(matchId).lean();
   if (!doc) throw new AppError(404, "O'yin topilmadi");
-  if (String(doc.awayUser) !== String(userId)) throw new AppError(403, "Bu taklif sizga emas");
-  if (doc.status !== 'invited') throw new AppError(400, "Taklif allaqachon javob berilgan");
-  await MiniMatch.updateOne({ _id: doc._id, status: 'invited' }, { $set: { status: 'declined' }, $inc: { version: 1 } });
+  if (String(doc.awayUser) !== String(userId)) throw new AppError(403, 'Bu taklif sizga emas');
+  if (doc.status !== 'invited') throw new AppError(400, 'Taklif allaqachon javob berilgan');
+  const updated = await MiniMatch.findOneAndUpdate(
+    { _id: doc._id, status: 'invited' },
+    { $set: { status: 'declined' }, $inc: { version: 1 } },
+    { new: true }
+  ).lean();
+  if (updated) notifyUsers([doc.homeUser], 'mm:update', view(updated, doc.homeUser));
   return { id: String(doc._id), status: 'declined' };
 }
 
-// ---- Online qidiruv (navbat). Birinchi bo'lib kelgan, boshqa navbatdagi bilan juftlanadi.
-const SEARCH_WINDOW_MS = 5 * 60 * 1000;
-
-const LINEUP_SIZE = 11;
-
+/* ---------- Online qidiruv va faol matchni tiklash ---------- */
 async function lineupOk(userId) {
   const u = await User.findById(userId).select('lineup').lean();
   return (u?.lineup || []).length === LINEUP_SIZE;
 }
 
+async function getActiveMatch(userId) {
+  const doc = await MiniMatch.findOne({
+    status: 'live',
+    $or: [{ homeUser: userId }, { awayUser: userId }],
+  }).sort({ updatedAt: -1 }).lean();
+  if (!doc) return { status: 'none' };
+  const advanced = await advanceMatchDoc(doc._id);
+  if (!advanced || advanced.status !== 'live') return { status: 'none' };
+  return { status: 'active', matchId: String(advanced._id) };
+}
+
 async function onlineStatus(userId) {
+  const active = await getActiveMatch(userId);
+  if (active.status === 'active') {
+    await MiniQueue.deleteOne({ userId }).catch(() => {});
+    return { status: 'matched', matchId: active.matchId };
+  }
+
   const q = await MiniQueue.findOne({ userId }).lean();
   if (q && q.matchId) {
     await MiniQueue.deleteOne({ _id: q._id });
@@ -197,31 +545,39 @@ async function onlineJoin(userId) {
     throw new AppError(400, `Avval Game Plan bo'limida ${LINEUP_SIZE} ta o'yinchili tarkib tuzing`);
   }
 
-  // Raqib: navbatda kutayotgan, tarkibi to'liq, muddati o'tmagan. Tarkibi yo'q raqib navbatda qoladi.
   const since = new Date(Date.now() - SEARCH_WINDOW_MS);
   const candidates = await MiniQueue.find({ userId: { $ne: userId }, matchId: null, createdAt: { $gte: since } })
     .sort({ createdAt: 1 }).limit(20).lean();
   let opponentEntry = null;
   for (const c of candidates) {
-    if (await lineupOk(c.userId)) { opponentEntry = c; break; }
+    const oppBusy = await MiniMatch.exists({ status: 'live', $or: [{ homeUser: c.userId }, { awayUser: c.userId }] });
+    if (oppBusy) continue;
+    if (await lineupOk(c.userId)) {
+      opponentEntry = c;
+      break;
+    }
   }
   if (!opponentEntry) {
-    await MiniQueue.create({ userId });
-    return { status: 'searching' };
+    try {
+      await MiniQueue.create({ userId });
+      return { status: 'searching' };
+    } catch (err) {
+      if (err && err.code === 11000) return onlineStatus(userId);
+      throw err;
+    }
   }
 
-  // Raqibni navbatdan atomik olamiz (boshqa so'rov allaqachon olgan bo'lsa — qidiruvni qaytadan boshlaymiz)
   const taken = await MiniQueue.deleteOne({ _id: opponentEntry._id, matchId: null });
   if (!taken.deletedCount) return onlineJoin(userId);
 
   let doc = null;
   try {
-    doc = await MiniMatch.create({ homeUser: opponentEntry.userId, awayUser: userId, status: 'invited', ready: [false, false] });
+    doc = await MiniMatch.create({ homeUser: opponentEntry.userId, awayUser: userId, status: 'invited' });
     const matchId = await beginMatch(doc.toObject());
     await MiniQueue.create({ userId: opponentEntry.userId, matchId });
+    notifyUsers([opponentEntry.userId], 'mm:matched', { matchId: String(matchId) });
     return { status: 'matched', matchId: String(matchId) };
   } catch (err) {
-    // Muvaffaqiyatsiz bo'lsa: raqibni navbatga qaytaramiz, yarim tayyor o'yinni o'chiramiz
     if (doc) await MiniMatch.deleteOne({ _id: doc._id }).catch(() => {});
     await MiniQueue.create({ userId: opponentEntry.userId }).catch(() => {});
     throw err;
@@ -233,119 +589,117 @@ async function onlineLeave(userId) {
   return { status: 'idle' };
 }
 
-
-// Ko'rinmagan (kutilayotgan) takliflar: men qabul qilishim kerak bo'lganlar
 async function pendingChallenges(userId) {
-  const rows = await MiniMatch.find({ awayUser: userId, status: 'invited' }).sort({ createdAt: -1 }).limit(20).lean();
-  return rows.map((d) => ({ id: String(d._id), from: String(d.homeUser), createdAt: d.createdAt }));
-}
-
-function deadlineFor(settings) {
-  return new Date(Date.now() + settings.decisionSeconds * 1000);
-}
-
-/**
- * Qaror muddati o'tgan bo'lsa, javob bermagan tomon bo'sh qaror bilan tayyor deb hisoblanadi
- * va o'yin keyingi to'xtashgacha davom etadi.
- */
-async function settleTimeout(doc) {
-  if (doc.status !== 'waiting' || !doc.deadline || new Date(doc.deadline) > new Date()) return doc;
-  if (doc.ready[0] && doc.ready[1]) return doc;
-  return advance(doc, doc.plan, [true, true]);
-}
-
-// O'yin tugaganda g'olibga admin belgilagan mukofot. Idempotent: har bir o'yin uchun bir marta.
-async function grantWinReward(matchId, doc, result) {
-  if (result.winner === null || result.winner === undefined) return null;
-  const s = doc.settings || {};
-  const coins = Number(s.rewardWinCoins) || 0;
-  const gold = Number(s.rewardWinGold) || 0;
-  if (!coins && !gold) return null;
-  const winnerUserId = doc.teams[result.winner].userId;
-  const reward = await runIdempotent({
-    key: `mini_match:${matchId}`,
-    type: 'mini_match_win',
-    userId: winnerUserId,
-    run: async (session) => {
-      await User.updateOne({ _id: winnerUserId }, { $inc: { coins, goldCoins: gold } }, { session });
-      return { result: { coins, gold }, coinsDelta: coins, meta: { matchId: String(matchId), gold } };
-    },
-  });
-  await MiniMatch.updateOne({ _id: matchId }, { $set: { 'result.reward': reward } });
-  const parts = [];
-  if (coins) parts.push(`${coins} coin`);
-  if (gold) parts.push(`${gold} gold`);
-  notifyUser(winnerUserId, `🏆 Mini o‘yinda g‘alaba! Mukofot: ${parts.join(' va ')}.`);
-  return reward;
-}
-
-// Keyingi to'xtashgacha o'ynatish va holatni saqlash (versiya tekshiruvi bilan)
-async function advance(doc, plan, ready) {
-  const settings = doc.settings;
-  const r = simulate(engineInput(doc, plan), { stopAt: doc.pause.index + 1 });
-  const set = r.paused
-    ? { plan, ready: [false, false], pause: pauseFrom(r), deadline: deadlineFor(settings) }
-    : { plan, ready: [false, false], pause: null, deadline: null, status: 'finished', result: summarize(r) };
-  const res = await MiniMatch.updateOne({ _id: doc._id, version: doc.version }, { $set: set, $inc: { version: 1 } });
-  if (!res.modifiedCount) throw new AppError(409, "Holat o'zgargan, qayta urinib ko'ring");
-  if (!r.paused) await grantWinReward(doc._id, doc, set.result);
-  return { ...doc, ...set, version: doc.version + 1 };
+  const rows = await MiniMatch.find({ awayUser: userId, status: 'invited' })
+    .sort({ createdAt: -1 })
+    .limit(20)
+    .populate('homeUser', 'firstName username club')
+    .lean();
+  return rows.map((d) => ({
+    id: String(d._id),
+    from: String(d.homeUser?._id || d.homeUser),
+    fromName: d.homeUser?.club?.name || d.homeUser?.firstName || 'Raqib',
+    createdAt: d.createdAt,
+  }));
 }
 
 async function getMatch(matchId, userId) {
   let doc = await MiniMatch.findById(matchId).lean();
   if (!doc) throw new AppError(404, "O'yin topilmadi");
   if (sideOf(doc, userId) < 0) throw new AppError(403, "Bu o'yin sizniki emas");
-  doc = await settleTimeout(doc);
+  if (doc.status === 'live') {
+    doc = (await advanceMatchDoc(matchId)) || doc;
+  }
   return view(doc, userId);
 }
 
-/**
- * To'xtashda o'z tomoni uchun qaror: zamena(lar) va tactika.
- * body = { subs: [{outId, inId}], tactic?: 'normal'|'attack'|'defense' }
- */
-async function decide(matchId, userId, body = {}) {
-  let doc = await MiniMatch.findById(matchId).lean();
-  if (!doc) throw new AppError(404, "O'yin topilmadi");
-  doc = await settleTimeout(doc);
-  if (doc.status !== 'waiting') throw new AppError(400, "O'yin tugagan yoki hali boshlanmagan");
-  const side = sideOf(doc, userId);
-  if (side < 0) throw new AppError(403, "Bu o'yin sizniki emas");
-  if (doc.ready[side]) throw new AppError(400, "Siz allaqachon tayyorsiz, raqib kutilmoqda");
+// O'yin davomida yoki tanaffusda zamena qilish (parallel so'rovlardan himoyalangan)
+async function substitute(matchId, userId, body = {}, idempotencyKey = '') {
+  return withMatchLock(matchId, async () => {
+    let doc = await MiniMatch.findById(matchId).lean();
+    if (!doc) throw new AppError(404, "O'yin topilmadi");
+    const side = sideOf(doc, userId);
+    if (side < 0) throw new AppError(403, "Bu o'yin sizniki emas");
 
-  const pause = doc.pause;
-  const myTeam = pause.teams[side];
-  const onField = new Set(myTeam.onField.map((p) => p.id));
-  const bench = new Set(myTeam.bench.map((p) => p.id));
+    if (idempotencyKey && Array.isArray(doc.subKeys) && doc.subKeys.includes(idempotencyKey)) {
+      return view(doc, userId);
+    }
 
-  const plan = { subs: [...(doc.plan.subs || [])], tactics: [...(doc.plan.tactics || [])] };
-  const subs = Array.isArray(body.subs) ? body.subs.slice(0, MAX_SUBS_PER_STOP) : [];
-  for (const s of subs) {
-    const outId = String(s.outId || '');
-    const inId = String(s.inId || '');
-    if (!onField.has(outId)) throw new AppError(400, "Chiqariladigan o'yinchi maydonda emas");
-    if (!bench.has(inId)) throw new AppError(400, "Kiritiladigan o'yinchi zaxirada emas");
-    plan.subs.push({ team: side, minute: pause.minute, outId, inId });
-  }
-  if (body.tactic !== undefined) {
-    if (!TACTICS.includes(body.tactic)) throw new AppError(400, "Noto'g'ri tactika");
-    plan.tactics.push({ team: side, minute: pause.minute, tactic: body.tactic });
-  }
+    if (doc.status !== 'live') {
+      throw new AppError(400, "Zamena faqat davom etayotgan o'yinda mumkin");
+    }
 
-  const ready = [...doc.ready];
-  ready[side] = true;
+    // Avval joriy vaqtgacha siljitamiz
+    const clock = computeClock(doc, Date.now());
+    const state = doc.liveState;
+    if (!state) throw new AppError(400, "O'yin holati topilmadi");
 
-  if (!(ready[0] && ready[1])) {
-    const res = await MiniMatch.updateOne(
-      { _id: doc._id, version: doc.version },
-      { $set: { plan, ready }, $inc: { version: 1 } }
-    );
-    if (!res.modifiedCount) throw new AppError(409, "Holat o'zgargan, qayta urinib ko'ring");
-    return getMatch(matchId, userId);
-  }
+    if (clock.phase === 'finished') {
+      const { finalResult } = syncStateToClock(state, clock, doc.seed, doc.matchRules);
+      const finished = await MiniMatch.findOneAndUpdate(
+        { _id: doc._id, version: doc.version, status: 'live' },
+        {
+          $set: {
+            status: 'finished',
+            simulatedMinute: state.simulatedMinute,
+            halftimeEmitted: !!state.halftimeEmitted,
+            fulltimeEmitted: !!state.fulltimeEmitted,
+            liveState: state,
+            result: finalResult,
+          },
+          $inc: { version: 1 },
+        },
+        { new: true }
+      ).lean();
+      if (finished) {
+        unregisterActive(matchId);
+        await grantWinReward(doc._id, finished);
+        if (finished.tournamentMatch) {
+          require('./tournamentService').onMatchFinished(finished).catch((e) => console.error('tournament onMatchFinished:', e.message));
+        }
+        emitMatchUpdate(finished);
+      }
+      throw new AppError(400, "O'yin yakunlanmoqda, zamena mumkin emas");
+    }
 
-  await advance(doc, plan, ready);
-  return getMatch(matchId, userId);
+    syncStateToClock(state, clock, doc.seed, doc.matchRules);
+
+    const outId = String(body.outId || '');
+    const inId = String(body.inId || '');
+    if (!outId || !inId) throw new AppError(400, "Chiqadigan va tushadigan o'yinchini tanlang");
+
+    const subMinute = clock.phase === 'halftime' ? 45 : clock.minute;
+    applySubstitution(state, { team: side, minute: subMinute, outId, inId }, doc.settings.maxSubs);
+
+    const plan = {
+      subs: [
+        ...(doc.plan?.subs || []),
+        { team: side, minute: subMinute, outId, inId, phase: clock.phase },
+      ],
+    };
+    const subKeys = idempotencyKey ? [...(doc.subKeys || []).slice(-29), idempotencyKey] : (doc.subKeys || []);
+
+    const updated = await MiniMatch.findOneAndUpdate(
+      { _id: doc._id, version: doc.version, status: 'live' },
+      {
+        $set: {
+          simulatedMinute: state.simulatedMinute,
+          halftimeEmitted: !!state.halftimeEmitted,
+          fulltimeEmitted: !!state.fulltimeEmitted,
+          liveState: state,
+          plan,
+          subKeys,
+        },
+        $inc: { version: 1 },
+      },
+      { new: true }
+    ).lean();
+
+    if (!updated) throw new AppError(409, "Holat o'zgargan, qayta urinib ko'ring");
+
+    emitMatchUpdate(updated);
+    return view(updated, userId);
+  });
 }
 
 // Foydalanuvchining tugagan o'yinlari (eng yangilari birinchi)
@@ -362,36 +716,131 @@ async function history(userId) {
       id: String(d._id),
       mySide,
       teamNames: (d.teams || []).map((t) => t.name),
-      score: r.score,
-      penaltyScore: r.penaltyScore || null,
-      decidedBy: r.decidedBy,
+      score: r.score || [0, 0],
+      decidedBy: r.decidedBy || 'regulation',
       outcome,
+      mvp: r.mvp || null,
+      scorers: r.scorers || [],
+      durationMinutes: d.settings?.durationMinutes || 5,
       reward: r.reward || null,
       playedAt: d.updatedAt,
     };
   });
 }
 
-// Admin: so'nggi o'yinlar (nosozliklarni tekshirish uchun)
+// Admin: so'nggi o'yinlar
 async function adminList(limit = 100) {
   const rows = await MiniMatch.find({}).sort({ updatedAt: -1 }).limit(Math.min(Number(limit) || 100, 200)).lean();
-  return rows.map((d) => ({
-    id: String(d._id),
-    status: d.status,
-    teamNames: (d.teams || []).map((t) => t.name),
-    homeUser: String(d.homeUser),
-    awayUser: String(d.awayUser),
-    score: d.status === 'finished' ? d.result?.score : d.pause?.score,
-    decidedBy: d.result?.decidedBy || null,
-    stoppage: d.pause ? `${d.pause.minute}' (${d.pause.kind})` : null,
-    version: d.version,
-    updatedAt: d.updatedAt,
-  }));
+  return rows.map((d) => {
+    const score = d.status === 'finished' ? d.result?.score : d.liveState?.score;
+    const clock = d.status === 'live' ? computeClock(d, Date.now()) : null;
+    return {
+      id: String(d._id),
+      status: d.status,
+      teamNames: (d.teams || []).map((t) => t.name),
+      homeUser: String(d.homeUser),
+      awayUser: String(d.awayUser),
+      score,
+      durationMinutes: d.settings?.durationMinutes || 5,
+      minute: clock ? clock.minute : (d.status === 'finished' ? 90 : 0),
+      decidedBy: d.result?.decidedBy || null,
+      version: d.version,
+      updatedAt: d.updatedAt,
+    };
+  });
+}
+
+// Turnir matchini real-time rejimda boshlash (MiniMatch yaratadi va ishga tushiradi)
+async function startTournamentMatch({ homeUserId, awayUserId, tournamentMatchId, matchRules }) {
+  const [home, away] = await Promise.all([buildSide(homeUserId, 6), buildSide(awayUserId, 6)]);
+  const seed = Math.floor(Math.random() * 1e9) + 1;
+  const durationMinutes = Math.max(1, Math.min(15, Math.floor(Number(matchRules?.durationMinutes) || 3)));
+  const maxSubs = Math.max(0, Math.min(11, Math.floor(Number(matchRules?.maxSubs ?? 3))));
+  const settings = { durationMinutes, maxSubs, rewardWinCoins: 0, rewardWinGold: 0 };
+  const timing = computeTiming(durationMinutes, new Date());
+  const state = createInitialState({ teams: [home, away], settings, seed });
+  simulateMinute(state, 1, seed);
+
+  const created = await MiniMatch.create({
+    homeUser: homeUserId,
+    awayUser: awayUserId,
+    status: 'live',
+    teams: [home, away],
+    settings,
+    timing,
+    seed,
+    plan: { subs: [] },
+    subKeys: [],
+    simulatedMinute: state.simulatedMinute,
+    halftimeEmitted: false,
+    fulltimeEmitted: false,
+    liveState: state,
+    result: null,
+    rewardGranted: false,
+    tournamentMatch: tournamentMatchId,
+    matchRules: matchRules || null,
+  });
+
+  const doc = created.toObject();
+  registerActive(doc);
+  emitMatchUpdate(doc);
+  notifyUsers([homeUserId, awayUserId], 'mm:matched', { matchId: String(doc._id), tournamentMatchId: String(tournamentMatchId) });
+  return doc;
+}
+
+// Admin tomonidan turnir matchini darhol simulyatsiya qilish (bir xil matchEngine bilan)
+async function simulateInstantTournamentMatch({ homeUserId, awayUserId, tournamentMatchId, matchRules }) {
+  const [home, away] = await Promise.all([buildSide(homeUserId, 6), buildSide(awayUserId, 6)]);
+  const seed = Math.floor(Math.random() * 1e9) + 1;
+  const durationMinutes = Math.max(1, Math.min(15, Math.floor(Number(matchRules?.durationMinutes) || 3)));
+  const maxSubs = Math.max(0, Math.min(11, Math.floor(Number(matchRules?.maxSubs ?? 3))));
+  const settings = { durationMinutes, maxSubs, rewardWinCoins: 0, rewardWinGold: 0 };
+  const result = require('./matchEngine').simulate({
+    teams: [home, away],
+    settings,
+    seed,
+    rules: matchRules || null,
+  });
+  const now = new Date();
+  const created = await MiniMatch.create({
+    homeUser: homeUserId,
+    awayUser: awayUserId,
+    status: 'finished',
+    teams: [home, away],
+    settings,
+    timing: { startedAt: now, halfPlayMs: 0, halftimeMs: 0, totalMs: 0, endsAt: now },
+    seed,
+    plan: { subs: [] },
+    simulatedMinute: 90,
+    halftimeEmitted: true,
+    fulltimeEmitted: true,
+    liveState: null,
+    result,
+    rewardGranted: true,
+    tournamentMatch: tournamentMatchId,
+    matchRules: matchRules || null,
+  });
+  return created.toObject();
 }
 
 module.exports = {
-  history, adminList,
-  getSettings, saveSettings, createChallenge, acceptChallenge, declineChallenge,
-  pendingChallenges, getMatch, decide, areFriends,
-  onlineJoin, onlineStatus, onlineLeave,
+  history,
+  adminList,
+  getSettings,
+  saveSettings,
+  createChallenge,
+  acceptChallenge,
+  declineChallenge,
+  pendingChallenges,
+  getMatch,
+  getActiveMatch,
+  substitute,
+  areFriends,
+  onlineJoin,
+  onlineStatus,
+  onlineLeave,
+  recoverActiveMatches,
+  stopTicker,
+  startTournamentMatch,
+  simulateInstantTournamentMatch,
 };

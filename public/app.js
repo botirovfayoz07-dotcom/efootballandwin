@@ -526,14 +526,13 @@ async function showUserProfile(userId) {
   const p = await api(`/users/${userId}/profile`);
   openSheet(`
     <div class="sheet-head">
-      ${avatarSlot(p.id, p.firstName, 'avatar lg')}
+      ${avatarSlot(p.id, p.club?.name || p.firstName, 'avatar lg')}
       <h3>${esc(p.club?.name || p.firstName || 'Klub')}</h3>
       ${p.telegramLink ? `<button class="username" data-action="link" data-id="${p.telegramLink}">@${esc(p.username)}</button>` : ''}
       <span class="muted">🏆 ${p.points} ball</span>
     </div>
-    <h4>Oxirgi o'yinchilar</h4>
-    <div class="grid5">
-      ${(p.lastPlayers || []).map(miniCard).join('') || '<div class="muted">Hali o\'yinchi yo\'q</div>'}
+    <div style="margin-top:14px">
+      <button class="btn full" data-action="viewGamePlan" data-id="${esc(p.id)}">🛡️ GAME PLAN</button>
     </div>`);
 }
 
@@ -544,6 +543,7 @@ const RENDER = {
   market: () => renderMarket(),
   rankings: renderRankings,
   match: () => renderMatch(),
+  tournament: () => renderTournaments(),
   news: () => renderNews(),
   admin: () => renderAdmin(),
 };
@@ -590,6 +590,7 @@ document.addEventListener('click', async (e) => {
       case 'marketPage': MARKET_PAGE = Math.max(1, Number(id) || 1); return renderMarketPlayers();
       case 'buy': return buyListing(id, Number(price), el.dataset.currency || 'coin');
       case 'profile': return showUserProfile(id);
+      case 'viewGamePlan': closeSheet(); return renderPublicGamePlan(id);
       case 'link': return openLink(id);
       case 'closeSheet': return closeSheet();
     }

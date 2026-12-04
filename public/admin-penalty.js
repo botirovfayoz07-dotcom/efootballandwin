@@ -157,42 +157,41 @@ Object.assign(FORMS, {
   },
 });
 
-/* ----- Mini o'yin: o'yin vaqti, extra vaqt, penaltilar, zamena limiti ----- */
+/* ----- Online Match: davomiylik (3–10 daqiqa), zamena limiti, mukofot ----- */
 async function secMiniMatch() {
   const [s, matches] = await Promise.all([api('/admin/mini-match-settings'), api('/admin/mini-matches')]);
+  const dur = s.durationMinutes ?? 5;
   const rows = matches.map((m) => `
     <div class="row-card">
       <div><b>${esc((m.teamNames || []).join(' — ') || "Noma'lum")}</b>
-        <small>${esc(m.status)} · ${m.score ? esc(m.score.join(' : ')) : '-'} · ${esc(m.stoppage || m.decidedBy || '')}</small></div>
+        <small>${esc(m.status)} · ${m.score ? esc(m.score.join(' : ')) : '-'} · ${m.minute ? `${m.minute}'` : ''} · ${m.durationMinutes || 5} daq</small></div>
     </div>`).join('') || '<div class="empty">O‘yinlar yo‘q</div>';
   adminBody().innerHTML = `
     <form class="admin-form" data-admin-form="miniMatch">
-      ${field('matchMinutes', "O'yin vaqti (daqiqa, 3–90)", s.matchMinutes, 'number')}
-      ${check('extraTimeEnabled', 'Extra vaqt yoqilgan (durang bo\'lsa penaltilar shu paytdan keyin)', s.extraTimeEnabled)}
-      ${field('extraMinutes', 'Extra vaqt (daqiqa, 1–30)', s.extraMinutes, 'number')}
-      ${field('maxSubs', 'Zamena soni (har bir jamoa uchun, 0–11)', s.maxSubs, 'number')}
-      ${field('decisionSeconds', "To'xtashda qaror vaqti (soniya, 10–300)", s.decisionSeconds, 'number')}
-      ${field('rewardWinCoins', "G'alaba uchun coin (0 = yo'q)", s.rewardWinCoins, 'number')}
-      ${field('rewardWinGold', "G'alaba uchun gold (0 = yo'q)", s.rewardWinGold, 'number')}
+      <label class="field"><span>Match davomiyligi (3–10 daqiqa)</span>
+        <input name="durationMinutes" type="number" min="3" max="10" step="1" required value="${val(dur)}"></label>
+      ${field('maxSubs', 'Zamena soni (har bir jamoa uchun, 0–11)', s.maxSubs ?? 3, 'number')}
+      ${field('rewardWinCoins', "G'alaba uchun coin (0 = yo'q)", s.rewardWinCoins ?? 0, 'number')}
+      ${field('rewardWinGold', "G'alaba uchun gold (0 = yo'q)", s.rewardWinGold ?? 0, 'number')}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
-    <p class="muted">Sozlamalar yangi o'yinlarga qo'llanadi. Boshlangan o'yinlar eski sozlamada davom etadi.</p>
-    <h3>So'nggi o'yinlar</h3>
+    <p class="muted">Standart qiymat: 5 daqiqa (min: 3, max: 10). Sozlamalar faqat yangi boshlanadigan Online Matchlarga tatbiq etiladi.</p>
+    <h3>So'nggi Online Matchlar</h3>
     <div class="list">${rows}</div>`;
 }
 
 Object.assign(FORMS, {
   async miniMatch(form) {
     const f = readForm(form);
-    const flag = (n) => !!form.querySelector(`[name=${n}]`)?.checked;
+    const dur = Number(f.durationMinutes);
+    if (!Number.isInteger(dur) || dur < 3 || dur > 10) {
+      return toast("Match davomiyligi 3 dan 10 daqiqagacha bo'lishi kerak");
+    }
     await api('/admin/mini-match-settings', {
       method: 'PUT',
       body: {
-        matchMinutes: f.matchMinutes,
-        extraTimeEnabled: flag('extraTimeEnabled'),
-        extraMinutes: f.extraMinutes,
+        durationMinutes: dur,
         maxSubs: f.maxSubs,
-        decisionSeconds: f.decisionSeconds,
         rewardWinCoins: f.rewardWinCoins,
         rewardWinGold: f.rewardWinGold,
       },

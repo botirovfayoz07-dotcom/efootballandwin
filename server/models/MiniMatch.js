@@ -1,24 +1,40 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
-// Mini futbol sessiyasi. O'yin serverda deterministik hisoblanadi (seed bilan), to'xtashlarda (stoppage)
-// ikkala tomon qaror beradi; ikkalasi tayyor bo'lgach keyingi to'xtashgacha o'ynaladi.
+// Online futbol matchi (90 daqiqalik real vaqt simulyatsiyasi).
+// Server vaqtni (startedAt / endsAt) boshqaradi; simulyatsiya deterministik (seed + tarkib + zamena).
 const miniMatchSchema = new Schema(
   {
     homeUser: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     awayUser: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    teams: { type: Schema.Types.Mixed, default: null }, // [{userId,name,players,starters}] — qabul qilingan paytdagi tarkib nusxasi
-    settings: { type: Schema.Types.Mixed, default: null },
+    teams: { type: Schema.Types.Mixed, default: null }, // [{ userId, name, formation, players, starters }]
+    settings: { type: Schema.Types.Mixed, default: null }, // { durationMinutes, maxSubs, rewardWinCoins, rewardWinGold }
+    timing: {
+      startedAt: { type: Date, default: null },
+      halfPlayMs: { type: Number, default: 0 },
+      halftimeMs: { type: Number, default: 0 },
+      totalMs: { type: Number, default: 0 },
+      endsAt: { type: Date, default: null },
+    },
     seed: { type: Number, default: null },
-    plan: { type: Schema.Types.Mixed, default: () => ({ subs: [], tactics: [] }) },
-    status: { type: String, enum: ['invited', 'waiting', 'finished', 'declined'], default: 'invited' },
-    deadline: { type: Date, default: null }, // hozirgi to'xtash uchun qaror muddati
-    pause: { type: Schema.Types.Mixed, default: null }, // hozirgi to'xtash: {index, minute, kind, events, score, teams}
-    ready: { type: [Boolean], default: () => [false, false] },
-    result: { type: Schema.Types.Mixed, default: null },
+    plan: { type: Schema.Types.Mixed, default: () => ({ subs: [] }) },
+    subKeys: { type: [String], default: () => [] }, // parallel/duplicate zamena so'rovlarini oldini olish uchun
+    status: { type: String, enum: ['invited', 'live', 'finished', 'declined'], default: 'invited', index: true },
+    simulatedMinute: { type: Number, default: 0 },
+    halftimeEmitted: { type: Boolean, default: false },
+    fulltimeEmitted: { type: Boolean, default: false },
+    liveState: { type: Schema.Types.Mixed, default: null }, // { score, stats, possessionTicks, teams, playerPerf, events, seq }
+    result: { type: Schema.Types.Mixed, default: null }, // { score, winner, decidedBy, stats, events, scorers, mvp, reward }
+    rewardGranted: { type: Boolean, default: false },
+    tournamentMatch: { type: Schema.Types.ObjectId, ref: 'TournamentMatch', default: null, index: true },
+    matchRules: { type: Schema.Types.Mixed, default: null },
     version: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
+
+miniMatchSchema.index({ status: 1, updatedAt: -1 });
+miniMatchSchema.index({ homeUser: 1, status: 1 });
+miniMatchSchema.index({ awayUser: 1, status: 1 });
 
 module.exports = mongoose.model('MiniMatch', miniMatchSchema);
