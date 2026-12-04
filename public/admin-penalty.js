@@ -168,9 +168,8 @@ async function secMiniMatch() {
   adminBody().innerHTML = `
     <form class="admin-form" data-admin-form="miniMatch">
       ${field('matchMinutes', "O'yin vaqti (daqiqa, 3–90)", s.matchMinutes, 'number')}
-      ${check('extraTimeEnabled', 'Extra vaqt yoqilgan', s.extraTimeEnabled)}
+      ${check('extraTimeEnabled', 'Extra vaqt yoqilgan (durang bo\'lsa penaltilar shu paytdan keyin)', s.extraTimeEnabled)}
       ${field('extraMinutes', 'Extra vaqt (daqiqa, 1–30)', s.extraMinutes, 'number')}
-      ${check('penaltiesEnabled', 'Penaltilar yoqilgan', s.penaltiesEnabled)}
       ${field('maxSubs', 'Zamena soni (har bir jamoa uchun, 0–11)', s.maxSubs, 'number')}
       ${field('decisionSeconds', "To'xtashda qaror vaqti (soniya, 10–300)", s.decisionSeconds, 'number')}
       ${field('rewardWinCoins', "G'alaba uchun coin (0 = yo'q)", s.rewardWinCoins, 'number')}
@@ -192,7 +191,6 @@ Object.assign(FORMS, {
         matchMinutes: f.matchMinutes,
         extraTimeEnabled: flag('extraTimeEnabled'),
         extraMinutes: f.extraMinutes,
-        penaltiesEnabled: flag('penaltiesEnabled'),
         maxSubs: f.maxSubs,
         decisionSeconds: f.decisionSeconds,
         rewardWinCoins: f.rewardWinCoins,

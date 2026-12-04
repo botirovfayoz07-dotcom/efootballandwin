@@ -3,7 +3,7 @@
 //  - Zamena va tactika faqat o'yin to'xtaganda qo'llaniladi (gol, yarim vaqt, boshlanish).
 //  - Asosiy o'yinchi zamenaga chiqsa, shu o'yinda qayta tushmaydi. Zamena soni cheklangan (maxSubs).
 //  - Charchash: energiya o'yin davomida kamayadi; chidamlilik (stamina) qancha yuqori bo'lsa, shuncha sekin tushadi.
-//  - Extra vaqt va penaltilar admin sozlamasi bilan yoqiladi/o'chadi.
+//  - Extra vaqt admin sozlamasi bilan yoqiladi/o'chadi. Penaltilar faqat extra vaqt ham durang bo'lsa o'ynaladi.
 
 const TACTICS = ['normal', 'attack', 'defense'];
 
@@ -33,7 +33,6 @@ function defaultSettings(s = {}) {
     matchMinutes: clamp(Math.floor(Number(s.matchMinutes) || 6), 3, 90),
     extraTimeEnabled: s.extraTimeEnabled !== false,
     extraMinutes: clamp(Math.floor(Number(s.extraMinutes) || 3), 1, 30),
-    penaltiesEnabled: s.penaltiesEnabled !== false,
     maxSubs: clamp(Math.floor(Number(s.maxSubs) || 3), 0, 11),
     decisionSeconds: clamp(Math.floor(Number(s.decisionSeconds) || 30), 10, 300), // to'xtashda qaror uchun vaqt
     rewardWinCoins: clamp(Math.floor(Number(s.rewardWinCoins) || 0), 0, 1000000), // g'alaba uchun coin
@@ -279,8 +278,9 @@ function runMatch(input, opts) {
     decidedBy = 'extra_time';
   }
 
+  // Penaltilar faqat extra vaqt o'ynalgandan keyin durang bo'lsa
   let penaltyScore;
-  if (state.score[0] === state.score[1] && settings.penaltiesEnabled) {
+  if (state.score[0] === state.score[1] && decidedBy === 'extra_time') {
     events.push({ type: 'penalties_start' });
     penaltyScore = takePenalties(state, rnd, events);
     decidedBy = 'penalties';

@@ -26,7 +26,7 @@ const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
 const admin = require('../services/adminService');
 const ChannelPost = require('../models/ChannelPost');
-const { parsePostText, parsePostUrl } = require('../services/botPlayerWizard');
+const { parsePostText, parsePostUrl, STAT_KEYS } = require('../services/botPlayerWizard');
 const { PACK_CATEGORIES } = require('../utils/categories');
 const { serializePlayer } = require('../services/serializers');
 
@@ -56,7 +56,7 @@ router.get('/mini-matches', asyncHandler(async (req, res) => {
 }));
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
-const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'maxRating', 'price', 'mood', 'category', 'isActive'];
+const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'maxRating', 'stats', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');
 const { saveImage } = require('../services/photoStore');
 const tgPhotos = require('../services/tgPhotoStore');
@@ -72,6 +72,21 @@ const playerBody = async (body) => {
   }
   return b;
 };
+
+// Statistika: faqat ruxsat etilgan kalitlar, qiymat 0..99 butun son (bo'sh = o'chirish)
+function validateStats(body) {
+  if (body.stats === undefined) return;
+  const src = body.stats && typeof body.stats === 'object' ? body.stats : {};
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (!STAT_KEYS.includes(k)) throw new AppError(400, `Noma'lum statistika: ${k}`);
+    if (v === null || v === '' || v === undefined) continue;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 99) throw new AppError(400, `${k} 0 dan 99 gacha butun son bo'lsin`);
+    out[k] = n;
+  }
+  body.stats = out;
+}
 
 // Maksimal reyting: bo'sh yoki null bo'lsa umumiy 120. Bo'lsa — 1..120 butun son va joriy reytingdan kam emas.
 function validateMaxRating(body, currentRating) {
@@ -140,6 +155,7 @@ router.put('/players/:id', asyncHandler(async (req, res) => {
   const oldPhoto = player.photoUrl;
   const body = await playerBody(req.body);
   validateMaxRating(body, player.rating);
+  validateStats(body);
   Object.assign(player, pick(body, PLAYER_FIELDS));
   await player.save();
   // Rasm almashsa, eski rasm xabari kanaldan o'chiriladi

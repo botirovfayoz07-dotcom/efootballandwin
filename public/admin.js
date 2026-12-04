@@ -130,6 +130,23 @@ async function secPlayers() {
     </table></div>`;
 }
 
+const STAT_FIELDS = [
+  ['attAwareness', 'Hujum ongi (att.awareness)'], ['ballControl', 'To‘pni boshqarish'], ['dribbling', 'Dribbling'],
+  ['tightPossession', 'Tight possession'], ['lowPass', 'Past uzatma'], ['loftedPass', 'Baland uzatma'],
+  ['finishing', 'Zarba'], ['heading', 'Kallada'], ['setPieceTaking', 'Standart zarba'], ['curl', 'Curl'],
+  ['speed', 'Tezlik'], ['acceleration', 'Tezlanish'], ['kickingPower', 'Zarba kuchi'], ['jumping', 'Sakrash'],
+  ['physicalContact', 'Jismoniy to‘qnash.'], ['balance', 'Muvozanat'], ['stamina', 'Chidamlilik'],
+  ['defAwareness', 'Himoya ongi'], ['defEngage', 'Himoyaga kirish'], ['tackling', 'Tackling'], ['aggression', 'Agressiya'],
+  ['gkAwareness', 'GK ong'], ['gkCatching', 'GK ushlash'], ['gkParrying', 'GK qaytarish'], ['gkReflexes', 'GK refleks'], ['gkReach', 'GK yetib olish'],
+];
+
+function statsBlock(stats = {}) {
+  return `<details class="stats-block"><summary>Statistika (0–99)</summary>
+    <div class="row" style="flex-wrap:wrap">
+      ${STAT_FIELDS.map(([k, label]) => field(`st_${k}`, label, stats[k] ?? '', 'number')).join('')}
+    </div></details>`;
+}
+
 function playerForm(p = {}) {
   // Yangi o'yinchi faqat kanal posti orqali qo'shiladi: ism, pozitsiya, reyting, narx va rasm postdan olinadi
   const isNew = !p.id;
@@ -151,6 +168,7 @@ function playerForm(p = {}) {
         ${isNew ? '' : field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
       ${isNew ? '' : imageField('photoUrl', 'Rasm', p.photoUrl)}
+      ${isNew ? '' : statsBlock(p.stats)}
       ${isNew ? '' : check('isActive', 'Faol', p.isActive)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
@@ -467,7 +485,18 @@ const ACTIONS = {
 const FORMS = {
   async player(form, id) {
     const body = readForm(form);
-    if (id) await api(`/admin/players/${id}`, { method: 'PUT', body });
+    // Statistika maydonlari (st_<kalit>) bitta obyektga yig'iladi
+    const stats = {};
+    for (const k of Object.keys(body)) {
+      if (k.startsWith('st_')) {
+        stats[k.slice(3)] = body[k] === '' ? null : Number(body[k]);
+        delete body[k];
+      }
+    }
+    if (id) {
+      if (Object.keys(stats).length) body.stats = stats;
+      await api(`/admin/players/${id}`, { method: 'PUT', body });
+    }
     else {
       if (!body.channelUrl) return toast("Kanal posti havolasini kiriting");
       await api('/admin/players/from-channel', {

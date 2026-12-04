@@ -24,6 +24,7 @@ async function renderMatch() {
       <h2>Match</h2>
       <button class="corner-btn" data-go="rankings" title="Reyting">🏆<span class="corner-label">Reyting</span></button>
     </header>
+    <div class="section"><button class="btn full" data-mm-lobby>⚽ Mini futbol (online)</button></div>
     <div class="online-bar" id="onlineBar"></div>
     <div id="challengeBox"></div>
     <div id="matchHub"></div>

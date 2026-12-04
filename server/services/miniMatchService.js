@@ -1,4 +1,5 @@
 const MiniMatch = require('../models/MiniMatch');
+const MiniQueue = require('../models/MiniMatchQueue');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const Friendship = require('../models/Friendship');
@@ -131,12 +132,8 @@ async function createChallenge({ homeUserId, awayUserId }) {
   return view(doc.toObject(), homeUserId);
 }
 
-// Taklifni qabul qilish: o'yin shu paytdagi tarkib bilan boshlanadi (birinchi to'xtash — boshlanish)
-async function acceptChallenge(matchId, userId) {
-  const doc = await MiniMatch.findById(matchId).lean();
-  if (!doc) throw new AppError(404, "O'yin topilmadi");
-  if (String(doc.awayUser) !== String(userId)) throw new AppError(403, "Bu taklif sizga emas");
-  if (doc.status !== 'invited') throw new AppError(400, "Taklif allaqachon javob berilgan");
+// Matchni shu paytdagi tarkib bilan boshlash (invited doc'dan). Taklif va online qidiruv uchun umumiy.
+async function beginMatch(doc) {
   const settings = await getSettings();
   const [home, away] = await Promise.all([buildSide(doc.homeUser), buildSide(doc.awayUser)]);
   const seed = Math.floor(Math.random() * 1e9) + 1;
@@ -146,8 +143,18 @@ async function acceptChallenge(matchId, userId) {
     ? { status: 'waiting', teams: [home, away], settings, seed, plan, pause: pauseFrom(r), deadline: deadlineFor(settings), ready: [false, false] }
     : { status: 'finished', teams: [home, away], settings, seed, plan, pause: null, result: summarize(r), deadline: null };
   const res = await MiniMatch.updateOne({ _id: doc._id, status: 'invited' }, { $set: set, $inc: { version: 1 } });
-  if (!res.modifiedCount) throw new AppError(409, 'Taklif holati o‘zgargan');
+  if (!res.modifiedCount) throw new AppError(409, 'Holat o‘zgargan');
   if (!r.paused) await grantWinReward(doc._id, { ...doc, teams: [home, away], settings }, set.result);
+  return doc._id;
+}
+
+// Taklifni qabul qilish: o'yin shu paytdagi tarkib bilan boshlanadi (birinchi to'xtash — boshlanish)
+async function acceptChallenge(matchId, userId) {
+  const doc = await MiniMatch.findById(matchId).lean();
+  if (!doc) throw new AppError(404, "O'yin topilmadi");
+  if (String(doc.awayUser) !== String(userId)) throw new AppError(403, "Bu taklif sizga emas");
+  if (doc.status !== 'invited') throw new AppError(400, "Taklif allaqachon javob berilgan");
+  await beginMatch(doc);
   const who = await nameOf(userId);
   notifyUser(doc.homeUser, `✅ <b>${esc(who)}</b> taklifingizni qabul qildi. O‘yin boshlandi!`, matchButton(String(doc._id)));
   return getMatch(matchId, userId);
@@ -161,6 +168,45 @@ async function declineChallenge(matchId, userId) {
   await MiniMatch.updateOne({ _id: doc._id, status: 'invited' }, { $set: { status: 'declined' }, $inc: { version: 1 } });
   return { id: String(doc._id), status: 'declined' };
 }
+
+// ---- Online qidiruv (navbat). Birinchi bo'lib kelgan, boshqa navbatdagi bilan juftlanadi.
+const SEARCH_WINDOW_MS = 5 * 60 * 1000;
+
+async function onlineStatus(userId) {
+  const q = await MiniQueue.findOne({ userId }).lean();
+  if (!q) return { status: 'idle' };
+  if (q.matchId) {
+    await MiniQueue.deleteOne({ _id: q._id });
+    return { status: 'matched', matchId: String(q.matchId) };
+  }
+  return { status: 'searching' };
+}
+
+async function onlineJoin(userId) {
+  const current = await onlineStatus(userId);
+  if (current.status !== 'idle') return current;
+
+  const since = new Date(Date.now() - SEARCH_WINDOW_MS);
+  const opponent = await MiniQueue.findOneAndDelete(
+    { userId: { $ne: userId }, matchId: null, createdAt: { $gte: since } },
+    { sort: { createdAt: 1 } }
+  ).lean();
+  if (!opponent) {
+    await MiniQueue.create({ userId });
+    return { status: 'searching' };
+  }
+  const doc = await MiniMatch.create({ homeUser: opponent.userId, awayUser: userId, status: 'invited', ready: [false, false] });
+  const matchId = await beginMatch(doc.toObject());
+  // Navbatda kutgan o'yinchiga o'z o'yini haqida xabar
+  await MiniQueue.create({ userId: opponent.userId, matchId });
+  return { status: 'matched', matchId: String(matchId) };
+}
+
+async function onlineLeave(userId) {
+  await MiniQueue.deleteOne({ userId, matchId: null });
+  return { status: 'idle' };
+}
+
 
 // Ko'rinmagan (kutilayotgan) takliflar: men qabul qilishim kerak bo'lganlar
 async function pendingChallenges(userId) {
@@ -321,4 +367,5 @@ module.exports = {
   history, adminList,
   getSettings, saveSettings, createChallenge, acceptChallenge, declineChallenge,
   pendingChallenges, getMatch, decide, areFriends,
+  onlineJoin, onlineStatus, onlineLeave,
 };

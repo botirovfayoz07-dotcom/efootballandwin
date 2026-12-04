@@ -6,6 +6,19 @@ const miniMatch = require('../services/miniMatchService');
 const router = express.Router();
 router.use(requireAuth);
 
+// Online qidiruv: navbatga qo'shilish, holat, bekor qilish (/:id dan oldin turishi shart)
+router.get('/online', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.onlineStatus(req.user._id));
+}));
+
+router.post('/online/join', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.onlineJoin(req.user._id));
+}));
+
+router.post('/online/leave', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.onlineLeave(req.user._id));
+}));
+
 // Mening tugagan o'yinlarim
 router.get('/history', asyncHandler(async (req, res) => {
   res.json(await miniMatch.history(req.user._id));

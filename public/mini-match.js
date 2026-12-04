@@ -241,3 +241,83 @@ document.addEventListener('click', async (e) => {
   }
   openMiniMatch(MM_CURRENT);
 });
+
+/* ----- Online lobbi: tasodifiy raqib bilan mini futbol ----- */
+let MM_LOBBY_TIMER = null;
+function mmLobbyStop() {
+  if (MM_LOBBY_TIMER) clearInterval(MM_LOBBY_TIMER);
+  MM_LOBBY_TIMER = null;
+}
+
+function renderLobby(state) {
+  const root = document.getElementById('mmLobby');
+  if (!root) return;
+  if (state.status === 'searching') {
+    root.innerHTML = `
+      <div class="mm-head">🌐 Online o‘yin</div>
+      <div class="mm-timer">🔎 Raqib qidirilmoqda…</div>
+      <button class="mm-btn alt" id="mmLeave">✖ Qidiruvni to‘xtatish</button>`;
+  } else {
+    root.innerHTML = `
+      <div class="mm-head">🌐 Online o‘yin</div>
+      <p>Tasodifiy raqib bilan mini futbol o‘ynang. Tayyor bo‘lganda qidiruvni boshlang.</p>
+      <button class="mm-btn" id="mmJoin">🔎 Raqib qidirish</button>
+      <button class="mm-btn alt" data-mm-back>← Orqaga</button>`;
+  }
+}
+
+async function openMiniMatchLobby() {
+  mmStop();
+  mmLobbyStop();
+  view.innerHTML = '<div class="mm-root" id="mmLobby"></div>';
+  MM_CURRENT = null;
+  const st = await api('/mini-match/online');
+  if (st.status === 'matched') return openMiniMatch(st.matchId);
+  renderLobby(st);
+  if (st.status === 'searching') startLobbyPoll();
+}
+
+function startLobbyPoll() {
+  mmLobbyStop();
+  MM_LOBBY_TIMER = setInterval(async () => {
+    if (!document.getElementById('mmLobby')) return mmLobbyStop();
+    try {
+      const st = await api('/mini-match/online');
+      if (st.status === 'matched') {
+        mmLobbyStop();
+        return openMiniMatch(st.matchId);
+      }
+      if (st.status === 'idle') {
+        mmLobbyStop();
+        renderLobby(st);
+      }
+    } catch (err) {
+      mmLobbyStop();
+      toast(err.message);
+    }
+  }, 2000);
+}
+
+document.addEventListener('click', async (e) => {
+  const lobby = e.target.closest('[data-mm-lobby]');
+  if (lobby) return openMiniMatchLobby();
+  const join = e.target.closest('#mmJoin');
+  const leave = e.target.closest('#mmLeave');
+  const back = e.target.closest('[data-mm-back]');
+  if (back) { mmLobbyStop(); return go('match'); }
+  if (join) {
+    try {
+      const st = await api('/mini-match/online/join', { method: 'POST', key: newKey() });
+      if (st.status === 'matched') return openMiniMatch(st.matchId);
+      renderLobby(st);
+      startLobbyPoll();
+    } catch (err) { toast(err.message); }
+  }
+  if (leave) {
+    try {
+      const st = await api('/mini-match/online/leave', { method: 'POST', key: newKey() });
+      mmLobbyStop();
+      renderLobby(st);
+    } catch (err) { toast(err.message); }
+  }
+});
