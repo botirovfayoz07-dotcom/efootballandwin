@@ -8,6 +8,7 @@ const channelPostSchema = new Schema({
   chatUsername: { type: String, default: '' },
   messageId: { type: Number, required: true },
   text: { type: String, required: true },
+  photoFileId: { type: String, default: '' }, // post rasmi (Telegram file_id)
   createdAt: { type: Date, default: Date.now, expires: 60 * 24 * 60 * 60 },
 });
 channelPostSchema.index({ chatId: 1, messageId: 1 }, { unique: true });

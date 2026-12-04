@@ -14,6 +14,7 @@ const playerSchema = new Schema(
     country: { type: String, default: '', maxlength: 60 },
     position: { type: String, enum: POSITIONS, required: true },
     rating: { type: Number, required: true, min: 1, max: 120 },
+    maxRating: { type: Number, min: 1, max: 120, default: null }, // kuchaytirish chegarasi (null = umumiy 99)
     price: { type: Number, required: true, min: 0 },
     mood: { type: String, enum: MOODS, default: 'Normal' },
     // eFootball statistikasi (0–99). Kalitlar Mongo uchun nuqtasiz (att.awareness -> attAwareness)

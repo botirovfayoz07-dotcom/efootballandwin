@@ -81,9 +81,10 @@ async function apply({ userId, ownedId, boostId, idempotencyKey }) {
       const inv = user.boosts.find((b) => String(b.boost) === String(boostId));
       if (!inv || inv.quantity < 1) throw new AppError(400, "Bu kuchaytirgich sizda yo'q");
 
-      const room = MAX_RATING - (owned.player.rating + (owned.ratingBonus || 0));
+      const cap = owned.player.maxRating || MAX_RATING;
+      const room = cap - (owned.player.rating + (owned.ratingBonus || 0));
       const add = Math.min(boost.ratingBonus, room);
-      if (add <= 0) throw new AppError(409, "Bu o'yinchi maksimal reytingda");
+      if (add <= 0) throw new AppError(409, "Bu o'yinchi o'z maksimal reytingida");
 
       inv.quantity -= 1;
       await user.save({ session });

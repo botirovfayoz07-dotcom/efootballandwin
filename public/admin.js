@@ -143,6 +143,7 @@ function playerForm(p = {}) {
       </div>
       <div class="row">
         ${field('rating', 'Reyting', p.rating ?? 80, 'number')}
+        ${field('maxRating', 'Maksimal reyting (bo‘sh = 99)', p.maxRating ?? '', 'number')}
         ${field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
       ${imageField('photoUrl', 'Rasm', p.photoUrl)}

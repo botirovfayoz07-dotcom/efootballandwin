@@ -6,6 +6,7 @@ const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { notifyUser } = require('./notifyService');
 const { runIdempotent } = require('./idempotency');
+const { effectiveStats } = require('./playerStats');
 
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -66,7 +67,7 @@ async function buildSide(userId) {
     name: o.player?.name || '?',
     position: o.player?.position || 'CM',
     rating: (o.player?.rating || 0) + (o.ratingBonus || 0),
-    stats: o.player?.stats || {},
+    stats: effectiveStats(o.player, o.ratingBonus || 0),
   });
   const starters = lineup.map((e) => {
     const o = byId.get(String(e.owned));

@@ -167,6 +167,7 @@ function openPlayerInfo(p) {
     </div>
     <div class="pinfo-grid">
       <div><small>Reyting</small><b>${p.boost ? `${p.baseRating ?? p.rating - p.boost}+${p.boost}` : p.rating}</b></div>
+      <div><small>Maks. reyting</small><b>${p.maxRating ?? 99}</b></div>
       <div><small>Pozitsiya</small><b>${esc(p.position || '—')}</b></div>
       <div><small>Klub</small><b>${esc(p.club || '—')}</b></div>
       <div><small>Davlat</small><b>${esc(p.country || '—')}</b></div>

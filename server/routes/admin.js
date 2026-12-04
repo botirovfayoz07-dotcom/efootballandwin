@@ -53,7 +53,7 @@ router.get('/mini-matches', asyncHandler(async (req, res) => {
 }));
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
-const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'price', 'mood', 'category', 'isActive'];
+const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'maxRating', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');
 const { saveImage } = require('../services/photoStore');
 const tgPhotos = require('../services/tgPhotoStore');
@@ -70,6 +70,21 @@ const playerBody = async (body) => {
   return b;
 };
 
+// Maksimal reyting: bo'sh yoki null bo'lsa umumiy 99. Bo'lsa — 1..120 butun son va joriy reytingdan kam emas.
+function validateMaxRating(body, currentRating) {
+  if (body.maxRating === undefined) return;
+  if (body.maxRating === null || body.maxRating === '') { body.maxRating = null; return; }
+  const max = Number(body.maxRating);
+  if (!Number.isInteger(max) || max < 1 || max > 120) {
+    throw new AppError(400, "Maksimal reyting 1 dan 120 gacha butun son bo'lsin");
+  }
+  const rating = body.rating !== undefined ? Number(body.rating) : currentRating;
+  if (Number.isFinite(rating) && max < rating) {
+    throw new AppError(400, `Maksimal reyting (${max}) joriy reytingdan (${rating}) kam bo'lmasligi kerak`);
+  }
+  body.maxRating = max;
+}
+
 /* ----- O'yinchilar katalogi ----- */
 router.get('/players', asyncHandler(async (req, res) => {
   const q = req.query.category ? { category: req.query.category } : {};
@@ -78,8 +93,10 @@ router.get('/players', asyncHandler(async (req, res) => {
 }));
 
 router.post('/players', asyncHandler(async (req, res) => {
+  const body = await playerBody(req.body);
+  validateMaxRating(body, undefined);
   const code = await admin.nextPlayerCode();
-  const player = await Player.create({ ...pick(await playerBody(req.body), PLAYER_FIELDS), code });
+  const player = await Player.create({ ...pick(body, PLAYER_FIELDS), code });
   res.status(201).json(serializePlayer(player));
 }));
 
@@ -87,7 +104,9 @@ router.put('/players/:id', asyncHandler(async (req, res) => {
   const player = await Player.findById(req.params.id);
   if (!player) throw new AppError(404, "O'yinchi topilmadi");
   const oldPhoto = player.photoUrl;
-  Object.assign(player, pick(await playerBody(req.body), PLAYER_FIELDS));
+  const body = await playerBody(req.body);
+  validateMaxRating(body, player.rating);
+  Object.assign(player, pick(body, PLAYER_FIELDS));
   await player.save();
   // Rasm almashsa, eski rasm xabari kanaldan o'chiriladi
   if (oldPhoto && oldPhoto !== player.photoUrl) await tgPhotos.deleteFromChannel(oldPhoto);

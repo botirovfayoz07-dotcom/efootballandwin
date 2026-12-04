@@ -10,6 +10,7 @@ function serializePlayer(p) {
     country: p.country,
     position: p.position,
     rating: p.rating,
+    maxRating: p.maxRating || 99, // kuchaytirish chegarasi (belgilanmagan bo'lsa umumiy 99)
     price: p.price,
     mood: p.mood,
     category: p.category,
