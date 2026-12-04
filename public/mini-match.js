@@ -53,6 +53,12 @@ function formatEvent(ev, teamNames) {
     case 'penalty':
       text = `${ev.goal ? '✅ Gol' : '❌ Qaytarildi'} (pen.) — ${esc(ev.player || '')}`;
       break;
+    case 'attack':
+      text = `⚡ Hujum — ${esc(ev.player || '')}`;
+      break;
+    case 'dangerous_attack':
+      text = `🔥 Xavfli hujum! — ${esc(ev.player || '')}`;
+      break;
     case 'corner':
       text = `🚩 Burchak to'pi — ${esc(ev.player || '')}`;
       break;
@@ -150,6 +156,8 @@ function updateClockDom(clock) {
 
 const STAT_ROWS = [
   ['possession', "To'pga egalik (%)", true],
+  ['attacks', 'Hujumlar', false],
+  ['dangerousAttacks', 'Xavfli hujumlar', false],
   ['shots', 'Jami zarbalar', false],
   ['shotsOnTarget', 'Aniq zarbalar', false],
   ['corners', "Burchak to'plari", false],

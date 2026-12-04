@@ -75,18 +75,25 @@ router.get('/users/:userId/game-plan', requireAuth, asyncHandler(async (req, res
     OwnedPlayer.find({ owner: user._id }).populate('player').lean(),
   ]);
 
+  const cardTier = (r) => (r >= 90 ? 'gold' : r >= 85 ? 'silver' : 'bronze');
   const byOwnedId = new Map();
   const allOwned = [];
   for (const o of ownedDocs) {
     if (!o.player) continue;
     const bonus = o.ratingBonus || 0;
+    const totalRating = (o.player.rating || 0) + bonus;
+    const serialized = serializePlayer(o.player);
+    // Boshqa foydalanuvchining Game Planida umumiy reyting ko'rsatilmaydi, faqat training (+bonus) va karta ko'rinishi beriladi
     const item = {
       ownedId: String(o._id),
+      _sortRating: totalRating,
       player: {
-        ...serializePlayer({ ...o.player, rating: o.player.rating + bonus }),
-        baseRating: o.player.rating,
+        id: serialized.id,
+        name: serialized.name,
+        photoUrl: serialized.photoUrl,
+        position: serialized.position,
         boost: bonus,
-        maxRating: o.player.maxRating || 120,
+        cardTier: cardTier(totalRating),
       },
     };
     byOwnedId.set(item.ownedId, item);
@@ -105,13 +112,13 @@ router.get('/users/:userId/game-plan', requireAuth, asyncHandler(async (req, res
 
   const bench = allOwned
     .filter((item) => !starterIds.has(item.ownedId))
-    .sort((a, b) => (b.player.rating || 0) - (a.player.rating || 0));
+    .sort((a, b) => b._sortRating - a._sortRating)
+    .map(({ ownedId, player }) => ({ ownedId, player }));
 
   const mgr = user.manager && user.manager.name ? {
     id: String(user.manager._id),
     name: user.manager.name,
     imageUrl: user.manager.imageUrl || '',
-    rating: user.manager.rating || 0,
     power: user.manager.power || 0,
     specialBonus: user.manager.specialBonus || 0,
   } : null;

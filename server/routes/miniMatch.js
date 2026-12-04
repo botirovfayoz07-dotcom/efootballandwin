@@ -7,6 +7,14 @@ const router = express.Router();
 router.use(requireAuth);
 
 // Online qidiruv: navbatga qo'shilish, holat, bekor qilish (/:id dan oldin turishi shart)
+router.get('/summary', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.profileSummary(req.user._id));
+}));
+
+router.post('/heartbeat', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.heartbeat(req.user._id));
+}));
+
 router.get('/online', asyncHandler(async (req, res) => {
   res.json(await miniMatch.onlineStatus(req.user._id));
 }));

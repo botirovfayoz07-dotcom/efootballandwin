@@ -7,6 +7,7 @@ const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { notifyUser } = require('./notifyService');
 const { notifyUsers } = require('../realtime/emitter');
+const presence = require('../realtime/presence');
 const { runIdempotent } = require('./idempotency');
 const { effectiveStats } = require('./playerStats');
 const { positionPenalty } = require('./formationLayout');
@@ -90,11 +91,19 @@ function registerActive(doc) {
     lastSimulatedMinute: doc.simulatedMinute || 0,
     lastPhase: clock.phase,
   });
+  presence.setPlaying(doc.homeUser, true);
+  presence.setPlaying(doc.awayUser, true);
   ensureTicker();
 }
 
 function unregisterActive(matchId) {
-  activeMatches.delete(String(matchId));
+  const id = String(matchId);
+  const meta = activeMatches.get(id);
+  activeMatches.delete(id);
+  if (meta) {
+    presence.setPlaying(meta.homeUser, false);
+    presence.setPlaying(meta.awayUser, false);
+  }
   if (activeMatches.size === 0 && ticker) {
     clearInterval(ticker);
     ticker = null;
@@ -192,8 +201,10 @@ function computeClock(doc, now = Date.now()) {
 }
 
 function sideOf(doc, userId) {
-  if (String(doc.homeUser) === String(userId)) return 0;
-  if (String(doc.awayUser) === String(userId)) return 1;
+  const homeId = doc.homeUser?._id || doc.homeUser;
+  const awayId = doc.awayUser?._id || doc.awayUser;
+  if (String(homeId) === String(userId)) return 0;
+  if (String(awayId) === String(userId)) return 1;
   return -1;
 }
 
@@ -560,6 +571,7 @@ async function onlineJoin(userId) {
   if (!opponentEntry) {
     try {
       await MiniQueue.create({ userId });
+      presence.setSearching(userId, true);
       return { status: 'searching' };
     } catch (err) {
       if (err && err.code === 11000) return onlineStatus(userId);
@@ -575,6 +587,8 @@ async function onlineJoin(userId) {
     doc = await MiniMatch.create({ homeUser: opponentEntry.userId, awayUser: userId, status: 'invited' });
     const matchId = await beginMatch(doc.toObject());
     await MiniQueue.create({ userId: opponentEntry.userId, matchId });
+    presence.setSearching(opponentEntry.userId, false);
+    presence.setSearching(userId, false);
     notifyUsers([opponentEntry.userId], 'mm:matched', { matchId: String(matchId) });
     return { status: 'matched', matchId: String(matchId) };
   } catch (err) {
@@ -586,6 +600,7 @@ async function onlineJoin(userId) {
 
 async function onlineLeave(userId) {
   await MiniQueue.deleteOne({ userId, matchId: null });
+  presence.setSearching(userId, false);
   return { status: 'idle' };
 }
 
@@ -702,23 +717,35 @@ async function substitute(matchId, userId, body = {}, idempotencyKey = '') {
   });
 }
 
-// Foydalanuvchining tugagan o'yinlari (eng yangilari birinchi)
+// Foydalanuvchining tugagan o'yinlari (eng yangilari birinchi, raqib nomi va to'liq statistika bilan)
 async function history(userId) {
   const rows = await MiniMatch.find({
     status: 'finished',
     $or: [{ homeUser: userId }, { awayUser: userId }],
-  }).sort({ updatedAt: -1 }).limit(20).lean();
+  })
+    .sort({ updatedAt: -1 })
+    .limit(30)
+    .populate('homeUser', 'username firstName club')
+    .populate('awayUser', 'username firstName club')
+    .lean();
+
   return rows.map((d) => {
     const mySide = sideOf(d, userId);
+    const oppDoc = mySide === 0 ? d.awayUser : d.homeUser;
+    const oppName = oppDoc?.username ? `@${oppDoc.username}` : (oppDoc?.firstName || 'Raqib');
     const r = d.result || {};
+    const score = r.score || [0, 0];
     const outcome = r.winner === null || r.winner === undefined ? 'draw' : r.winner === mySide ? 'win' : 'loss';
     return {
       id: String(d._id),
       mySide,
+      opponentName: oppName,
       teamNames: (d.teams || []).map((t) => t.name),
-      score: r.score || [0, 0],
+      score,
+      penaltyScore: r.penaltyScore || null,
       decidedBy: r.decidedBy || 'regulation',
       outcome,
+      stats: r.stats || null,
       mvp: r.mvp || null,
       scorers: r.scorers || [],
       durationMinutes: d.settings?.durationMinutes || 5,
@@ -726,6 +753,59 @@ async function history(userId) {
       playedAt: d.updatedAt,
     };
   });
+}
+
+// Match bo'limi profili: barcha yakunlangan matchlardan avtomatik statistika + real-time holat + tarix
+async function profileSummary(userId) {
+  presence.touch(userId);
+  const [finishedDocs, hist, inQueue, inLive] = await Promise.all([
+    MiniMatch.find({
+      status: 'finished',
+      $or: [{ homeUser: userId }, { awayUser: userId }],
+    })
+      .select('homeUser awayUser result.score result.winner')
+      .lean(),
+    history(userId),
+    MiniQueue.exists({ userId, matchId: null }),
+    MiniMatch.exists({ status: 'live', $or: [{ homeUser: userId }, { awayUser: userId }] }),
+  ]);
+
+  let played = 0;
+  let wins = 0;
+  let losses = 0;
+  let draws = 0;
+  let goalsFor = 0;
+  let goalsAgainst = 0;
+
+  for (const d of finishedDocs) {
+    const mySide = sideOf(d, userId);
+    if (mySide < 0) continue;
+    const r = d.result || {};
+    const score = Array.isArray(r.score) ? r.score : [0, 0];
+    played += 1;
+    goalsFor += Number(score[mySide]) || 0;
+    goalsAgainst += Number(score[1 - mySide]) || 0;
+    if (r.winner === null || r.winner === undefined) draws += 1;
+    else if (r.winner === mySide) wins += 1;
+    else losses += 1;
+  }
+
+  // DB holati bilan sinxronlash
+  if (inLive) presence.setPlaying(userId, true);
+  else if (inQueue) presence.setSearching(userId, true);
+
+  const winRate = played ? Math.round((wins / played) * 100) : 0;
+  return {
+    stats: { played, wins, losses, draws, goalsFor, goalsAgainst, winRate },
+    status: presence.statusOf(userId),
+    counts: presence.counts(),
+    history: hist,
+  };
+}
+
+async function heartbeat(userId) {
+  presence.touch(userId);
+  return { status: presence.statusOf(userId), counts: presence.counts() };
 }
 
 // Admin: so'nggi o'yinlar
@@ -825,6 +905,8 @@ async function simulateInstantTournamentMatch({ homeUserId, awayUserId, tourname
 
 module.exports = {
   history,
+  profileSummary,
+  heartbeat,
   adminList,
   getSettings,
   saveSettings,

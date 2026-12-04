@@ -59,6 +59,8 @@
 .mm-ev-club { font-size: 11px; color: var(--muted); font-weight: 700; }
 .mm-ev-text { color: #f1f6f2; line-height: 1.35; }
 .mm-ev.goal { border-left-color: #6be58a; background: rgba(107, 229, 138, 0.12); }
+.mm-ev.dangerous_attack { border-left-color: #ff9800; background: rgba(255, 152, 0, 0.08); }
+.mm-ev.attack { border-left-color: rgba(255, 255, 255, 0.25); }
 .mm-ev.yellow_card { border-left-color: #f5c542; background: rgba(245, 197, 66, 0.08); }
 .mm-ev.red_card { border-left-color: #ff5b5b; background: rgba(255, 91, 91, 0.14); }
 .mm-ev.sub { border-left-color: #7cc7ff; background: rgba(124, 199, 255, 0.10); }

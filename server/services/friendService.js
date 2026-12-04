@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const Friendship = require('../models/Friendship');
 const PenaltyMatch = require('../models/PenaltyMatch');
+const presence = require('../realtime/presence');
 const { AppError } = require('../errors');
 const { escapeRegex } = require('../utils/escapeRegex');
 
@@ -29,13 +30,17 @@ async function listFriends(userId) {
   const view = (r) => {
     const u = byId.get(String(otherId(r)));
     if (!u) return null;
+    const rtStatus = presence.statusOf(u._id);
+    const penPlaying = playing.has(String(u._id));
+    const status = penPlaying ? 'in_match' : (rtStatus !== 'offline' ? rtStatus : isOnline(u) ? 'online' : 'offline');
     return {
       relId: String(r._id),
       id: String(u._id),
       name: u.club?.name || u.firstName,
       username: u.username,
-      online: isOnline(u),
-      playing: playing.has(String(u._id)),
+      status,
+      online: status !== 'offline',
+      playing: status === 'in_match',
     };
   };
 

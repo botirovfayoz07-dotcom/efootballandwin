@@ -21,7 +21,13 @@ function rankRelBtn(fr, r) {
 }
 
 function friendRow(f) {
-  const status = f.playing ? '🎮 Penalti o‘ynayapti' : f.online ? '🟢 Onlayn' : '⚫ Offline';
+  const stMap = {
+    in_match: '🎮 Matchda',
+    searching: '🔎 Match qidirmoqda',
+    online: '🟢 Online',
+    offline: '⚫ Offline',
+  };
+  const status = stMap[f.status] || (f.playing ? '🎮 Matchda' : f.online ? '🟢 Online' : '⚫ Offline');
   const canChallenge = f.online && !f.playing;
   return `<div class="friend-row">
     ${avatarSlot(f.id, f.name, 'avatar sm')}

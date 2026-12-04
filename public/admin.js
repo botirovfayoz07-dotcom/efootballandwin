@@ -14,6 +14,7 @@ const SECTIONS = {
   rating: 'Reyting',
   subscription: 'Kanal obunasi',
   miniMatch: 'Online Match',
+  tournaments: 'Turnirlar boshqaruvi',
 };
 
 const adminBody = () => document.getElementById('adminBody');
@@ -68,6 +69,7 @@ const ADMIN_GROUPS = [
   ['News', ['news']],
   ['Taktics', ['formations', 'managers']],
   ['Penalties', ['matches', 'penalty', 'rating', 'miniMatch']],
+  ['Turnirlar', ['tournaments']],
   ['Kayfiyat', ['moods']],
   ['Bonuslar', ['referral', 'general']],
   ['Audit log', ['logs']],

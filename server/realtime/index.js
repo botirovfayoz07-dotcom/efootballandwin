@@ -1,24 +1,12 @@
 const { Server } = require('socket.io');
 const User = require('../models/User');
 const Friendship = require('../models/Friendship');
+const MiniMatchQueue = require('../models/MiniMatchQueue');
 const penalty = require('../services/penaltyService');
 const miniMatch = require('../services/miniMatchService');
+const presence = require('./presence');
 const { verifyInitData } = require('../utils/telegramAuth');
 const { setIO } = require('./emitter');
-
-// userId -> number of open sockets. In-memory: fine for one instance.
-// Behind several instances, move this to Redis (socket.io-redis adapter).
-const connections = new Map();
-
-function markOnline(userId) {
-  connections.set(userId, (connections.get(userId) || 0) + 1);
-}
-
-function markOffline(userId) {
-  const n = (connections.get(userId) || 1) - 1;
-  if (n <= 0) connections.delete(userId);
-  else connections.set(userId, n);
-}
 
 // Accepted friends of a user, as ids. Used for the privacy rule: online status is shown only to friends.
 async function friendIdsOf(userId) {
@@ -55,7 +43,7 @@ function initRealtime(httpServer) {
   io.on('connection', async (socket) => {
     const userId = socket.data.userId;
     socket.join(`user:${userId}`);
-    markOnline(userId);
+    presence.connect(userId, socket.id);
 
     // Reconnecting user: tell the client about an unfinished match so it can resume.
     try {
@@ -64,31 +52,59 @@ function initRealtime(httpServer) {
         miniMatch.getActiveMatch(userId),
       ]);
       if (active.status === 'active') socket.emit('match:update', { matchId: active.matchId, status: 'active' });
-      if (activeOnline.status === 'active') socket.emit('mm:active', { matchId: activeOnline.matchId });
+      if (activeOnline.status === 'active') {
+        presence.setPlaying(userId, true);
+        socket.emit('mm:active', { matchId: activeOnline.matchId });
+      } else {
+        socket.emit('mm:status', { userId, status: presence.statusOf(userId) });
+      }
     } catch (err) {
       console.error('realtime: activeMatch xatosi', err.message);
     }
+
+    // Heartbeat: mijoz faol ekanini serverga bildirib turadi
+    socket.on('presence:heartbeat', (ack) => {
+      presence.touch(userId);
+      if (typeof ack === 'function') {
+        ack({ status: presence.statusOf(userId), counts: presence.counts() });
+      }
+    });
 
     // Friends-only presence. Non-friends are never returned, even as a count.
     socket.on('presence:friends', async (ack) => {
       if (typeof ack !== 'function') return;
       const friends = await friendIdsOf(userId);
-      ack({ online: friends.filter((id) => connections.has(id)) });
+      const statuses = {};
+      for (const id of friends) statuses[id] = presence.statusOf(id);
+      ack({
+        online: friends.filter((id) => presence.statusOf(id) !== 'offline'),
+        statuses,
+      });
     });
 
-    socket.on('disconnect', () => markOffline(userId));
+    socket.on('disconnect', () => presence.disconnect(userId, socket.id));
   });
 
-  // Public counters for the Match header. They contain no user identities.
+  // Public counters & stale heartbeat/search timeout sweep
   setInterval(async () => {
-    if (io.engine.clientsCount === 0) return;
     try {
-      const stats = await penalty.onlineStats();
-      io.emit('stats:update', { ...stats, online: Math.max(stats.online, connections.size) });
+      await presence.sweepStale(async (staleUid) => {
+        await MiniMatchQueue.deleteOne({ userId: staleUid, matchId: null });
+      });
+      if (io.engine.clientsCount === 0) return;
+      const [penStats, mmCounts] = await Promise.all([
+        penalty.onlineStats(),
+        Promise.resolve(presence.counts()),
+      ]);
+      io.emit('stats:update', {
+        online: Math.max(penStats.online, mmCounts.online),
+        playing: (penStats.playing || 0) + (mmCounts.playing || 0),
+        searching: (penStats.searching || 0) + (mmCounts.searching || 0),
+      });
     } catch (err) {
       console.error('realtime: stats xatosi', err.message);
     }
-  }, 10000);
+  }, 15000).unref();
 
   return io;
 }

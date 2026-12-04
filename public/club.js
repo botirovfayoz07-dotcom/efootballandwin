@@ -304,7 +304,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-/* ---------- Boshqa foydalanuvchining Game Plan sahifasi (FAQAT KO'RISH REJIMI) ---------- */
+/* ---------- Boshqa foydalanuvchining Game Plan sahifasi (FAQAT KO'RISH REJIMI, reytingsiz) ---------- */
 function roSlotCard(s, item) {
   const style = `left:${s.x}%;top:${s.y}%`;
   if (!item || !item.player) {
@@ -314,11 +314,11 @@ function roSlotCard(s, item) {
     </div>`;
   }
   const p = item.player;
+  const cls = p.cardTier || (p.rating ? tier(p.rating) : 'bronze');
   return `<div class="slot-pos ro-slot" style="${style}">
-    <div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
+    <div class="pcard ${esc(cls)}">
       <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
-      <span class="pc-rating">${p.rating}</span>
-      <span class="pc-pos">${esc(p.position || '')}</span>
+      <span class="pc-pos ro-pos">${esc(p.position || '')}</span>
       ${p.boost ? `<span class="pc-boost">+${p.boost}</span>` : ''}
       <div class="pc-info"><div class="pc-name">${esc(p.name)}</div></div>
     </div>
@@ -328,10 +328,13 @@ function roSlotCard(s, item) {
 function roBenchRow(item) {
   const p = item.player;
   return `<div class="ro-bench-card">
-    <div class="ro-bench-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+    <div class="ro-bench-art">
+      ${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}
+      ${p.boost ? `<span class="ro-bench-boost">+${p.boost}</span>` : ''}
+    </div>
     <div class="ro-bench-info">
       <b>${esc(p.name)}</b>
-      <small>${esc(p.position || '—')} · Reyting: <b>${p.rating}</b></small>
+      <small>${esc(p.position || '—')}${p.boost ? ` · Training +${p.boost}` : ''}</small>
     </div>
   </div>`;
 }
@@ -353,9 +356,13 @@ async function renderPublicGamePlan(userId, backTab = 'rankings') {
   const mgr = gp.manager;
   const tac = gp.tactic;
 
+  const backAttr = backTab === 'tournament' && typeof TR !== 'undefined' && TR.id
+    ? `data-tr="open" data-id="${esc(TR.id)}"`
+    : `data-go="${esc(backTab)}"`;
+
   setView(`
     <header class="page-head">
-      <button class="back" data-go="${esc(backTab)}">‹</button>
+      <button class="back" ${backAttr}>‹</button>
       <h2>Game Plan</h2>
       <span class="ro-badge">Faqat ko‘rish</span>
     </header>
@@ -375,7 +382,7 @@ async function renderPublicGamePlan(userId, backTab = 'rankings') {
           ${mgr?.imageUrl ? `<img class="ro-mini-img" src="${esc(mgr.imageUrl)}" alt="">` : '<span class="ro-mini-ico">👔</span>'}
           <div>
             <b>${esc(mgr ? mgr.name : 'Tanlanmagan')}</b>
-            ${mgr ? `<small class="muted">Reyting ${mgr.rating} · Kuch ${mgr.power}</small>` : ''}
+            ${mgr ? `<small class="muted">Kuch ${mgr.power}${mgr.specialBonus ? ` · +${mgr.specialBonus}` : ''}</small>` : ''}
           </div>
         </div>
       </div>
