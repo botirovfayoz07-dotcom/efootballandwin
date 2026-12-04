@@ -226,12 +226,19 @@ async function openMiniMatch(id) {
       return mmStop();
     }
     if (m.status === 'waiting' || m.status === 'invited') {
+      // Har sekundda taymer, har 2 sekundda holat yangilanadi (raqib qarori yoki vaqt tugashi)
+      let tick = 0;
       MM_TIMER = setInterval(() => {
+        if (!document.getElementById('mmRoot')) return mmStop();
         const t = document.getElementById('mmTimer');
         if (t && m.deadline && !m.ready[m.mySide]) {
           const left = Math.max(0, Math.round((new Date(m.deadline) - Date.now()) / 1000));
           t.textContent = `⏱ Qaror uchun ${left} soniya`;
-          if (left === 0) { mmStop(); load(); }
+        }
+        tick += 1;
+        if (tick % 2 === 0) {
+          mmStop();
+          load();
         }
       }, 1000);
     }

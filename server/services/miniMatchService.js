@@ -138,7 +138,8 @@ async function beginMatch(doc) {
   const [home, away] = await Promise.all([buildSide(doc.homeUser), buildSide(doc.awayUser)]);
   const seed = Math.floor(Math.random() * 1e9) + 1;
   const plan = { subs: [], tactics: [] };
-  const r = simulate({ teams: [home, away], settings, seed, plan }, { stopAt: 0 });
+  // Boshlanish to'xtashida kutilmaydi: o'yin darhol boshlanadi, birinchi to'xtash — gol yoki yarim vaqt
+  const r = simulate({ teams: [home, away], settings, seed, plan }, { stopAt: 1 });
   const set = r.paused
     ? { status: 'waiting', teams: [home, away], settings, seed, plan, pause: pauseFrom(r), deadline: deadlineFor(settings), ready: [false, false] }
     : { status: 'finished', teams: [home, away], settings, seed, plan, pause: null, result: summarize(r), deadline: null };
