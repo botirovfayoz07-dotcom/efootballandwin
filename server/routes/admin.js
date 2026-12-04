@@ -110,9 +110,12 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
   if (!String(club || '').trim()) throw new AppError(400, 'Klubni tanlang');
   if (!String(country || '').trim()) throw new AppError(400, 'Davlatni tanlang');
   if (!PACK_CATEGORIES.includes(category)) throw new AppError(400, "Turi noto'g'ri");
+  const mx = { maxRating: req.body?.maxRating };
+  validateMaxRating(mx, parsed.rating);
   const code = await admin.nextPlayerCode();
   const player = await Player.create({
     code,
+    maxRating: mx.maxRating ?? null,
     name: parsed.name,
     rating: parsed.rating,
     position: parsed.position,
@@ -126,12 +129,9 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
   res.status(201).json(serializePlayer(player));
 }));
 
+// Yangi o'yinchi faqat kanal posti orqali (/players/from-channel). Qo'lda yaratish o'chirilgan.
 router.post('/players', asyncHandler(async (req, res) => {
-  const body = await playerBody(req.body);
-  validateMaxRating(body, undefined);
-  const code = await admin.nextPlayerCode();
-  const player = await Player.create({ ...pick(body, PLAYER_FIELDS), code });
-  res.status(201).json(serializePlayer(player));
+  throw new AppError(400, "Yangi o'yinchi faqat kanal posti orqali qo'shiladi");
 }));
 
 router.put('/players/:id', asyncHandler(async (req, res) => {

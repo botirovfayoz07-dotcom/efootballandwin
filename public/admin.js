@@ -131,24 +131,27 @@ async function secPlayers() {
 }
 
 function playerForm(p = {}) {
+  // Yangi o'yinchi faqat kanal posti orqali qo'shiladi: ism, pozitsiya, reyting, narx va rasm postdan olinadi
+  const isNew = !p.id;
   openSheet(`
-    <h3>${p.id ? "O'yinchini tahrirlash" : "Yangi o'yinchi"}</h3>
+    <h3>${isNew ? "Yangi o'yinchi (kanal posti orqali)" : "O'yinchini tahrirlash"}</h3>
     <form class="admin-form" data-admin-form="player" data-id="${p.id || ''}">
-      ${!p.id ? field('channelUrl', "Kanal posti havolasi (bo'lsa, ism, reyting, statistika, pozitsiya, narx va rasm kanaldan olinadi)", '') : ''}
-      ${field('name', 'Ism', p.name)}
+      ${isNew ? field('channelUrl', "Kanal posti havolasi (ism, reyting, statistika, pozitsiya, narx va rasm shu postdan olinadi)", '') : ''}
+      ${!isNew ? field('name', 'Ism', p.name) : ''}
       ${nameSelect('club', 'Klub', (ADMIN.data.clubs || []).map((c) => c.name), p.club)}
       ${nameSelect('country', 'Davlat', (ADMIN.data.countries || []).map((c) => c.name), p.country)}
-      <div class="row">
+      ${isNew ? '' : `<div class="row">
         ${select('position', 'Pozitsiya', POSITIONS, p.position || 'ST')}
         ${categorySelect('category', 'Turi', p.category || 'box')}
-      </div>
+      </div>`}
+      ${isNew ? categorySelect('category', 'Turi', 'box') : ''}
       <div class="row">
-        ${field('rating', 'Reyting', p.rating ?? 80, 'number')}
+        ${isNew ? '' : field('rating', 'Reyting', p.rating ?? 80, 'number')}
         ${field('maxRating', 'Maksimal reyting (bo‘sh = 99)', p.maxRating ?? '', 'number')}
-        ${field('price', 'Narx', p.price ?? 1000, 'number')}
+        ${isNew ? '' : field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
-      ${imageField('photoUrl', 'Rasm', p.photoUrl)}
-      ${check('isActive', 'Faol', p.id ? p.isActive : true)}
+      ${isNew ? '' : imageField('photoUrl', 'Rasm', p.photoUrl)}
+      ${isNew ? '' : check('isActive', 'Faol', p.isActive)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
 }
@@ -465,12 +468,13 @@ const FORMS = {
   async player(form, id) {
     const body = readForm(form);
     if (id) await api(`/admin/players/${id}`, { method: 'PUT', body });
-    else if (body.channelUrl) {
+    else {
+      if (!body.channelUrl) return toast("Kanal posti havolasini kiriting");
       await api('/admin/players/from-channel', {
         method: 'POST',
-        body: { url: body.channelUrl, club: body.club, country: body.country, category: body.category },
+        body: { url: body.channelUrl, club: body.club, country: body.country, category: body.category, maxRating: body.maxRating },
       });
-    } else await api('/admin/players', { method: 'POST', body });
+    }
     toast('Saqlandi ✅');
     closeSheet();
     reload();
