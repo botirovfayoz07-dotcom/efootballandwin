@@ -1,7 +1,7 @@
 // Admin: penalti sozlamalari, penalti matchlari (admin-match.js dagi bo'limlarni almashtiradi)
 
 Object.assign(SECTIONS, { matches: "Penalti matchlari", penalty: 'Penalti sozlamalari' });
-Object.assign(SECTION_RENDER, { matches: secPenaltyMatches, penalty: secPenaltySettings, rating: secRating });
+Object.assign(SECTION_RENDER, { matches: secPenaltyMatches, penalty: secPenaltySettings, rating: secRating, miniMatch: secMiniMatch });
 
 const PENALTY_FIELDS = [
   ['base', 'Asosiy foiz (%)', 'Qaytarish = asosiy + farq × koeffitsient'],
@@ -153,6 +153,42 @@ Object.assign(FORMS, {
     const f = readForm(form);
     await api('/admin/rating-settings', { method: 'PUT', body: { penaltyMatchLimit: f.penaltyMatchLimit } });
     toast('Limit saqlandi ✅');
+    reload();
+  },
+});
+
+/* ----- Mini o'yin: o'yin vaqti, extra vaqt, penaltilar, zamena limiti ----- */
+async function secMiniMatch() {
+  const s = await api('/admin/mini-match-settings');
+  adminBody().innerHTML = `
+    <form class="admin-form" data-admin-form="miniMatch">
+      ${field('matchMinutes', "O'yin vaqti (daqiqa, 3–90)", s.matchMinutes, 'number')}
+      ${check('extraTimeEnabled', 'Extra vaqt yoqilgan', s.extraTimeEnabled)}
+      ${field('extraMinutes', 'Extra vaqt (daqiqa, 1–30)', s.extraMinutes, 'number')}
+      ${check('penaltiesEnabled', 'Penaltilar yoqilgan', s.penaltiesEnabled)}
+      ${field('maxSubs', 'Zamena soni (har bir jamoa uchun, 0–11)', s.maxSubs, 'number')}
+      ${field('decisionSeconds', "To'xtashda qaror vaqti (soniya, 10–300)", s.decisionSeconds, 'number')}
+      <button class="btn full" type="submit">Saqlash</button>
+    </form>
+    <p class="muted">Sozlamalar yangi o'yinlarga qo'llanadi. Boshlangan o'yinlar eski sozlamada davom etadi.</p>`;
+}
+
+Object.assign(FORMS, {
+  async miniMatch(form) {
+    const f = readForm(form);
+    const flag = (n) => !!form.querySelector(`[name=${n}]`)?.checked;
+    await api('/admin/mini-match-settings', {
+      method: 'PUT',
+      body: {
+        matchMinutes: f.matchMinutes,
+        extraTimeEnabled: flag('extraTimeEnabled'),
+        extraMinutes: f.extraMinutes,
+        penaltiesEnabled: flag('penaltiesEnabled'),
+        maxSubs: f.maxSubs,
+        decisionSeconds: f.decisionSeconds,
+      },
+    });
+    toast('Saqlandi ✅');
     reload();
   },
 });

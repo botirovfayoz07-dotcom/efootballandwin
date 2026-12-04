@@ -1,0 +1,225 @@
+// Mini futbol matchi ekrani: maydon, voqealar animatsiyasi, to'xtashda zamena/tactika.
+let MM_TIMER = null;
+let MM_PLAY = null;
+let MM_CURRENT = null;
+const MM_TACTICS = [['normal', 'Normal'], ['attack', 'Hujum'], ['defense', 'Himoya']];
+
+function mmStop() {
+  if (MM_TIMER) clearInterval(MM_TIMER);
+  if (MM_PLAY) clearTimeout(MM_PLAY);
+  MM_TIMER = null;
+  MM_PLAY = null;
+}
+
+const ROW_Y = { DEF: 74, MID: 50, FWD: 24, GK: 92 };
+function roleOf(pos) {
+  if (pos === 'GK') return 'GK';
+  if (/^(CB|LCB|RCB|LB|RB|LWB|RWB)$/.test(pos)) return 'DEF';
+  if (/^(ST|CF|SS|LW|RW|LWF|RWF)$/.test(pos)) return 'FWD';
+  return 'MID';
+}
+
+// O'yinchilarni maydon qatorlari bo'yicha joylashtirish. Ikkinchi jamoa ko'zgu tasvirida (yuqorida).
+function layoutPlayers(players, away) {
+  const rows = { GK: [], DEF: [], MID: [], FWD: [] };
+  players.forEach((p) => rows[roleOf(p.position)].push(p));
+  const out = [];
+  for (const role of ['GK', 'DEF', 'MID', 'FWD']) {
+    const list = rows[role];
+    list.forEach((p, i) => {
+      const x = ((i + 1) * 100) / (list.length + 1);
+      let y = ROW_Y[role];
+      if (away) y = 100 - y;
+      out.push({ ...p, x, y, away });
+    });
+  }
+  return out;
+}
+
+function pitchHtml(teams) {
+  const home = layoutPlayers(teams[0].onField, false);
+  const away = layoutPlayers(teams[1].onField, true);
+  const pl = (p) => `<div class="mm-player ${p.away ? 'away' : ''} ${p.position === 'GK' ? 'gk' : ''}" style="left:${p.x}%;top:${p.y}%">
+      <div class="dot">${esc(p.position)}</div><div class="nm">${esc(p.name)}</div>
+      <div class="en"><i style="width:${p.energy}%"></i></div></div>`;
+  return `<div class="mm-pitch" id="mmPitch"><div class="mid-line"></div>${[...home, ...away].map(pl).join('')}<div class="mm-ball" id="mmBall" style="left:50%;top:50%"></div></div>`;
+}
+
+function eventText(e, teamNames) {
+  const tn = (i) => esc(teamNames[i] || '');
+  switch (e.type) {
+    case 'kickoff': return '⏱ Boshlanish';
+    case 'shot': return `🎯 ${tn(e.team)}: ${esc(e.player)} zarba`;
+    case 'goal': return `⚽ GOL! ${tn(e.team)}: ${esc(e.player)}`;
+    case 'halftime': return `⏸ Yarim vaqt (${e.score.join(':')})`;
+    case 'sub': return `🔁 ${tn(e.team)}: ${esc(e.in)} ↔ ${esc(e.out)}`;
+    case 'tactic': return `🧭 ${tn(e.team)}: tactika — ${esc(e.tactic)}`;
+    case 'sub_rejected': return `⚠️ Zamena bajarilmadi`;
+    case 'extra_time_start': return '➕ Extra vaqt';
+    case 'fulltime': return `🏁 Tugadi (${e.score.join(':')})`;
+    case 'penalties_start': return '🥅 Penaltilar';
+    case 'penalty': return `${e.goal ? '✅' : '❌'} ${tn(e.team)}: ${esc(e.player)}`;
+    default: return '';
+  }
+}
+
+// Voqealarni ketma-ket ko'rsatish (animatsiya): to'p gol darvozasiga harakat qiladi
+function playEvents(events, teamNames, root) {
+  const log = root.querySelector('#mmLog');
+  const score = root.querySelector('#mmScore');
+  const minute = root.querySelector('#mmMinute');
+  const ball = root.querySelector('#mmBall');
+  let i = 0;
+  const step = () => {
+    if (!document.getElementById('mmRoot')) return mmStop();
+    if (i >= events.length) return;
+    const e = events[i++];
+    if (e.minute !== undefined) minute.textContent = `${e.minute}'`;
+    if (e.score) score.textContent = e.score.join(' : ');
+    if (e.type === 'shot' || e.type === 'goal') {
+      const toRight = e.team === 0;
+      ball.style.left = toRight ? '50%' : '50%';
+      ball.style.top = toRight ? '12%' : '88%';
+      setTimeout(() => { ball.style.top = toRight ? '6%' : '94%'; }, 200);
+      setTimeout(() => { ball.style.top = '50%'; ball.style.left = '50%'; }, 800);
+    }
+    const txt = eventText(e, teamNames);
+    if (txt) log.insertAdjacentHTML('afterbegin', `<div>${txt}</div>`);
+    MM_PLAY = setTimeout(step, e.type === 'goal' ? 900 : 450);
+  };
+  step();
+}
+
+function decisionHtml(m, teams) {
+  const mine = teams[m.mySide];
+  const subsLeft = Math.max(0, m.settings.maxSubs - mine.subsMade);
+  const sel = (k) => (window.MM_SEL && window.MM_SEL[k]) || '';
+  const outs = mine.onField.filter((p) => p.position !== 'GK');
+  return `
+    <div class="mm-section"><b>Zamena</b> <small>(qolgan: ${subsLeft})</small>
+      <div class="mm-list" id="mmOut">${outs.map((p) => `<button class="mm-opt ${sel('out') === p.id ? 'sel' : ''}" data-out="${p.id}">⬇ ${esc(p.name)}</button>`).join('')}</div>
+      <div class="mm-list" id="mmIn" style="margin-top:6px">${mine.bench.map((p) => `<button class="mm-opt ${sel('in') === p.id ? 'sel' : ''}" data-in="${p.id}">⬆ ${esc(p.name)}</button>`).join('') || '<small>Zaxira yo‘q</small>'}</div>
+    </div>
+    <div class="mm-section"><b>Tactika</b>
+      <div class="mm-list">${MM_TACTICS.map(([k, l]) => `<button class="mm-opt ${(window.MM_TAC || mine.tactic) === k ? 'sel' : ''}" data-tac="${k}">${l}</button>`).join('')}</div>
+    </div>
+    <button class="mm-btn" id="mmReady">✅ Tayyorman</button>`;
+}
+
+function renderMatch(m, root) {
+  const teams = m.pause ? m.pause.teams : null;
+  const names = m.teamNames && m.teamNames.length === 2 ? m.teamNames : ['Uy', 'Mehmon'];
+  if (m.status === 'invited') {
+    if (m.mySide === 1) {
+      root.innerHTML = `<div class="mm-head">⚽ Mini o‘yin taklifi</div>
+        <p>Do‘stingiz sizni o‘yinga taklif qildi. Tarkibingiz o‘yin boshlanganda olinadi.</p>
+        <button class="mm-btn" id="mmAccept">✅ Qabul qilish</button>
+        <button class="mm-btn alt" id="mmDecline">❌ Rad etish</button>`;
+    } else {
+      root.innerHTML = `<div class="mm-head">⏳ Taklif yuborildi</div><p>Do‘stingiz javobini kutyapmiz.</p>`;
+    }
+    return;
+  }
+  if (m.status === 'finished') {
+    const r = m.result;
+    const p = r.penaltyScore ? ` (pen. ${r.penaltyScore.join(':')})` : '';
+    root.innerHTML = `
+      <div class="mm-head">🏁 Yakun</div>
+      <div class="mm-score" id="mmScore">${r.score.join(' : ')}${p}</div>
+      <div class="mm-minute" id="mmMinute">${r.decidedBy === 'penalties' ? 'Penaltilar' : r.decidedBy === 'extra_time' ? 'Extra vaqt' : 'Asosiy vaqt'}</div>
+      ${teams ? pitchHtml(teams) : ''}
+      <div class="mm-log" id="mmLog"></div>`;
+    playEvents(r.events, names, root);
+    return;
+  }
+
+  // waiting: to'xtash
+  const mine = teams[m.mySide];
+  const deadlineLeft = m.deadline ? Math.max(0, Math.round((new Date(m.deadline) - Date.now()) / 1000)) : 0;
+  root.innerHTML = `
+    <div class="mm-head"><span>${esc(names[0])}</span><span id="mmScore" class="mm-score" style="font-size:20px">${m.pause.score.join(' : ')}</span><span>${esc(names[1])}</span></div>
+    <div class="mm-minute" id="mmMinute">${m.pause.minute}' — ${m.pause.kind === 'kickoff' ? 'boshlanish' : m.pause.kind === 'goal' ? 'gol' : m.pause.kind === 'halftime' ? 'yarim vaqt' : 'to‘xtash'}</div>
+    ${pitchHtml(teams)}
+    <div class="mm-timer" id="mmTimer">${m.ready[m.mySide] ? '⏳ Raqib kutilmoqda' : `⏱ Qaror uchun ${deadlineLeft} soniya`}</div>
+    ${m.ready[m.mySide] ? '' : decisionHtml(m, teams)}
+    <div class="mm-log" id="mmLog"></div>`;
+  // Voqealar (oldingi to'xtashgacha) — animatsiya bilan
+  const shown = m.pause.events.slice(-12);
+  playEvents(shown, names, root);
+  if (!m.ready[m.mySide]) bindDecision(m, root);
+}
+
+function bindDecision(m, root) {
+  window.MM_SEL = window.MM_SEL || {};
+  root.querySelectorAll('[data-out]').forEach((b) => b.addEventListener('click', () => {
+    window.MM_SEL.out = window.MM_SEL.out === b.dataset.out ? '' : b.dataset.out;
+    openMiniMatch(m.id);
+  }));
+  root.querySelectorAll('[data-in]').forEach((b) => b.addEventListener('click', () => {
+    window.MM_SEL.in = window.MM_SEL.in === b.dataset.in ? '' : b.dataset.in;
+    openMiniMatch(m.id);
+  }));
+  root.querySelectorAll('[data-tac]').forEach((b) => b.addEventListener('click', () => {
+    window.MM_TAC = b.dataset.tac;
+    openMiniMatch(m.id);
+  }));
+  root.querySelector('#mmReady')?.addEventListener('click', async () => {
+    const subs = window.MM_SEL.out && window.MM_SEL.in ? [{ outId: window.MM_SEL.out, inId: window.MM_SEL.in }] : [];
+    const body = { subs, tactic: window.MM_TAC };
+    window.MM_SEL = {};
+    window.MM_TAC = undefined;
+    try {
+      await api(`/mini-match/${m.id}/decide`, { method: 'POST', body, key: newKey() });
+    } catch (err) {
+      toast(err.message);
+    }
+    openMiniMatch(m.id);
+  });
+}
+
+async function openMiniMatch(id) {
+  mmStop();
+  window.MM_SEL = {};
+  window.MM_TAC = undefined;
+  view.innerHTML = '<div class="mm-root" id="mmRoot"></div>';
+  const root = document.getElementById('mmRoot');
+  const load = async () => {
+    if (!document.getElementById('mmRoot')) return mmStop();
+    let m;
+    try {
+      m = await api(`/mini-match/${id}`);
+    } catch (err) {
+      root.innerHTML = `<div class="empty">⚠️ ${esc(err.message)}</div>`;
+      return mmStop();
+    }
+    m.id = id;
+    renderMatch(m, root);
+    if (m.status === 'waiting' || m.status === 'invited') {
+      MM_TIMER = setInterval(() => {
+        const t = document.getElementById('mmTimer');
+        if (t && m.deadline && !m.ready[m.mySide]) {
+          const left = Math.max(0, Math.round((new Date(m.deadline) - Date.now()) / 1000));
+          t.textContent = `⏱ Qaror uchun ${left} soniya`;
+          if (left === 0) { mmStop(); load(); }
+        }
+      }, 1000);
+    }
+  };
+  root.innerHTML = '<div class="loading">Yuklanmoqda…</div>';
+  MM_CURRENT = id;
+  await load();
+}
+window.openMiniMatch = openMiniMatch;
+
+// Taklif tugmalari (bir marta, hujjat darajasida)
+document.addEventListener('click', async (e) => {
+  const acc = e.target.closest('#mmAccept');
+  const dec = e.target.closest('#mmDecline');
+  if (!acc && !dec) return;
+  try {
+    await api(`/mini-match/${MM_CURRENT}/${acc ? 'accept' : 'decline'}`, { method: 'POST', key: newKey() });
+  } catch (err) {
+    toast(err.message);
+  }
+  openMiniMatch(MM_CURRENT);
+});

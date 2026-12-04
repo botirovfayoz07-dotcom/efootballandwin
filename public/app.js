@@ -604,6 +604,11 @@ refreshMe()
   })
   .catch(() => {});
 
-go('profile').catch(() => {
-  view.innerHTML = '<div class="empty">🔒 Ruxsat yo\'q<br><small>Ilovani Telegram ichidan oching</small></div>';
+// Ishga tushirish: ?mm=ID bilan ochilsa — mini o'yin ekrani, aks holda profil (barcha skriptlar yuklangach)
+window.addEventListener('load', () => {
+  const mm = new URLSearchParams(location.search).get('mm');
+  const start = mm && window.openMiniMatch ? window.openMiniMatch(mm) : go('profile');
+  Promise.resolve(start).catch(() => {
+    view.innerHTML = '<div class="empty">🔒 Ruxsat yo\'q<br><small>Ilovani Telegram ichidan oching</small></div>';
+  });
 });

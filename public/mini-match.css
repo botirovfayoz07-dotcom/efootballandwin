@@ -1,0 +1,30 @@
+/* Mini futbol matchi ekrani */
+.mm-root { padding: 12px; }
+.mm-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 8px; }
+.mm-score { font-size: 28px; font-weight: 800; text-align: center; letter-spacing: 2px; }
+.mm-minute { text-align: center; opacity: .75; font-size: 13px; margin-bottom: 8px; }
+.mm-pitch { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden;
+  background: repeating-linear-gradient(180deg, #1d6b3a 0 10%, #237a43 10% 20%); border: 2px solid rgba(255,255,255,.35); }
+.mm-pitch::before { content: ""; position: absolute; left: 50%; top: 50%; width: 36%; aspect-ratio: 1; transform: translate(-50%,-50%);
+  border: 2px solid rgba(255,255,255,.35); border-radius: 50%; }
+.mm-pitch .mid-line { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: rgba(255,255,255,.35); }
+.mm-player { position: absolute; transform: translate(-50%,-50%); width: 58px; text-align: center; font-size: 10px; line-height: 1.2; }
+.mm-player .dot { width: 26px; height: 26px; margin: 0 auto 2px; border-radius: 50%; background: #f5c542; color: #222;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; }
+.mm-player.away .dot { background: #8ec5ff; }
+.mm-player.gk .dot { background: #e0533d; color: #fff; }
+.mm-player .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; text-shadow: 0 1px 2px #000; }
+.mm-player .en { height: 3px; background: rgba(255,255,255,.25); border-radius: 2px; margin-top: 2px; overflow: hidden; }
+.mm-player .en > i { display: block; height: 100%; background: #6be58a; }
+.mm-ball { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff;
+  transform: translate(-50%,-50%); transition: left .5s ease, top .5s ease; z-index: 3; }
+.mm-log { margin-top: 10px; max-height: 160px; overflow-y: auto; font-size: 13px; }
+.mm-log div { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+.mm-section { margin-top: 12px; }
+.mm-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mm-opt { padding: 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: transparent; color: inherit; text-align: left; font-size: 13px; }
+.mm-opt.sel { border-color: #f5c542; background: rgba(245,197,66,.15); }
+.mm-timer { text-align: center; font-size: 13px; color: #f5c542; margin: 6px 0; }
+.mm-btn { width: 100%; padding: 12px; border-radius: 12px; border: 0; background: #f5c542; color: #222; font-weight: 700; margin-top: 10px; }
+.mm-btn.alt { background: transparent; border: 1px solid #f5c542; color: #f5c542; }
+.mm-btn:disabled { opacity: .5; }

@@ -6,6 +6,13 @@
 //  - Extra vaqt va penaltilar admin sozlamasi bilan yoqiladi/o'chadi.
 
 const TACTICS = ['normal', 'attack', 'defense'];
+
+// O'yin to'xtaganda (stoppage) jarayonni to'xtatish signali. simulate() uni ushlab, holatni qaytaradi.
+class PauseSignal {
+  constructor(info) {
+    this.info = info;
+  }
+}
 const STAT_FALLBACK = (p, k) => (p.stats && Number.isFinite(p.stats[k]) ? p.stats[k] : p.rating);
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -28,6 +35,7 @@ function defaultSettings(s = {}) {
     extraMinutes: clamp(Math.floor(Number(s.extraMinutes) || 3), 1, 30),
     penaltiesEnabled: s.penaltiesEnabled !== false,
     maxSubs: clamp(Math.floor(Number(s.maxSubs) || 3), 0, 11),
+    decisionSeconds: clamp(Math.floor(Number(s.decisionSeconds) || 30), 10, 300), // to'xtashda qaror uchun vaqt
   };
 }
 
@@ -119,6 +127,28 @@ function applyStoppage(state, minute, plan, events) {
   }
 }
 
+// Har bir to'xtashda: avval pauza tekshiriladi (qaror berish uchun), keyin rejalashtirilgan zamena/tactika qo'llanadi.
+function stop(state, minute, kind, plan, events) {
+  const idx = state.stopIndex++;
+  if (state.stopAt !== undefined && idx === state.stopAt) {
+    throw new PauseSignal({ index: idx, minute, kind });
+  }
+  applyStoppage(state, minute, plan, events);
+}
+
+function stopOrPause(state, minute, kind, plan, events) {
+  try {
+    stop(state, minute, kind, plan, events);
+  } catch (e) {
+    if (e instanceof PauseSignal) {
+      e.info.events = events;
+      e.info.score = [...state.score];
+      e.info.teams = snapshot(state);
+    }
+    throw e;
+  }
+}
+
 function playMinutes(state, fromMinute, toMinute, plan, rnd, events, half) {
   for (let m = fromMinute; m < toMinute; m++) {
     const minute = m + 1;
@@ -146,10 +176,10 @@ function playMinutes(state, fromMinute, toMinute, plan, rnd, events, half) {
         }
       }
     }
-    if (scored) applyStoppage(state, minute, plan, events);
+    if (scored) stopOrPause(state, minute, 'goal', plan, events);
     if (half && minute === half) {
       events.push({ minute, type: 'halftime', score: [...state.score] });
-      applyStoppage(state, minute, plan, events);
+      stopOrPause(state, minute, 'halftime', plan, events);
     }
   }
 }
@@ -188,7 +218,27 @@ function takePenalties(state, rnd, events) {
  *   seed: number
  * }
  */
-function simulate(input) {
+function snapshot(state) {
+  return state.teams.map((t) => ({
+    name: t.name,
+    tactic: t.tactic,
+    subsMade: t.subsMade,
+    onField: [...t.onField.values()].map((e) => ({ id: e.p.id, name: e.p.name, position: e.p.position, energy: Math.round(e.energy) })),
+    bench: t.bench.map((p) => ({ id: p.id, name: p.name, position: p.position })),
+    used: [...t.used],
+  }));
+}
+
+function simulate(input, opts = {}) {
+  try {
+    return runMatch(input, opts);
+  } catch (e) {
+    if (!(e instanceof PauseSignal)) throw e;
+    return { paused: true, stoppage: e.info, events: e.info.events || [], score: e.info.score, teams: e.info.teams };
+  }
+}
+
+function runMatch(input, opts) {
   const settings = defaultSettings(input.settings);
   const rnd = mulberry32(Number(input.seed) || 1);
   const plan = {
@@ -199,9 +249,20 @@ function simulate(input) {
     settings,
     teams: [buildTeam(input.teams[0], 0), buildTeam(input.teams[1], 1)],
     score: [0, 0],
+    stopIndex: 0,
+    stopAt: opts.stopAt,
   };
   const events = [{ minute: 0, type: 'kickoff' }];
-  applyStoppage(state, 0, plan, events);
+  try {
+    stop(state, 0, 'kickoff', plan, events);
+  } catch (e) {
+    if (e instanceof PauseSignal) {
+      e.info.events = events;
+      e.info.score = [...state.score];
+      e.info.teams = snapshot(state);
+    }
+    throw e;
+  }
 
   const half = Math.floor(settings.matchMinutes / 2);
   playMinutes(state, 0, settings.matchMinutes, plan, rnd, events, half);
@@ -210,6 +271,7 @@ function simulate(input) {
   let decidedBy = 'regulation';
   if (state.score[0] === state.score[1] && settings.extraTimeEnabled) {
     events.push({ minute: settings.matchMinutes, type: 'extra_time_start' });
+    stopOrPause(state, settings.matchMinutes, 'extra_time', plan, events);
     const etHalf = settings.matchMinutes + Math.floor(settings.extraMinutes / 2);
     playMinutes(state, settings.matchMinutes, settings.matchMinutes + settings.extraMinutes, plan, rnd, events, etHalf);
     decidedBy = 'extra_time';
@@ -228,6 +290,7 @@ function simulate(input) {
     : null;
 
   return {
+    paused: false,
     events,
     score: state.score,
     penaltyScore: penaltyScore || null,
@@ -237,4 +300,4 @@ function simulate(input) {
   };
 }
 
-module.exports = { simulate, defaultSettings, mulberry32, TACTICS };
+module.exports = { simulate, defaultSettings, mulberry32, TACTICS, PauseSignal };

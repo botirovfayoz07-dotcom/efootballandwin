@@ -5,13 +5,13 @@ const escHtml = (s = '') => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', 
 const fmt = (n) => Number(n).toLocaleString('en-US').replace(/,/g, ' ');
 
 // Foydalanuvchiga botdan xabar. Xato bo'lsa ham admin amali buzilmaydi.
-async function notifyUser(userId, text) {
+async function notifyUser(userId, text, extra = {}) {
   try {
     const bot = getBot();
     if (!bot) return;
     const u = await User.findById(userId).select('telegramId').lean();
     if (!u?.telegramId) return;
-    await bot.telegram.sendMessage(u.telegramId, text, { parse_mode: 'HTML' });
+    await bot.telegram.sendMessage(u.telegramId, text, { parse_mode: 'HTML', ...extra });
   } catch (err) {
     // foydalanuvchi botni bloklagan bo'lishi mumkin
     console.error('Xabar yuborilmadi:', err.message);

@@ -13,6 +13,7 @@ const SECTIONS = {
   reset: 'Reset',
   rating: 'Reyting',
   subscription: 'Kanal obunasi',
+  miniMatch: 'Mini o\'yin',
 };
 
 const adminBody = () => document.getElementById('adminBody');
@@ -66,7 +67,7 @@ const ADMIN_GROUPS = [
   ['Shop', ['market', 'coins', 'payments', 'boosts']],
   ['News', ['news']],
   ['Taktics', ['formations', 'managers']],
-  ['Penalties', ['matches', 'penalty', 'rating']],
+  ['Penalties', ['matches', 'penalty', 'rating', 'miniMatch']],
   ['Kayfiyat', ['moods']],
   ['Bonuslar', ['referral', 'general']],
   ['Audit log', ['logs']],

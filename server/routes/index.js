@@ -13,6 +13,7 @@ const boostRoutes = require('./boost');
 const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
 const friendRoutes = require('./friends');
+const miniMatchRoutes = require('./miniMatch');
 const mediaRoutes = require('./media');
 const auditAdmin = require('../middleware/auditAdmin');
 const adminLogRoutes = require('./adminLogs');
@@ -28,6 +29,7 @@ router.use('/news', newsRoutes);
 router.use('/coins', coinRoutes);
 router.use('/match', matchRoutes);
 router.use('/friends', friendRoutes);
+router.use('/mini-match', miniMatchRoutes);
 router.use('/boost', boostRoutes);
 router.use('/admin', auditAdmin); // barcha admin o'zgartirishlari AdminLog ga yoziladi
 router.use('/admin', adminLogRoutes);

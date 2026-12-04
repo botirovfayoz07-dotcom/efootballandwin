@@ -18,6 +18,7 @@ const pointsService = require('../services/pointsService');
 const newsBroadcast = require('../services/newsBroadcastService');
 const catchNewsService = require('../services/catchNewsService');
 const subscriptionService = require('../services/subscriptionService');
+const miniMatchService = require('../services/miniMatchService');
 
 const notify = require('../services/notifyService');
 const { requireAuth, requireAdmin, idempotencyKey } = require('../middleware/auth');
@@ -37,6 +38,14 @@ router.get('/subscription-settings', asyncHandler(async (req, res) => {
 
 router.put('/subscription-settings', asyncHandler(async (req, res) => {
   res.json(await subscriptionService.saveSettings(req.body || {}));
+}));
+
+router.get('/mini-match-settings', asyncHandler(async (req, res) => {
+  res.json(await miniMatchService.getSettings());
+}));
+
+router.put('/mini-match-settings', asyncHandler(async (req, res) => {
+  res.json(await miniMatchService.saveSettings(req.body || {}));
 }));
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
