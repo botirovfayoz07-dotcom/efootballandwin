@@ -65,17 +65,20 @@ router.delete('/managers/:id', asyncHandler(async (req, res) => {
 const penaltyService = require('../services/penaltyService');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const ratingService = require('../services/ratingService');
+const rankingsRoute = require('./rankings');
 
 router.get('/rating-settings', asyncHandler(async (req, res) => {
-  res.json({ penaltyMatchLimit: await ratingService.getLimit() });
+  res.json(await ratingService.getSettings());
 }));
 
 router.put('/rating-settings', asyncHandler(async (req, res) => {
-  res.json(await ratingService.saveLimit(req.body || {}));
+  res.json(await ratingService.saveSettings(req.body || {}));
 }));
 
 router.post('/rating-reset', asyncHandler(async (req, res) => {
-  res.json(await ratingService.resetRating({ confirm: req.body?.confirm, keepBonus: !!req.body?.keepBonus }));
+  const out = await ratingService.resetRating({ confirm: req.body?.confirm, keepBonus: !!req.body?.keepBonus });
+  if (typeof rankingsRoute.invalidateCache === 'function') rankingsRoute.invalidateCache();
+  res.json(out);
 }));
 
 router.get('/penalty-settings', asyncHandler(async (req, res) => {

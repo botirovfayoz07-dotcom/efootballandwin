@@ -26,6 +26,8 @@ const miniMatchSchema = new Schema(
     liveState: { type: Schema.Types.Mixed, default: null }, // { score, stats, possessionTicks, teams, playerPerf, events, seq }
     result: { type: Schema.Types.Mixed, default: null }, // { score, winner, decidedBy, stats, events, scorers, mvp, reward }
     rewardGranted: { type: Boolean, default: false },
+    isRanked: { type: Boolean, default: false },
+    rankingApplied: { type: Boolean, default: false },
     tournamentMatch: { type: Schema.Types.ObjectId, ref: 'TournamentMatch', default: null, index: true },
     matchRules: { type: Schema.Types.Mixed, default: null },
     version: { type: Number, default: 0 },

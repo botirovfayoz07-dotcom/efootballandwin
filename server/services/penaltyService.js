@@ -621,10 +621,7 @@ async function finishMatch(m, winnerSide, forfeit, s) {
         { session }
       );
       if (!res.modifiedCount) return;
-      if (rated) {
-        await bumpStats(m.sides[winnerSide].user, 'win', s.winRankingPoints, session, limit);
-        await bumpStats(m.sides[1 - winnerSide].user, 'loss', s.lossRankingPoints, session, limit);
-      }
+      // Reyting endi Online Matchga bog'langan; penalti reyting ballariga ta'sir qilmaydi
     });
   } finally {
     await session.endSession();

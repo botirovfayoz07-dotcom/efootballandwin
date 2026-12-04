@@ -68,7 +68,7 @@ const ADMIN_GROUPS = [
   ['Shop', ['market', 'coins', 'payments', 'boosts']],
   ['News', ['news']],
   ['Taktics', ['formations', 'managers']],
-  ['Penalties', ['matches', 'penalty', 'rating', 'miniMatch']],
+  ['Online Match', ['miniMatch', 'rating']],
   ['Turnirlar', ['tournaments']],
   ['Kayfiyat', ['moods']],
   ['Bonuslar', ['referral', 'general']],

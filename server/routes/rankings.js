@@ -11,6 +11,10 @@ router.use(requireAuth);
 const CACHE_MS = 15 * 1000;
 let cache = { at: 0, top: null, loading: null };
 
+function invalidateCache() {
+  cache = { at: 0, top: null, loading: null };
+}
+
 async function loadTop() {
   if (cache.top && Date.now() - cache.at < CACHE_MS) return cache.top;
   if (!cache.loading) {
@@ -41,4 +45,5 @@ router.get('/', asyncHandler(async (req, res) => {
   );
 }));
 
+router.invalidateCache = invalidateCache;
 module.exports = router;

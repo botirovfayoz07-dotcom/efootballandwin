@@ -10,6 +10,8 @@ const { notifyUser } = require('./notifyService');
 const { notifyUsers } = require('../realtime/emitter');
 const presence = require('../realtime/presence');
 const { runIdempotent } = require('./idempotency');
+const ratingService = require('./ratingService');
+const { recalcUsers } = require('./pointsService');
 const { effectiveStats } = require('./playerStats');
 const { positionPenalty } = require('./formationLayout');
 const { mediaUrl } = require('./mediaService');
@@ -274,6 +276,57 @@ async function grantWinReward(matchId, doc) {
   return reward;
 }
 
+// Tasodifiy (navbat) Online Match tugaganda reyting ballari va limitini atomik qo'llash
+async function applyMatchRanking(doc) {
+  if (!doc || doc.status !== 'finished' || !doc.isRanked || doc.tournamentMatch) return null;
+  const claimed = await MiniMatch.findOneAndUpdate(
+    { _id: doc._id, status: 'finished', isRanked: true, rankingApplied: { $ne: true } },
+    { $set: { rankingApplied: true } },
+    { new: true }
+  ).lean();
+  if (!claimed) return null;
+
+  const rs = await ratingService.getSettings();
+  const limit = rs.matchLimit || 0;
+  const winner = doc.result?.winner;
+  const sides = [
+    { userId: doc.homeUser, side: 0 },
+    { userId: doc.awayUser, side: 1 },
+  ];
+
+  for (const { userId, side } of sides) {
+    const outcome = winner === null || winner === undefined ? 'draw' : winner === side ? 'win' : 'loss';
+    const pts = outcome === 'win' ? rs.winRankingPoints : outcome === 'draw' ? rs.drawRankingPoints : rs.lossRankingPoints;
+    const filter = { _id: userId };
+    if (limit > 0) filter.rankedMatchCount = { $not: { $gte: limit } };
+    const statField = outcome === 'win' ? 'matchStats.wins' : outcome === 'draw' ? 'matchStats.draws' : 'matchStats.losses';
+    await User.updateOne(filter, {
+      $inc: {
+        matchPoints: pts,
+        rankedMatchCount: 1,
+        'matchStats.played': 1,
+        [statField]: 1,
+      },
+    });
+  }
+  await recalcUsers([doc.homeUser, doc.awayUser]);
+  try {
+    const rankingsRoute = require('../routes/rankings');
+    if (typeof rankingsRoute.invalidateCache === 'function') rankingsRoute.invalidateCache();
+  } catch {}
+  return true;
+}
+
+async function onOnlineMatchFinished(doc) {
+  if (!doc) return;
+  const reward = await grantWinReward(doc._id, doc);
+  if (reward && doc.result) doc.result.reward = reward;
+  await applyMatchRanking(doc).catch((e) => console.error('applyMatchRanking:', e.message));
+  if (doc.tournamentMatch) {
+    require('./tournamentService').onMatchFinished(doc).catch((e) => console.error('tournament onMatchFinished:', e.message));
+  }
+}
+
 // Vaqt bo'yicha state ni sinxronlash (advanceMatchDoc va substitute uchun umumiy yordamchi)
 function syncStateToClock(state, clock, seed, matchRules = null) {
   let changed = false;
@@ -378,11 +431,7 @@ async function advanceMatchDoc(matchId) {
 
     if (nextStatus === 'finished') {
       unregisterActive(matchId);
-      const reward = await grantWinReward(doc._id, updated);
-      if (reward && updated.result) updated.result.reward = reward;
-      if (updated.tournamentMatch) {
-        require('./tournamentService').onMatchFinished(updated).catch((e) => console.error('tournament onMatchFinished:', e.message));
-      }
+      await onOnlineMatchFinished(updated);
     } else {
       const meta = activeMatches.get(String(matchId));
       if (meta) {
@@ -585,7 +634,7 @@ async function onlineJoin(userId) {
 
   let doc = null;
   try {
-    doc = await MiniMatch.create({ homeUser: opponentEntry.userId, awayUser: userId, status: 'invited' });
+    doc = await MiniMatch.create({ homeUser: opponentEntry.userId, awayUser: userId, status: 'invited', isRanked: true });
     const matchId = await beginMatch(doc.toObject());
     await MiniQueue.create({ userId: opponentEntry.userId, matchId });
     presence.setSearching(opponentEntry.userId, false);
@@ -669,10 +718,7 @@ async function substitute(matchId, userId, body = {}, idempotencyKey = '') {
       ).lean();
       if (finished) {
         unregisterActive(matchId);
-        await grantWinReward(doc._id, finished);
-        if (finished.tournamentMatch) {
-          require('./tournamentService').onMatchFinished(finished).catch((e) => console.error('tournament onMatchFinished:', e.message));
-        }
+        await onOnlineMatchFinished(finished);
         emitMatchUpdate(finished);
       }
       throw new AppError(400, "O'yin yakunlanmoqda, zamena mumkin emas");
