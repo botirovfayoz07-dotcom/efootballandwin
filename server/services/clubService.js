@@ -7,9 +7,14 @@ const { AppError } = require('../errors');
 const { serializePlayer, serializeClub } = require('./serializers');
 
 const MAX_LINEUP = 11;
-// Asosiy tarkib: kamida 6 ta, ko'pi bilan 11 ta o'yinchi. Darvozabon (GK) majburiy. Shu tarkib bilan penaltida o'ynash mumkin.
+// Asosiy tarkib: kamida 6 ta, ko'pi bilan 11 ta o'yinchi. Darvozabon (GK) majburiy.
 const MIN_LINEUP = 6;
 const FORMATION_RE = /^[2-5](-[1-5]){2,3}$/;
+
+// Ismi bir xil kartalarni (masalan, Standard + Selection) aniqlash uchun nomni normallashtirish
+function normalizePlayerName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 
 // Asosiy tarkib to'g'ri: kamida MIN_LINEUP ta o'yinchi, o'rinlar 0–10 oralig'ida takrorsiz va darvozabon (slot 0) bor.
 // Bir o'yinchi (ownedId) ikki o'rinda bo'lmaydi. Match boshlanishidan oldin ham shu tekshiruv ishlaydi.
@@ -90,8 +95,21 @@ async function setLineup(userId, entries, formation) {
   }
   if (!slots.includes(0)) throw new AppError(400, "Darvozabon (GK) o'rni majburiy");
 
-  const owned = await OwnedPlayer.countDocuments({ _id: { $in: ownedIds }, owner: userId });
-  if (owned !== entries.length) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
+  const ownedDocs = await OwnedPlayer.find({ _id: { $in: ownedIds }, owner: userId })
+    .populate('player', 'name')
+    .lean();
+  if (ownedDocs.length !== entries.length) throw new AppError(403, "Faqat o'zingizga tegishli o'yinchilarni tanlang");
+
+  // Bir futbolchining ikki xil kartasi (masalan, Selection va Standart) bitta Game Planda bo'lmasligi kerak
+  const seenNames = new Set();
+  for (const o of ownedDocs) {
+    const key = normalizePlayerName(o.player?.name);
+    if (!key) continue;
+    if (seenNames.has(key)) {
+      throw new AppError(400, `Ismi bir xil bo'lgan futbolchilar bitta tarkibda bo'lishi mumkin emas: ${o.player.name}`);
+    }
+    seenNames.add(key);
+  }
 
   // Faol match davomida tarkib o'zgarishi match snapshotiga ta'sir qilmaydi (match tuzilganda nusxa olinadi)
 
@@ -117,5 +135,5 @@ async function renameClub(userId, name) {
 
 module.exports = {
   listOwned, getClub, setLineup, setManager, renameClub,
-  lineupIsValid, LINEUP_SIZE: MAX_LINEUP, MIN_LINEUP,
+  lineupIsValid, normalizePlayerName, LINEUP_SIZE: MAX_LINEUP, MIN_LINEUP,
 };

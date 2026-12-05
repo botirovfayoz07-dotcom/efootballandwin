@@ -1,5 +1,6 @@
 const Formation = require('../models/Formation');
 const Manager = require('../models/Manager');
+const { positionCodes } = require('./formationLayout');
 
 // Birinchi ishga tushirishda standart taktikalar (admin keyin o'zgartiradi)
 const DEFAULT_FORMATIONS = [
@@ -26,7 +27,13 @@ async function listOptions() {
   ]);
 
   return {
-    formations: formations.map((f) => ({ id: String(f._id), key: f.key, name: f.name, imageUrl: f.imageUrl })),
+    formations: formations.map((f) => ({
+      id: String(f._id),
+      key: f.key,
+      name: f.name,
+      imageUrl: f.imageUrl,
+      slots: positionCodes(f.key, f.slots),
+    })),
     managers: managers.map((m) => ({
       id: String(m._id),
       name: m.name,

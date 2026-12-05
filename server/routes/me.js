@@ -10,6 +10,7 @@ const { asyncHandler } = require('../utils/asyncHandler');
 const { serializeUser, serializePlayer, serializeClub } = require('../services/serializers');
 const { getProfilePhoto } = require('../services/telegramService');
 const { LINEUP_SIZE, lineupIsValid } = require('../services/clubService');
+const { positionCodes } = require('../services/formationLayout');
 
 const router = express.Router();
 
@@ -71,7 +72,7 @@ router.get('/users/:userId/game-plan', requireAuth, asyncHandler(async (req, res
 
   const formationKey = user.formation || '4-3-3';
   const [formationDoc, ownedDocs] = await Promise.all([
-    Formation.findOne({ key: formationKey }).select('key name imageUrl').lean(),
+    Formation.findOne({ key: formationKey }).select('key name imageUrl slots').lean(),
     OwnedPlayer.find({ owner: user._id }).populate('player').lean(),
   ]);
 
@@ -130,7 +131,12 @@ router.get('/users/:userId/game-plan', requireAuth, asyncHandler(async (req, res
     club: serializeClub(user),
     points: user.points || 0,
     formation: formationKey,
-    tactic: formationDoc ? { key: formationDoc.key, name: formationDoc.name, imageUrl: formationDoc.imageUrl || '' } : { key: formationKey, name: formationKey, imageUrl: '' },
+    tactic: {
+      key: formationDoc?.key || formationKey,
+      name: formationDoc?.name || formationKey,
+      imageUrl: formationDoc?.imageUrl || '',
+      slots: positionCodes(formationKey, formationDoc?.slots),
+    },
     manager: mgr,
     starters,
     bench,

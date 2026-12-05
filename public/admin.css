@@ -63,3 +63,13 @@
 .card-no { font-size: 17px; letter-spacing: 1px; color: var(--gold-2); }
 .pay-box .amount { color: var(--gold); }
 .catch-box{margin-bottom:16px}
+
+/* Taktika o'rinlarini sozlash oynasi */
+.slot-config-wrap { background: rgba(11, 70, 32, .35); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.slot-config-line { display: flex; flex-direction: column; gap: 4px; }
+.slot-config-line small { font-size: 11px; color: var(--gold-2); font-weight: 700; text-align: center; }
+.slot-config-row { display: flex; gap: 6px; justify-content: center; flex-wrap: nowrap; }
+.slot-config-cell { flex: 1; min-width: 0; max-width: 82px; }
+.slot-config-cell select { width: 100%; background: rgba(0, 0, 0, .55); border: 1px solid rgba(245, 197, 66, .4); color: var(--text); border-radius: 8px; padding: 6px 4px; font-size: 12px; font-weight: 700; text-align: center; font-family: inherit; }
+.slot-config-cell select option { background: #0b2414; }
+.slot-config-gk { background: rgba(0, 0, 0, .4); border: 1px dashed var(--line); border-radius: 8px; padding: 5px 12px; font-size: 12px; font-weight: 700; color: var(--muted); }

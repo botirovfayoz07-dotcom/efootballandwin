@@ -5,6 +5,7 @@ const User = require('../models/User');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
+const { positionCodes, validateFormationSlots } = require('../services/formationLayout');
 
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
@@ -13,20 +14,53 @@ const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== und
 
 /* ----- Taktikalar (Formation) ----- */
 router.get('/formations', asyncHandler(async (req, res) => {
-  res.json(await Formation.find().sort({ points: -1 }).lean());
+  const list = await Formation.find().sort({ key: 1 }).lean();
+  res.json(list.map((f) => ({ ...f, slots: positionCodes(f.key, f.slots) })));
 }));
 
 router.post('/formations', asyncHandler(async (req, res) => {
-  const f = await Formation.create(pick(req.body, ['key', 'name', 'imageUrl', 'isActive']));
-  res.status(201).json(f);
+  const key = String(req.body?.key || '').trim();
+  const name = String(req.body?.name || '').trim();
+  if (name.length < 1 || name.length > 40) throw new AppError(400, "Nomi 1–40 belgi bo'lsin");
+  const slots = validateFormationSlots(key, req.body?.slots);
+  try {
+    const f = await Formation.create({
+      ...pick(req.body, ['imageUrl', 'isActive']),
+      key,
+      name,
+      slots,
+    });
+    res.status(201).json(f);
+  } catch (err) {
+    if (err.code === 11000) throw new AppError(409, 'Bu sxema allaqachon bor');
+    throw err;
+  }
 }));
 
 router.put('/formations/:id', asyncHandler(async (req, res) => {
   const f = await Formation.findById(req.params.id);
   if (!f) throw new AppError(404, 'Taktika topilmadi');
-  Object.assign(f, pick(req.body, ['key', 'name', 'imageUrl', 'isActive']));
-  await f.save();
-  res.json(f);
+  const nextKey = req.body?.key !== undefined ? String(req.body.key || '').trim() : f.key;
+  if (req.body?.name !== undefined) {
+    const name = String(req.body.name || '').trim();
+    if (name.length < 1 || name.length > 40) throw new AppError(400, "Nomi 1–40 belgi bo'lsin");
+    f.name = name;
+  }
+  const keyChanged = nextKey !== f.key;
+  f.key = nextKey;
+  if (req.body?.slots !== undefined) {
+    f.slots = validateFormationSlots(nextKey, req.body.slots);
+  } else if (keyChanged) {
+    f.slots = validateFormationSlots(nextKey, null);
+  }
+  Object.assign(f, pick(req.body, ['imageUrl', 'isActive']));
+  try {
+    await f.save();
+    res.json(f);
+  } catch (err) {
+    if (err.code === 11000) throw new AppError(409, 'Bu sxema allaqachon bor');
+    throw err;
+  }
 }));
 
 router.delete('/formations/:id', asyncHandler(async (req, res) => {

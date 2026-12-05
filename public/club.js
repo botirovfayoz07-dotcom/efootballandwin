@@ -21,12 +21,18 @@ const canonicalPos = (pos) => {
 function slotPenalty(playerPos, slotRole, slotCode) {
   const p = canonicalPos(playerPos);
   const pRole = ROLE_OF[p] || ROLE_OF[playerPos];
-  if (!pRole || !slotRole) return 0;
-  if (pRole === 'GK' || slotRole === 'GK') return pRole === slotRole ? 0 : 10;
-  if (slotCode && p === canonicalPos(slotCode)) return 0;
-  if (pRole === slotRole) return 2;
+  const sCanon = canonicalPos(slotCode);
+  const sGroup = ROLE_OF[sCanon] || ROLE_OF[slotCode] || slotRole;
+  if (!pRole || !sGroup) return 0;
+  if (pRole === 'GK' || sGroup === 'GK') return pRole === sGroup ? 0 : 10;
+  if (slotCode && p === sCanon) return 0;
+  if (pRole === sGroup) return 2;
   return 5;
 }
+function playerNameKey(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+const PUBLIC_FORMATION_SLOTS = {};
 let MIN_LINEUP = 6; // serverdagi qiymat bilan /club javobidan yangilanadi
 
 // Formatsiya bo'yicha o'rinlar: 0 — darvozabon, keyin orqadan oldinga
@@ -112,7 +118,14 @@ async function renderClub() {
 }
 
 // Formatsiya bo'yicha pozitsiya kodlari (GK, LB, CB, RB, DMF, CMF, AMF, LMF, RMF, LWF, CF, RWF …)
-function positionCodes(formation) {
+function positionCodes(formation, customSlots = null) {
+  const explicit = Array.isArray(customSlots) && customSlots.length === 11
+    ? customSlots
+    : (typeof CLUB !== 'undefined' && CLUB?.options?.formations?.find((x) => x.key === formation)?.slots)
+      || (typeof PUBLIC_FORMATION_SLOTS !== 'undefined' && PUBLIC_FORMATION_SLOTS[formation]);
+  if (Array.isArray(explicit) && explicit.length === 11) {
+    return explicit.map((c) => canonicalPos(c));
+  }
   const rows = String(formation || '4-3-3').split('-').map(Number);
   const codes = ['GK'];
   rows.forEach((n, r) => {
@@ -166,10 +179,23 @@ function lineupStatus() {
   return { filled, ready: filled >= MIN_LINEUP && !!slots[0], hint };
 }
 
+function starterHasSameName(ownedId, excludeSlot = -1) {
+  const target = CLUB.byId[ownedId];
+  const key = playerNameKey(target?.player?.name);
+  if (!key) return false;
+  return CLUB.slots.some((id, idx) => {
+    if (!id || idx === excludeSlot || id === ownedId) return false;
+    return playerNameKey(CLUB.byId[id]?.player?.name) === key;
+  });
+}
+
 function paintClub() {
   const { data, byId, options, formation, slots } = CLUB;
   const layout = slotsFor(formation);
   const used = new Set(slots.filter(Boolean));
+  const starterNames = new Set(
+    slots.filter(Boolean).map((id) => playerNameKey(byId[id]?.player?.name)).filter(Boolean)
+  );
   const bench = data.players.filter((o) => !used.has(o.ownedId));
   const st = lineupStatus();
 
@@ -210,7 +236,12 @@ function paintClub() {
 
     <h3 class="section-title">Zaxira (${bench.length}) — bosib o'ringa qo'ying</h3>
     <div class="grid">
-      ${bench.map((o) => `<div class="pick" data-club="bench" data-id="${o.ownedId}">${miniCard(o.player)}</div>`).join('')
+      ${bench.map((o) => {
+        const dup = starterNames.has(playerNameKey(o.player.name));
+        return `<div class="pick ${dup ? 'dup-off' : ''}" data-club="bench" data-id="${o.ownedId}" style="${dup ? 'opacity:.5' : ''}">
+          ${miniCard(o.player)}${dup ? '<small style="color:var(--muted)">Tarkibda bor</small>' : ''}
+        </div>`;
+      }).join('')
         || '<div class="empty" style="grid-column:1/-1">Zaxirada o\'yinchi yo\'q. Box Draw dan pack oching.</div>'}
     </div>`);
 
@@ -270,7 +301,12 @@ function openSlotSheet(i) {
   const used = new Set(CLUB.slots.filter(Boolean));
   const bench = CLUB.data.players
     .filter((o) => !used.has(o.ownedId))
-    .sort((a, b) => slotPenalty(a.player.position, role, code) - slotPenalty(b.player.position, role, code));
+    .sort((a, b) => {
+      const da = starterHasSameName(a.ownedId, i) ? 1 : 0;
+      const db = starterHasSameName(b.ownedId, i) ? 1 : 0;
+      if (da !== db) return da - db;
+      return slotPenalty(a.player.position, role, code) - slotPenalty(b.player.position, role, code);
+    });
 
   openSheet(`
     <h3>${code} (${ROLE_LABEL[role]}) o'rni</h3>
@@ -278,16 +314,20 @@ function openSlotSheet(i) {
     <div class="muted" style="margin-bottom:8px;font-size:12px">Aynan mos: 0 | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
     <div class="grid">
       ${bench.map((o) => {
+        const dup = starterHasSameName(o.ownedId, i);
         const pen = slotPenalty(o.player.position, role, code);
         return `
-        <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}">
-          ${miniCard(o.player)}${pen ? `<small style="color:#e0533d">−${pen}</small>` : ''}
+        <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}" style="${dup ? 'opacity:.45' : ''}">
+          ${miniCard(o.player)}${dup ? '<small style="color:var(--muted)">Tarkibda bor</small>' : (pen ? `<small style="color:#e0533d">−${pen}</small>` : '')}
         </div>`;
       }).join('') || '<div class="muted">Zaxirada o\'yinchi yo\'q</div>'}
     </div>`);
 }
 
 function placeAt(i, ownedId) {
+  if (starterHasSameName(ownedId, i)) {
+    return toast("Ismi bir xil bo'lgan futbolchilar bitta tarkibda bo'lishi mumkin emas");
+  }
   CLUB.slots = CLUB.slots.map((id) => (id === ownedId ? null : id));
   CLUB.slots[i] = ownedId;
   closeSheet();
@@ -296,6 +336,9 @@ function placeAt(i, ownedId) {
 }
 
 function benchQuickPlace(ownedId) {
+  if (starterHasSameName(ownedId, -1)) {
+    return toast("Ismi bir xil bo'lgan futbolchilar bitta tarkibda bo'lishi mumkin emas");
+  }
   const pos = CLUB.byId[ownedId].player.position;
   const layout = slotsFor(CLUB.formation);
   const codes = positionCodes(CLUB.formation);
@@ -352,12 +395,12 @@ document.addEventListener('click', async (e) => {
 });
 
 /* ---------- Boshqa foydalanuvchining Game Plan sahifasi (FAQAT KO'RISH REJIMI, reytingsiz) ---------- */
-function roSlotCard(s, item) {
+function roSlotCard(s, item, code) {
   const style = `left:${s.x}%;top:${s.y}%`;
   if (!item || !item.player) {
     return `<div class="slot-pos ro-slot" style="${style}">
       <span class="slot-empty">—</span>
-      <span class="slot-role">${esc(ROLE_LABEL[s.role] || s.role)}</span>
+      <span class="slot-role">${esc(code || ROLE_LABEL[s.role] || s.role)}</span>
     </div>`;
   }
   const p = item.player;
@@ -399,9 +442,11 @@ async function renderPublicGamePlan(userId, backTab = 'rankings') {
 
   const formation = gp.formation || '4-3-3';
   const layout = slotsFor(formation);
-  const bySlot = new Map((gp.starters || []).map((s) => [s.slot, s]));
   const mgr = gp.manager;
   const tac = gp.tactic;
+  if (Array.isArray(tac?.slots) && tac.slots.length === 11) PUBLIC_FORMATION_SLOTS[formation] = tac.slots;
+  const codes = positionCodes(formation, tac?.slots);
+  const bySlot = new Map((gp.starters || []).map((s) => [s.slot, s]));
 
   const backAttr = backTab === 'tournament' && typeof TR !== 'undefined' && TR.id
     ? `data-tr="open" data-id="${esc(TR.id)}"`
@@ -450,7 +495,7 @@ async function renderPublicGamePlan(userId, backTab = 'rankings') {
       <div class="pitch">
         <div class="box top"></div>
         <div class="box bottom"></div>
-        ${layout.map((s, i) => roSlotCard(s, bySlot.get(i))).join('')}
+        ${layout.map((s, i) => roSlotCard(s, bySlot.get(i), codes[i])).join('')}
       </div>
     </div>
 

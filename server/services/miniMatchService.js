@@ -3,6 +3,7 @@ const MiniMatch = require('../models/MiniMatch');
 const MiniQueue = require('../models/MiniMatchQueue');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
+const Formation = require('../models/Formation');
 const Friendship = require('../models/Friendship');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
@@ -14,6 +15,7 @@ const ratingService = require('./ratingService');
 const { recalcUsers } = require('./pointsService');
 const { effectiveStats } = require('./playerStats');
 const { positionPenalty } = require('./formationLayout');
+const { normalizePlayerName } = require('./clubService');
 const { mediaUrl } = require('./mediaService');
 const {
   defaultSettings,
@@ -142,14 +144,18 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
   }
   const formation = user.formation || '4-3-3';
   const lineupIds = lineup.map((e) => e.owned);
-  const [starterDocs, benchDocs] = await Promise.all([
+  const [starterDocs, rawBenchDocs, formationDoc] = await Promise.all([
     OwnedPlayer.find({ _id: { $in: lineupIds }, owner: userId }).populate('player').lean(),
-    OwnedPlayer.find({ owner: userId, _id: { $nin: lineupIds } }).sort({ createdAt: -1 }).limit(BENCH_SIZE).populate('player').lean(),
+    OwnedPlayer.find({ owner: userId, _id: { $nin: lineupIds } }).sort({ createdAt: -1 }).limit(BENCH_SIZE * 3).populate('player').lean(),
+    typeof Formation?.findOne === 'function'
+      ? Formation.findOne({ key: formation }).select('slots').lean()
+      : Promise.resolve(null),
   ]);
+  const customSlots = Array.isArray(formationDoc?.slots) && formationDoc.slots.length === LINEUP_SIZE ? formationDoc.slots : null;
   const byId = new Map(starterDocs.filter((o) => o.player).map((o) => [String(o._id), o]));
   const toPlayer = (o, slot = null) => {
     const baseRating = (o.player?.rating || 70) + (o.ratingBonus || 0);
-    const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot) : 0;
+    const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot, customSlots) : 0;
     const effRating = Math.max(30, baseRating - pen);
     const stats = effectiveStats(o.player, o.ratingBonus || 0, pen);
     return {
@@ -163,12 +169,26 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
       slot,
     };
   };
+  const usedNames = new Set();
   const starters = lineup.map((e) => {
     const o = byId.get(String(e.owned));
     if (!o) throw new AppError(400, "Tarkibda noma'lum o'yinchi bor, tarkibni qayta saqlang");
+    const nKey = normalizePlayerName(o.player?.name);
+    if (nKey) {
+      if (usedNames.has(nKey)) throw new AppError(400, "Tarkibda ismi bir xil futbolchilar bor, Game Plan ni qayta saqlang");
+      usedNames.add(nKey);
+    }
     return toPlayer(o, e.slot);
   });
-  const bench = benchDocs.filter((o) => o.player).map((o) => toPlayer(o, null));
+  const bench = [];
+  for (const o of rawBenchDocs) {
+    if (!o.player) continue;
+    const nKey = normalizePlayerName(o.player.name);
+    if (nKey && usedNames.has(nKey)) continue;
+    if (nKey) usedNames.add(nKey);
+    bench.push(toPlayer(o, null));
+    if (bench.length >= BENCH_SIZE) break;
+  }
   return {
     userId: String(userId),
     name: user.club?.name || 'Klub',

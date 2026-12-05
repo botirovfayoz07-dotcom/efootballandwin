@@ -76,30 +76,120 @@ function rowCard(title, sub, actions, off = false) {
   </div>`;
 }
 
-/* ---------- Taktikalar (ball yo'q) ---------- */
+/* ---------- Taktikalar va o'rinlar sozlamasi ---------- */
+const LINE_POS_OPTIONS = {
+  DEF: ['LB', 'CB', 'RB'],
+  MID: ['LMF', 'DMF', 'CMF', 'AMF', 'RMF'],
+  FWD: ['LWF', 'CF', 'SS', 'RWF'],
+};
+const ALL_OUTFIELD_POS = ['LWF', 'CF', 'SS', 'RWF', 'AMF', 'LMF', 'CMF', 'RMF', 'DMF', 'LB', 'CB', 'RB'];
+
+function defaultFormationSlots(key) {
+  if (!/^[2-5](-[1-5]){2,3}$/.test(String(key || ''))) return null;
+  const rows = key.split('-').map(Number);
+  if (rows.reduce((a, b) => a + b, 0) !== 10) return null;
+  const codes = ['GK'];
+  rows.forEach((n, r) => {
+    const first = r === 0;
+    const last = r === rows.length - 1;
+    const isFourRow = rows.length >= 4;
+    for (let i = 0; i < n; i++) {
+      let c;
+      if (first) c = n === 1 ? 'CB' : i === 0 ? 'LB' : i === n - 1 ? 'RB' : 'CB';
+      else if (last) c = n <= 2 ? 'CF' : i === 0 ? 'LWF' : i === n - 1 ? 'RWF' : 'CF';
+      else if (isFourRow && r === 1) c = n <= 2 ? 'DMF' : i === 0 ? 'LMF' : i === n - 1 ? 'RMF' : 'DMF';
+      else if (isFourRow && r === rows.length - 2) c = n === 1 ? 'AMF' : n === 2 ? 'AMF' : i === 0 ? 'LMF' : i === n - 1 ? 'RMF' : 'AMF';
+      else c = n === 1 ? 'DMF' : n === 2 ? 'CMF' : i === 0 ? 'LMF' : i === n - 1 ? 'RMF' : 'CMF';
+      codes.push(c);
+    }
+  });
+  return codes;
+}
+
+function renderSlotConfigHtml(key, existingSlots = null) {
+  const cleanKey = String(key || '').trim();
+  const def = defaultFormationSlots(cleanKey);
+  if (!def) {
+    return '<div class="muted" style="font-size:12px">Sxema masalan <b>4-3-3</b> yoki <b>4-2-3-1</b> ko‘rinishida va maydon o‘yinchilari jami <b>10</b> ta bo‘lsin.</div>';
+  }
+  const rows = cleanKey.split('-').map(Number);
+  const current = Array.isArray(existingSlots) && existingSlots.length === 11 ? existingSlots : def;
+
+  // Har bir chiziqning slot indekslari (1..10): rows[0]=Himoya ... rows[last]=Hujum
+  const lineBlocks = [];
+  let cursor = 1;
+  rows.forEach((count, r) => {
+    const group = r === 0 ? 'DEF' : r === rows.length - 1 ? 'FWD' : 'MID';
+    const label = r === 0 ? `Himoya (${count})` : r === rows.length - 1 ? `Hujum (${count})` : (rows.length >= 4 && r === 1 ? `Tayanch yarim himoya (${count})` : `Yarim himoya (${count})`);
+    const cells = [];
+    for (let i = 0; i < count; i++) {
+      const slotIdx = cursor++;
+      const valNow = current[slotIdx] || def[slotIdx];
+      const preferred = LINE_POS_OPTIONS[group] || ALL_OUTFIELD_POS;
+      const opts = [...preferred, ...ALL_OUTFIELD_POS.filter((p) => !preferred.includes(p))];
+      cells.push(`
+        <div class="slot-config-cell">
+          <select data-slot-idx="${slotIdx}">
+            ${opts.map((p) => `<option value="${p}" ${p === valNow ? 'selected' : ''}>${p}</option>`).join('')}
+          </select>
+        </div>`);
+    }
+    lineBlocks.push({ label, cells: cells.join('') });
+  });
+
+  // Maydon ko'rinishida: tepada Hujum, o'rtada Yarim himoya, pastda Himoya va GK
+  const topDown = [...lineBlocks].reverse();
+  return `
+    <div class="slot-config-wrap">
+      <div class="muted" style="font-size:12px;margin-bottom:6px">Har bir chiziqdagi joy pozitsiyasini chapdan o‘ngga tanlang:</div>
+      ${topDown.map((b) => `
+        <div class="slot-config-line">
+          <small>${b.label}</small>
+          <div class="slot-config-row">${b.cells}</div>
+        </div>`).join('')}
+      <div class="slot-config-line">
+        <small>Darvozabon</small>
+        <div class="slot-config-row"><div class="slot-config-gk">GK (doimiy)</div></div>
+      </div>
+    </div>`;
+}
+
 async function secFormations() {
   const list = await api('/admin/formations');
   ADMIN.data.formations = list;
   adminBody().innerHTML = `
     <div class="toolbar"><button class="btn small" data-admin="formationNew">+ Yangi taktika</button></div>
-    <div class="list">${list.map((f) => rowCard(
-      `${f.name} (${f.key})`,
-      f.isActive ? 'faol' : 'nofaol',
-      `<button class="icon-btn sm" data-admin="formationEdit" data-id="${f._id}">✏️</button>
-       <button class="icon-btn sm" data-admin="formationDelete" data-id="${f._id}">🗑️</button>`,
-      !f.isActive)).join('') || '<div class="empty">Taktika yo\'q</div>'}</div>`;
+    <div class="list">${list.map((f) => {
+      const slotsTxt = Array.isArray(f.slots) && f.slots.length === 11 ? ` · ${f.slots.slice(1).join('-')}` : '';
+      return rowCard(
+        `${f.name} (${f.key})`,
+        `${f.isActive ? 'faol' : 'nofaol'}${slotsTxt}`,
+        `<button class="icon-btn sm" data-admin="formationEdit" data-id="${f._id}">✏️</button>
+         <button class="icon-btn sm" data-admin="formationDelete" data-id="${f._id}">🗑️</button>`,
+        !f.isActive);
+    }).join('') || '<div class="empty">Taktika yo\'q</div>'}</div>`;
 }
 
 function formationForm(f = {}) {
+  const initKey = f.key || '4-3-3';
   openSheet(`
     <h3>${f._id ? 'Taktikani tahrirlash' : 'Yangi taktika'}</h3>
     <form class="admin-form" data-admin-form="formation" data-id="${f._id || ''}">
-      ${field('key', 'Sxema (masalan 4-3-3)', f.key)}
-      ${field('name', 'Nomi', f.name)}
+      ${field('key', 'Sxema (masalan 4-3-3 yoki 4-2-3-1)', initKey)}
+      ${field('name', 'Nomi', f.name || '')}
+      <div id="formationSlotsBox">${renderSlotConfigHtml(initKey, f.slots)}</div>
       ${imageField('imageUrl', 'Rasm', f.imageUrl)}
       ${check('isActive', 'Faol', f._id ? f.isActive : true)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
+  const keyInput = document.querySelector('#sheet form[data-admin-form="formation"] input[name="key"]');
+  const box = document.getElementById('formationSlotsBox');
+  if (keyInput && box) {
+    keyInput.addEventListener('input', () => {
+      const nextKey = keyInput.value.trim();
+      box.innerHTML = renderSlotConfigHtml(nextKey, nextKey === f.key ? f.slots : null);
+    });
+  }
 }
 
 /* ---------- Murabbiylar (uslub bonusi yo'q) ---------- */
@@ -157,6 +247,10 @@ Object.assign(ACTIONS, {
 Object.assign(FORMS, {
   async formation(form, id) {
     const body = readForm(form);
+    const selects = [...form.querySelectorAll('[data-slot-idx]')].sort((a, b) => Number(a.dataset.slotIdx) - Number(b.dataset.slotIdx));
+    if (selects.length === 10) {
+      body.slots = ['GK', ...selects.map((s) => s.value)];
+    }
     if (id) await api(`/admin/formations/${id}`, { method: 'PUT', body });
     else await api('/admin/formations', { method: 'POST', body });
     toast('Taktika saqlandi ✅');

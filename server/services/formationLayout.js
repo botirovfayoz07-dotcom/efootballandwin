@@ -1,6 +1,9 @@
 // Formatsiya bo'yicha o'rinlar joylashuvi (frontend club.js bilan bir xil mantiq).
 // Slot 0 — darvozabon, keyin orqadan oldinga.
-const { ROLE: POSITION_ROLE } = require('../utils/positions');
+const { POSITIONS, ROLE: POSITION_ROLE } = require('../utils/positions');
+const { AppError } = require('../errors');
+const FORMATION_KEY_RE = /^[2-5](-[1-5]){2,3}$/;
+const OUTFIELD_POSITIONS = new Set(POSITIONS.filter((p) => p !== 'GK'));
 
 const SAME_GROUP_PENALTY = 2;  // bir chiziq ichida boshqa pozitsiya (masalan RMF -> CMF)
 const CROSS_GROUP_PENALTY = 5; // boshqa chiziqqa o'tsa (masalan RMF -> CF yoki CB)
@@ -28,7 +31,7 @@ function canonicalPos(pos) {
   return CANONICAL_POS[key] || key;
 }
 
-function positionCodes(formation) {
+function defaultPositionCodes(formation) {
   const rows = String(formation || '4-3-3').split('-').map(Number);
   const codes = ['GK'];
   rows.forEach((n, r) => {
@@ -54,10 +57,43 @@ function positionCodes(formation) {
   return codes;
 }
 
-function slotsFor(formation) {
+function positionCodes(formation, customSlots = null) {
+  if (Array.isArray(customSlots) && customSlots.length === 11) {
+    return customSlots.map((c) => canonicalPos(c));
+  }
+  return defaultPositionCodes(formation);
+}
+
+function validateFormationSlots(key, slots) {
+  if (!FORMATION_KEY_RE.test(String(key || ''))) {
+    throw new AppError(400, "Sxema noto'g'ri (masalan: 4-3-3 yoki 4-2-3-1)");
+  }
+  const outfield = String(key).split('-').map(Number).reduce((a, b) => a + b, 0);
+  if (outfield !== 10) {
+    throw new AppError(400, "Sxema jami 10 ta maydon o'yinchisidan iborat bo'lishi kerak");
+  }
+  if (!slots || (Array.isArray(slots) && slots.length === 0)) {
+    return defaultPositionCodes(key);
+  }
+  if (!Array.isArray(slots) || slots.length !== 11) {
+    throw new AppError(400, "Taktika o'rinlari ro'yxati 11 ta bo'lishi kerak");
+  }
+  const normalized = slots.map((s) => canonicalPos(s));
+  if (normalized[0] !== 'GK') {
+    throw new AppError(400, "1-o'rin doim darvozabon (GK) bo'lishi kerak");
+  }
+  for (let i = 1; i < 11; i++) {
+    if (!OUTFIELD_POSITIONS.has(normalized[i])) {
+      throw new AppError(400, `${i + 1}-o'rin uchun noto'g'ri pozitsiya: ${slots[i]}`);
+    }
+  }
+  return normalized;
+}
+
+function slotsFor(formation, customSlots = null) {
   const rows = String(formation || '4-3-3').split('-').map(Number);
-  const codes = positionCodes(formation);
-  const slots = [{ role: 'GK', code: 'GK', x: 50, y: 90 }];
+  const codes = positionCodes(formation, customSlots);
+  const slots = [{ role: 'GK', code: codes[0] || 'GK', x: 50, y: 90 }];
   let idx = 1;
   rows.forEach((count, r) => {
     const role = r === 0 ? 'DEF' : r === rows.length - 1 ? 'FWD' : 'MID';
@@ -76,21 +112,22 @@ function slotsFor(formation) {
  *  - Bir chiziq ichida boshqa pozitsiya (masalan RMF -> CMF/LMF/DMF/AMF): −2
  *  - Boshqa chiziqqa o'tsa (masalan MID <-> FWD/DEF): −5
  */
-function positionPenalty(position, formation, slot) {
-  const s = slotsFor(formation)[slot];
+function positionPenalty(position, formation, slot, customSlots = null) {
+  const s = slotsFor(formation, customSlots)[slot];
   if (!s) return 0;
   const pCanon = canonicalPos(position);
   const sCanon = canonicalPos(s.code);
+  const slotGroup = POSITION_ROLE[sCanon] || s.role;
   const playerIsGk = pCanon === 'GK';
-  const slotIsGk = s.role === 'GK';
+  const slotIsGk = slotGroup === 'GK';
   if (playerIsGk !== slotIsGk) return GK_MISMATCH_PENALTY;
   if (pCanon === sCanon) return 0;
-  if ((POSITION_ROLE[pCanon] || POSITION_ROLE[position]) === s.role) return SAME_GROUP_PENALTY;
+  if ((POSITION_ROLE[pCanon] || POSITION_ROLE[position]) === slotGroup) return SAME_GROUP_PENALTY;
   return CROSS_GROUP_PENALTY;
 }
 
-function isOutOfPosition(position, formation, slot) {
-  return positionPenalty(position, formation, slot) > 0;
+function isOutOfPosition(position, formation, slot, customSlots = null) {
+  return positionPenalty(position, formation, slot, customSlots) > 0;
 }
 
 /**
@@ -108,6 +145,8 @@ function penaltyOrder(formation, slots) {
 module.exports = {
   slotsFor,
   positionCodes,
+  defaultPositionCodes,
+  validateFormationSlots,
   canonicalPos,
   penaltyOrder,
   isOutOfPosition,
