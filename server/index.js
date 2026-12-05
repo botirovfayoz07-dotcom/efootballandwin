@@ -52,7 +52,7 @@ app.post(WEBHOOK_PATH, (req, res, next) => {
   next();
 });
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '38', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '48', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
@@ -114,13 +114,11 @@ async function dropStaleIndexes() {
   initRealtime(server);
   server.listen(PORT, () => console.log(`Server ${PORT}-portda (Socket.IO yoqilgan)`));
 
-  // Fon ishlari: vaqti o'tgan penalti matchlarini yakunlash, faol Online Matchlarni tiklash va yangiliklar
-  const penaltyService = require('./services/penaltyService');
+  // Fon ishlari: faol Online Matchlarni tiklash va yangiliklar
   const miniMatchService = require('./services/miniMatchService');
   const newsBroadcast = require('./services/newsBroadcastService');
   await miniMatchService.recoverActiveMatches().catch((e) => console.error('recoverActiveMatches:', e.message));
   const timers = [
-    setInterval(() => penaltyService.sweepMatches().catch((e) => console.error('sweepMatches:', e.message)), 10 * 1000),
     setInterval(() => newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message)), 60 * 1000),
   ];
   timers.forEach((t) => t.unref());

@@ -2,7 +2,6 @@ const { Server } = require('socket.io');
 const User = require('../models/User');
 const Friendship = require('../models/Friendship');
 const MiniMatchQueue = require('../models/MiniMatchQueue');
-const penalty = require('../services/penaltyService');
 const miniMatch = require('../services/miniMatchService');
 const presence = require('./presence');
 const { verifyInitData } = require('../utils/telegramAuth');
@@ -45,13 +44,9 @@ function initRealtime(httpServer) {
     socket.join(`user:${userId}`);
     presence.connect(userId, socket.id);
 
-    // Reconnecting user: tell the client about an unfinished match so it can resume.
+    // Qayta ulangan foydalanuvchi: faol Online Matchi bo'lsa darhol tiklaydi
     try {
-      const [active, activeOnline] = await Promise.all([
-        penalty.activeMatch(userId),
-        miniMatch.getActiveMatch(userId),
-      ]);
-      if (active.status === 'active') socket.emit('match:update', { matchId: active.matchId, status: 'active' });
+      const activeOnline = await miniMatch.getActiveMatch(userId);
       if (activeOnline.status === 'active') {
         presence.setPlaying(userId, true);
         socket.emit('mm:active', { matchId: activeOnline.matchId });
@@ -92,15 +87,7 @@ function initRealtime(httpServer) {
         await MiniMatchQueue.deleteOne({ userId: staleUid, matchId: null });
       });
       if (io.engine.clientsCount === 0) return;
-      const [penStats, mmCounts] = await Promise.all([
-        penalty.onlineStats(),
-        Promise.resolve(presence.counts()),
-      ]);
-      io.emit('stats:update', {
-        online: Math.max(penStats.online, mmCounts.online),
-        playing: (penStats.playing || 0) + (mmCounts.playing || 0),
-        searching: (penStats.searching || 0) + (mmCounts.searching || 0),
-      });
+      io.emit('stats:update', presence.counts());
     } catch (err) {
       console.error('realtime: stats xatosi', err.message);
     }
