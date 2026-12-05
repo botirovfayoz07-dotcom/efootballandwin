@@ -151,7 +151,7 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
     const baseRating = (o.player?.rating || 70) + (o.ratingBonus || 0);
     const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot) : 0;
     const effRating = Math.max(30, baseRating - pen);
-    const stats = effectiveStats(o.player, (o.ratingBonus || 0) - pen);
+    const stats = effectiveStats(o.player, o.ratingBonus || 0, pen);
     return {
       id: String(o._id),
       catalogPlayerId: o.player?._id ? String(o.player._id) : '',

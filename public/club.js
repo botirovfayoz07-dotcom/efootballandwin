@@ -9,6 +9,24 @@ const ROLE_OF = {
   LW: 'FWD', RW: 'FWD', ST: 'FWD',
 };
 const ROLE_LABEL = { GK: 'Darvozabon', DEF: 'Himoya', MID: 'Yarim himoya', FWD: 'Hujum' };
+const CANONICAL_POS = {
+  LCB: 'CB', RCB: 'CB', LWB: 'LB', RWB: 'RB',
+  CDM: 'DMF', CM: 'CMF', CAM: 'AMF', LM: 'LMF', RM: 'RMF',
+  LW: 'LWF', RW: 'RWF', ST: 'CF',
+};
+const canonicalPos = (pos) => {
+  const up = String(pos || '').toUpperCase();
+  return CANONICAL_POS[up] || up;
+};
+function slotPenalty(playerPos, slotRole, slotCode) {
+  const p = canonicalPos(playerPos);
+  const pRole = ROLE_OF[p] || ROLE_OF[playerPos];
+  if (!pRole || !slotRole) return 0;
+  if (pRole === 'GK' || slotRole === 'GK') return pRole === slotRole ? 0 : 10;
+  if (slotCode && p === canonicalPos(slotCode)) return 0;
+  if (pRole === slotRole) return 2;
+  return 5;
+}
 let MIN_LINEUP = 6; // serverdagi qiymat bilan /club javobidan yangilanadi
 
 // Formatsiya bo'yicha o'rinlar: 0 — darvozabon, keyin orqadan oldinga
@@ -93,19 +111,27 @@ async function renderClub() {
   paintClub();
 }
 
-// Formatsiya bo'yicha pozitsiya kodlari (GK, LB, CB, RB, LM, CM, RM, LW, ST, RW …)
+// Formatsiya bo'yicha pozitsiya kodlari (GK, LB, CB, RB, DMF, CMF, AMF, LMF, RMF, LWF, CF, RWF …)
 function positionCodes(formation) {
-  const rows = formation.split('-').map(Number);
+  const rows = String(formation || '4-3-3').split('-').map(Number);
   const codes = ['GK'];
   rows.forEach((n, r) => {
     const first = r === 0;
     const last = r === rows.length - 1;
+    const isFourRow = rows.length >= 4;
     for (let i = 0; i < n; i++) {
-      const edge = i === 0 ? 'L' : i === n - 1 ? 'R' : '';
       let c;
-      if (first) c = n === 1 ? 'CB' : i === 0 ? 'LB' : i === n - 1 ? 'RB' : 'CB';
-      else if (last) c = n <= 2 ? 'ST' : i === 0 ? 'LW' : i === n - 1 ? 'RW' : 'ST';
-      else c = n === 1 ? 'CDM' : n === 2 ? 'CM' : edge ? `${edge}M` : 'CM';
+      if (first) {
+        c = n === 1 ? 'CB' : i === 0 ? 'LB' : i === n - 1 ? 'RB' : 'CB';
+      } else if (last) {
+        c = n <= 2 ? 'CF' : i === 0 ? 'LWF' : i === n - 1 ? 'RWF' : 'CF';
+      } else if (isFourRow && r === 1) {
+        c = n <= 2 ? 'DMF' : i === 0 ? 'LMF' : i === n - 1 ? 'RMF' : 'DMF';
+      } else if (isFourRow && r === rows.length - 2) {
+        c = n === 1 ? 'AMF' : n === 2 ? 'AMF' : i === 0 ? 'LMF' : i === n - 1 ? 'RMF' : 'AMF';
+      } else {
+        c = n === 1 ? 'DMF' : n === 2 ? 'CMF' : i === 0 ? 'LMF' : i === n - 1 ? 'RMF' : 'CMF';
+      }
       codes.push(c);
     }
   });
@@ -114,18 +140,16 @@ function positionCodes(formation) {
 
 function slotHtml(s, i, o) {
   const style = `left:${s.x}%;top:${s.y}%`;
+  const code = positionCodes(CLUB.formation)[i] || ROLE_LABEL[s.role];
   if (!o) {
-    const code = positionCodes(CLUB.formation)[i] || ROLE_LABEL[s.role];
     return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
       <span class="slot-empty">+</span><span class="slot-role">${code}</span></button>`;
   }
   const last = esc(o.player.name.split(' ').slice(-1)[0]);
-  // Pozitsiya o'ringa mos kelmasa: match reytingi −2 (cheklov yo'q, faqat ogohlantirish)
-  // GK masalasi (darvozabon o'rniga boshqa yoki GK boshqa o'rinda): −10; boshqa pozitsiya: −2
-  const gkMismatch = (o.player.position === 'GK') !== (s.role === 'GK');
-  const pen = gkMismatch ? 10 : ROLE_OF[o.player.position] !== s.role ? 2 : 0;
+  const pen = slotPenalty(o.player.position, s.role, code);
+  const bg = pen >= 10 ? '#b91c1c' : pen >= 5 ? '#d97706' : '#e0533d';
   const oop = pen
-    ? `<span class="oop-badge" title="Pozitsiyaga mos emas: matchda reyting −${pen}" style="position:absolute;top:-6px;right:-6px;background:#e0533d;color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${pen}</span>`
+    ? `<span class="oop-badge" title="${code} o'rniga mos emas: matchda reyting va top-5 stat −${pen}" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${pen}</span>`
     : '';
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
     ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
@@ -206,21 +230,31 @@ function paintClub() {
 
 function setFormation(f) {
   if (f === CLUB.formation) return;
-  const remaining = CLUB.slots.filter(Boolean).map((id) => ({
-    id,
-    role: ROLE_OF[CLUB.byId[id].player.position],
-  }));
+  const remaining = CLUB.slots.filter(Boolean).map((id) => {
+    const pos = CLUB.byId[id].player.position;
+    return { id, pos: canonicalPos(pos), role: ROLE_OF[pos] };
+  });
   const next = Array(11).fill(null);
   const layout = slotsFor(f);
-  // 1-bosqich: pozitsiyasi mos keladiganlarni o'z o'rniga qo'yish
+  const codes = positionCodes(f);
+  // 1-bosqich: aynan pozitsiyasi mos keladiganlarni (RMF -> RMF) qo'yish
   layout.forEach((s, i) => {
+    const idx = remaining.findIndex((r) => r.pos === codes[i]);
+    if (idx !== -1) {
+      next[i] = remaining[idx].id;
+      remaining.splice(idx, 1);
+    }
+  });
+  // 2-bosqich: bir sektordagi mos o'rinlarga (masalan CMF -> RMF, −2) qo'yish
+  layout.forEach((s, i) => {
+    if (next[i]) return;
     const idx = remaining.findIndex((r) => r.role === s.role);
     if (idx !== -1) {
       next[i] = remaining[idx].id;
       remaining.splice(idx, 1);
     }
   });
-  // 2-bosqich: qolganlarni bo'sh o'rinlarga (mos bo'lmasa ham) joylash
+  // 3-bosqich: qolganlarni bo'sh o'rinlarga joylash
   layout.forEach((_, i) => {
     if (!next[i] && remaining.length) next[i] = remaining.shift().id;
   });
@@ -232,20 +266,24 @@ function setFormation(f) {
 
 function openSlotSheet(i) {
   const role = slotsFor(CLUB.formation)[i].role;
+  const code = positionCodes(CLUB.formation)[i] || ROLE_LABEL[role];
   const used = new Set(CLUB.slots.filter(Boolean));
   const bench = CLUB.data.players
     .filter((o) => !used.has(o.ownedId))
-    .sort((a, b) => (ROLE_OF[b.player.position] === role) - (ROLE_OF[a.player.position] === role));
+    .sort((a, b) => slotPenalty(a.player.position, role, code) - slotPenalty(b.player.position, role, code));
 
   openSheet(`
-    <h3>${ROLE_LABEL[role]} o'rni</h3>
+    <h3>${code} (${ROLE_LABEL[role]}) o'rni</h3>
     ${CLUB.slots[i] ? `<button class="btn small danger full" data-club="remove" data-id="${i}" style="margin-bottom:12px">O'yinchini chiqarish</button>` : ''}
-    <div class="muted" style="margin-bottom:8px;font-size:12px">Pozitsiyasi mos kelmagan o'yinchi ham qo'yiladi, lekin matchda reytingi −2 bo'ladi.</div>
+    <div class="muted" style="margin-bottom:8px;font-size:12px">Aynan mos: 0 | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
     <div class="grid">
-      ${bench.map((o) => `
+      ${bench.map((o) => {
+        const pen = slotPenalty(o.player.position, role, code);
+        return `
         <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}">
-          ${miniCard(o.player)}${ROLE_OF[o.player.position] === role ? '' : '<small style="color:#e0533d">−2</small>'}
-        </div>`).join('') || '<div class="muted">Zaxirada o\'yinchi yo\'q</div>'}
+          ${miniCard(o.player)}${pen ? `<small style="color:#e0533d">−${pen}</small>` : ''}
+        </div>`;
+      }).join('') || '<div class="muted">Zaxirada o\'yinchi yo\'q</div>'}
     </div>`);
 }
 
@@ -258,12 +296,21 @@ function placeAt(i, ownedId) {
 }
 
 function benchQuickPlace(ownedId) {
-  const role = ROLE_OF[CLUB.byId[ownedId].player.position];
+  const pos = CLUB.byId[ownedId].player.position;
   const layout = slotsFor(CLUB.formation);
-  let idx = layout.findIndex((s, i) => !CLUB.slots[i] && s.role === role);
-  if (idx === -1) idx = layout.findIndex((s, i) => !CLUB.slots[i]);
-  if (idx === -1) return toast("Avval o'rinlardan birini bo'shating");
-  placeAt(idx, ownedId);
+  const codes = positionCodes(CLUB.formation);
+  let bestIdx = -1;
+  let bestPen = 99;
+  layout.forEach((s, i) => {
+    if (CLUB.slots[i]) return;
+    const pen = slotPenalty(pos, s.role, codes[i]);
+    if (pen < bestPen) {
+      bestPen = pen;
+      bestIdx = i;
+    }
+  });
+  if (bestIdx === -1) return toast("Avval o'rinlardan birini bo'shating");
+  placeAt(bestIdx, ownedId);
 }
 
 let SAVE_CHAIN = Promise.resolve();
