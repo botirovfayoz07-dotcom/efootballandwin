@@ -18,7 +18,7 @@ function invalidateCache() {
 async function loadTop() {
   if (cache.top && Date.now() - cache.at < CACHE_MS) return cache.top;
   if (!cache.loading) {
-    cache.loading = User.find({})
+    cache.loading = User.find({ isBot: { $ne: true } })
       .sort({ points: -1, createdAt: 1 })
       .limit(100)
       .select('username firstName points club.name')

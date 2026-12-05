@@ -239,11 +239,25 @@ router.get('/users', asyncHandler(async (req, res) => {
   // Qidiruv matni RegExp uchun xavfsiz qilinadi; ro'yxat sahifalanadi (page, limit; standart 200)
   const term = String(req.query.q || '').trim().replace(/^@/, '').slice(0, 40);
   const rx = term ? new RegExp(escapeRegex(term), 'i') : null;
-  const filter = rx ? { $or: [{ username: rx }, { firstName: rx }] } : {};
+  const filter = rx ? { $or: [{ username: rx }, { firstName: rx }, { 'club.name': rx }] } : {};
+  if (req.query.includeBots !== '1') filter.isBot = { $ne: true };
   const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 200));
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-  const users = await User.find(filter).sort({ points: -1, _id: 1 }).skip((page - 1) * limit).limit(limit).lean();
-  res.json(users.map((u) => ({ id: String(u._id), telegramId: u.telegramId, username: u.username, firstName: u.firstName, role: u.role, coins: u.coins, goldCoins: u.goldCoins || 0, points: u.points, suspended: !!u.suspended })));
+  const users = await User.find(filter).sort({ isBot: 1, points: -1, _id: 1 }).skip((page - 1) * limit).limit(limit).lean();
+  res.json(users.map((u) => ({
+    id: String(u._id),
+    telegramId: u.telegramId,
+    username: u.username,
+    firstName: u.firstName,
+    clubName: u.club?.name || '',
+    isBot: !!u.isBot,
+    botActive: !!u.botActive,
+    role: u.role,
+    coins: u.coins,
+    goldCoins: u.goldCoins || 0,
+    points: u.points,
+    suspended: !!u.suspended,
+  })));
 }));
 
 // Foydalanuvchi statistikasi: match natijalari va taklif (referral) statistikasi

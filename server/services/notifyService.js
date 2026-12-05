@@ -9,8 +9,8 @@ async function notifyUser(userId, text, extra = {}) {
   try {
     const bot = getBot();
     if (!bot) return;
-    const u = await User.findById(userId).select('telegramId').lean();
-    if (!u?.telegramId) return;
+    const u = await User.findById(userId).select('telegramId isBot').lean();
+    if (!u?.telegramId || u.telegramId <= 0 || u.isBot) return;
     await bot.telegram.sendMessage(u.telegramId, text, { parse_mode: 'HTML', ...extra });
   } catch (err) {
     // foydalanuvchi botni bloklagan bo'lishi mumkin

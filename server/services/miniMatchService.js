@@ -8,14 +8,14 @@ const Friendship = require('../models/Friendship');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { notifyUser } = require('./notifyService');
-const { notifyUsers } = require('../realtime/emitter');
+const { notifyUsers, broadcast } = require('../realtime/emitter');
 const presence = require('../realtime/presence');
 const { runIdempotent } = require('./idempotency');
 const ratingService = require('./ratingService');
 const { recalcUsers } = require('./pointsService');
 const { effectiveStats } = require('./playerStats');
 const { positionPenalty } = require('./formationLayout');
-const { normalizePlayerName } = require('./clubService');
+const { normalizePlayerName, MIN_LINEUP } = require('./clubService');
 const { mediaUrl } = require('./mediaService');
 const {
   defaultSettings,
@@ -136,11 +136,12 @@ async function areFriends(a, b) {
 
 // Jamoa tarkibi: boshlang'ich (lineup, slot tartibida) + zaxira (qolgan o'yinchilar)
 async function buildSide(userId, minLineup = LINEUP_SIZE) {
-  const user = await User.findById(userId).select('lineup formation club').lean();
+  const user = await User.findById(userId).select('lineup formation club isBot').lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   const lineup = [...(user.lineup || [])].sort((a, b) => a.slot - b.slot);
-  if (lineup.length < minLineup) {
-    throw new AppError(400, `Avval Game Plan bo'limida kamida ${minLineup} ta o'yinchili tarkib tuzing (hozir ${lineup.length} ta)`);
+  const effectiveMin = user.isBot ? Math.min(minLineup, MIN_LINEUP) : minLineup;
+  if (lineup.length < effectiveMin) {
+    throw new AppError(400, `Avval Game Plan bo'limida kamida ${effectiveMin} ta o'yinchili tarkib tuzing (hozir ${lineup.length} ta)`);
   }
   const formation = user.formation || '4-3-3';
   const lineupIds = lineup.map((e) => e.owned);
@@ -279,6 +280,8 @@ async function grantWinReward(matchId, doc) {
   if (!locked) return doc.result?.reward || null;
 
   const winnerUserId = doc.teams[result.winner].userId;
+  const winnerDoc = await User.findById(winnerUserId).select('isBot').lean();
+  if (winnerDoc?.isBot) return null;
   const reward = await runIdempotent({
     key: `mini_match:${matchId}`,
     type: 'mini_match_win',
@@ -314,12 +317,21 @@ async function applyMatchRanking(doc) {
     { userId: doc.awayUser, side: 1 },
   ];
 
+  const humanIds = [];
   for (const { userId, side } of sides) {
     const outcome = winner === null || winner === undefined ? 'draw' : winner === side ? 'win' : 'loss';
+    const statField = outcome === 'win' ? 'matchStats.wins' : outcome === 'draw' ? 'matchStats.draws' : 'matchStats.losses';
+    const sideUser = await User.findById(userId).select('isBot').lean();
+    if (sideUser?.isBot) {
+      await User.updateOne(
+        { _id: userId },
+        { $inc: { 'matchStats.played': 1, [statField]: 1 } }
+      );
+      continue;
+    }
     const pts = outcome === 'win' ? rs.winRankingPoints : outcome === 'draw' ? rs.drawRankingPoints : rs.lossRankingPoints;
     const filter = { _id: userId };
     if (limit > 0) filter.rankedMatchCount = { $not: { $gte: limit } };
-    const statField = outcome === 'win' ? 'matchStats.wins' : outcome === 'draw' ? 'matchStats.draws' : 'matchStats.losses';
     await User.updateOne(filter, {
       $inc: {
         matchPoints: pts,
@@ -328,8 +340,9 @@ async function applyMatchRanking(doc) {
         [statField]: 1,
       },
     });
+    humanIds.push(userId);
   }
-  await recalcUsers([doc.homeUser, doc.awayUser]);
+  if (humanIds.length) await recalcUsers(humanIds);
   try {
     const rankingsRoute = require('../routes/rankings');
     if (typeof rankingsRoute.invalidateCache === 'function') rankingsRoute.invalidateCache();
@@ -492,8 +505,23 @@ async function tickAllActive() {
   }
 }
 
+// Aktiv Bot klublarni real-time qidiruv holatiga sinxronlash
+async function syncActiveBots() {
+  if (typeof User?.find !== 'function') return [];
+  const rows = await User.find({ isBot: true, botActive: true }).select('_id isBot botActive lineup').lean();
+  const validIds = rows
+    .filter((b) => b.isBot === true && b.botActive === true && Array.isArray(b.lineup) && b.lineup.length >= MIN_LINEUP && b.lineup.some((l) => l.slot === 0))
+    .map((b) => String(b._id));
+  if (typeof presence.syncBots === 'function') {
+    presence.syncBots(validIds);
+    broadcast('stats:update', presence.counts());
+  }
+  return validIds;
+}
+
 // Server qayta ishga tushganda barcha faol matchlarni tiklash
 async function recoverActiveMatches() {
+  await syncActiveBots().catch(() => {});
   const liveDocs = await MiniMatch.find({ status: 'live' }).select('_id').lean();
   for (const d of liveDocs) {
     try {
@@ -639,6 +667,41 @@ async function onlineJoin(userId) {
     }
   }
   if (!opponentEntry) {
+    // Navbatda haqiqiy o'yinchi bo'lmasa — aktiv Bot klub bilan darhol match boshlash
+    const rawBots = typeof User?.find === 'function'
+      ? await User.find({ isBot: true, botActive: true, _id: { $ne: userId } }).select('_id isBot botActive lineup').lean()
+      : [];
+    const validBots = rawBots.filter(
+      (b) => b.isBot === true && b.botActive === true && String(b._id) !== String(userId)
+        && Array.isArray(b.lineup) && b.lineup.length >= MIN_LINEUP && b.lineup.some((l) => l.slot === 0)
+    );
+    if (validBots.length > 0) {
+      const botIds = validBots.map((b) => b._id);
+      const liveBotMatches = await MiniMatch.find({
+        status: 'live',
+        $or: [{ homeUser: { $in: botIds } }, { awayUser: { $in: botIds } }],
+      }).select('homeUser awayUser').lean();
+      const busyIds = new Set();
+      for (const lm of liveBotMatches) {
+        busyIds.add(String(lm.homeUser));
+        busyIds.add(String(lm.awayUser));
+      }
+      const idleBots = validBots.filter((b) => !busyIds.has(String(b._id)));
+      const pool = idleBots.length ? idleBots : validBots;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+      let botDoc = null;
+      try {
+        botDoc = await MiniMatch.create({ homeUser: chosen._id, awayUser: userId, status: 'invited', isRanked: true });
+        const matchId = await beginMatch(botDoc.toObject());
+        presence.setSearching(userId, false);
+        return { status: 'matched', matchId: String(matchId) };
+      } catch (err) {
+        if (botDoc) await MiniMatch.deleteOne({ _id: botDoc._id }).catch(() => {});
+        throw err;
+      }
+    }
+
     try {
       await MiniQueue.create({ userId });
       presence.setSearching(userId, true);
@@ -792,14 +855,16 @@ async function history(userId) {
   })
     .sort({ updatedAt: -1 })
     .limit(30)
-    .populate('homeUser', 'username firstName club')
-    .populate('awayUser', 'username firstName club')
+    .populate('homeUser', 'username firstName club isBot')
+    .populate('awayUser', 'username firstName club isBot')
     .lean();
 
   return rows.map((d) => {
     const mySide = sideOf(d, userId);
     const oppDoc = mySide === 0 ? d.awayUser : d.homeUser;
-    const oppName = oppDoc?.username ? `@${oppDoc.username}` : (oppDoc?.firstName || 'Raqib');
+    const oppName = oppDoc?.isBot
+      ? `${oppDoc.club?.name || oppDoc.firstName || 'Bot klub'} (Bot)`
+      : (oppDoc?.username ? `@${oppDoc.username}` : (oppDoc?.firstName || 'Raqib'));
     const r = d.result || {};
     const score = r.score || [0, 0];
     const outcome = r.winner === null || r.winner === undefined ? 'draw' : r.winner === mySide ? 'win' : 'loss';
@@ -1013,6 +1078,7 @@ module.exports = {
   onlineJoin,
   onlineStatus,
   onlineLeave,
+  syncActiveBots,
   recoverActiveMatches,
   stopTicker,
   startTournamentMatch,

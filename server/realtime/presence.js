@@ -9,6 +9,18 @@ const socketsByUser = new Map(); // userId -> Set<socketId>
 const lastHeartbeat = new Map(); // userId -> timestamp
 const searchingUsers = new Set(); // userId
 const playingUsers = new Set();   // userId
+const activeBots = new Set();     // aktiv bot klub userId lari (doim qidiruvda)
+
+function syncBots(botIds = []) {
+  activeBots.clear();
+  for (const id of botIds) {
+    if (id) activeBots.add(String(id));
+  }
+}
+
+function getActiveBotIds() {
+  return [...activeBots];
+}
 
 function touch(userId) {
   if (!userId) return;
@@ -43,6 +55,7 @@ function disconnect(userId, socketId) {
 
 function statusOf(userId, now = Date.now()) {
   const id = String(userId);
+  if (activeBots.has(id)) return 'searching';
   if (playingUsers.has(id)) return 'in_match';
   if (searchingUsers.has(id)) return 'searching';
   const hasSocket = (socketsByUser.get(id)?.size || 0) > 0;
@@ -53,12 +66,15 @@ function statusOf(userId, now = Date.now()) {
 function counts(now = Date.now()) {
   let online = 0;
   for (const [id, set] of socketsByUser) {
-    if (set.size > 0 && isHeartbeatAlive(id, now)) online += 1;
+    if (!activeBots.has(id) && set.size > 0 && isHeartbeatAlive(id, now)) online += 1;
   }
+  const botCount = activeBots.size;
+  const humanPlaying = [...playingUsers].filter((id) => !activeBots.has(id)).length;
+  const humanSearching = [...searchingUsers].filter((id) => !activeBots.has(id)).length;
   return {
-    online: Math.max(online, playingUsers.size + searchingUsers.size),
-    playing: playingUsers.size,
-    searching: searchingUsers.size,
+    online: Math.max(online + botCount, humanPlaying + humanSearching + botCount),
+    playing: humanPlaying,
+    searching: humanSearching + botCount,
   };
 }
 
@@ -72,6 +88,7 @@ function emitUserStatus(userId) {
 
 function setSearching(userId, on) {
   const id = String(userId);
+  if (activeBots.has(id)) return 'searching';
   if (on) {
     searchingUsers.add(id);
     touch(id);
@@ -83,6 +100,7 @@ function setSearching(userId, on) {
 
 function setPlaying(userId, on) {
   const id = String(userId);
+  if (activeBots.has(id)) return 'searching';
   if (on) {
     searchingUsers.delete(id);
     playingUsers.add(id);
@@ -133,6 +151,8 @@ module.exports = {
   disconnect,
   statusOf,
   counts,
+  syncBots,
+  getActiveBotIds,
   emitUserStatus,
   setSearching,
   setPlaying,

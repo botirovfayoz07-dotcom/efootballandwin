@@ -14,6 +14,7 @@ const SECTIONS = {
   rating: 'Reyting',
   subscription: 'Kanal obunasi',
   miniMatch: 'Online Match',
+  botClubs: 'Clubs',
   tournaments: 'Turnirlar boshqaruvi',
 };
 

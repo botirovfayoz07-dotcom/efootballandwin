@@ -124,8 +124,8 @@ async function renderManageTournament(id) {
   let users;
   try {
     [detail, users] = await Promise.all([
-      api(`/tournaments/${encodeURIComponent(id)}`),
-      api('/admin/users'),
+      api('/tournaments/' + encodeURIComponent(id)),
+      api('/admin/users?includeBots=1'),
     ]);
   } catch (err) {
     ADM_TR.selectedId = null;
@@ -166,7 +166,7 @@ async function renderManageTournament(id) {
       <form class="admin-form inline" data-admin-form="trAddPart" data-id="${esc(t.id)}">
         <label class="field"><span>Foydalanuvchi qo'shish</span>
           <select name="userId">
-            ${availUsers.map((u) => `<option value="${esc(u.id)}">${esc(u.firstName)} ${u.username ? '@' + esc(u.username) : ''}</option>`).join('')}
+            ${availUsers.map((u) => `<option value="${esc(u.id)}">${u.isBot ? `🤖 Bot: ${esc(u.clubName || u.firstName)}` : `${esc(u.firstName)} ${u.username ? '@' + esc(u.username) : ''}`}</option>`).join('')}
           </select>
         </label>
         <button class="btn small" type="submit">+ Qo'shish</button>

@@ -8,6 +8,8 @@ const userSchema = new Schema(
     firstName: { type: String, default: '' },
     lastName: { type: String, default: '' },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
+    isBot: { type: Boolean, default: false, index: true }, // admin yaratgan bot klubi
+    botActive: { type: Boolean, default: false },        // aktiv bo'lsa Online Match qidiruvida doim turadi
     lastSeenAt: { type: Date, default: null }, // oxirgi so'rov vaqti (onlayn holat uchun)
     suspended: { type: Boolean, default: false, index: true }, // admin bloklagan
     suspendedReason: { type: String, default: '', maxlength: 200 },
@@ -54,5 +56,6 @@ userSchema.index({ referredBy: 1 });
 userSchema.index({ points: -1, createdAt: 1 }); // reyting (top 100)
 userSchema.index({ username: 1 });
 userSchema.index({ lastSeenAt: -1 }); // online foydalanuvchilarni sanash uchun
+userSchema.index({ isBot: 1, botActive: 1 });
 
 module.exports = mongoose.model('User', userSchema);

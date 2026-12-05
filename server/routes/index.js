@@ -8,6 +8,7 @@ const newsRoutes = require('./news');
 const coinRoutes = require('./coins');
 const matchRoutes = require('./match');
 const adminMatchRoutes = require('./adminMatch');
+const adminBotClubRoutes = require('./adminBotClubs');
 const adminListRoutes = require('./adminLists');
 const boostRoutes = require('./boost');
 const adminBoostRoutes = require('./adminBoost');
@@ -36,6 +37,7 @@ router.use('/tournaments', tournamentRoutes);
 router.use('/boost', boostRoutes);
 router.use('/admin', auditAdmin); // barcha admin o'zgartirishlari AdminLog ga yoziladi
 router.use('/admin/tournaments', adminTournamentRoutes);
+router.use('/admin/bot-clubs', adminBotClubRoutes);
 router.use('/admin', adminLogRoutes);
 router.use('/admin', adminBoostRoutes);
 router.use('/admin', adminListRoutes);
