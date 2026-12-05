@@ -79,7 +79,7 @@ async function secMoods() {
   const players = await api('/admin/players');
   ADMIN.data.players = players;
   adminBody().innerHTML = `
-    <p class="muted">Holat reytingga ta'sir qiladi: Great +2, Good +1, Normal 0, Poor −1, Terrible −2. Penalti zarbasi va qaytarish foizi shu bilan hisoblanadi.</p>
+    <p class="muted">Holat reyting va match statistikalariga ta'sir qiladi: Great +2, Good +1, Normal 0, Poor −1, Terrible −2 (Online Match va Turnir o'yinlarida).</p>
     <form class="search" data-admin-form="moodSearch">
       <input name="q" placeholder="O'yinchi ismi">
       <button class="btn small" type="submit">Qidirish</button>
