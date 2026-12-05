@@ -232,9 +232,11 @@ function sideOf(doc, userId) {
   return -1;
 }
 
-function view(doc, userId) {
+function view(doc, userId, spectator = false) {
   const side = sideOf(doc, userId);
-  if (side < 0) throw new AppError(403, "Bu o'yin sizniki emas");
+  const isSpectator = side < 0;
+  if (isSpectator && !spectator) throw new AppError(403, "Bu o'yin sizniki emas");
+  const viewSide = isSpectator ? 0 : side;
   const now = Date.now();
   const clock = computeClock(doc, now);
   const st = doc.liveState;
@@ -242,7 +244,8 @@ function view(doc, userId) {
   return {
     id: String(doc._id),
     status: doc.status,
-    mySide: side,
+    mySide: viewSide,
+    spectator: isSpectator,
     teamNames: (doc.teams || []).map((t) => t.name),
     teamUserIds: [String(doc.homeUser), String(doc.awayUser)],
     settings: doc.settings,
@@ -754,11 +757,13 @@ async function pendingChallenges(userId) {
 async function getMatch(matchId, userId) {
   let doc = await MiniMatch.findById(matchId).lean();
   if (!doc) throw new AppError(404, "O'yin topilmadi");
-  if (sideOf(doc, userId) < 0) throw new AppError(403, "Bu o'yin sizniki emas");
+  const isParticipant = sideOf(doc, userId) >= 0;
+  const canSpectate = !isParticipant && !!doc.tournamentMatch;
+  if (!isParticipant && !canSpectate) throw new AppError(403, "Bu o'yin sizniki emas");
   if (doc.status === 'live') {
     doc = (await advanceMatchDoc(matchId)) || doc;
   }
-  return view(doc, userId);
+  return view(doc, userId, canSpectate);
 }
 
 // O'yin davomida yoki tanaffusda zamena qilish (parallel so'rovlardan himoyalangan)

@@ -3,6 +3,7 @@ const Tournament = require('../models/Tournament');
 const TournamentParticipant = require('../models/TournamentParticipant');
 const TournamentMatch = require('../models/TournamentMatch');
 const TournamentStat = require('../models/TournamentStat');
+const MiniMatch = require('../models/MiniMatch');
 const User = require('../models/User');
 const { AppError } = require('../errors');
 const { broadcast } = require('../realtime/emitter');
@@ -349,7 +350,13 @@ async function grantTournamentRewards(tournamentId) {
     .lean();
 
   const slots = [null, t.rewards?.first, t.rewards?.second, t.rewards?.third];
+  const rankedUsers = typeof User?.find === 'function'
+    ? await User.find({ _id: { $in: ranked.map((r) => r.user) } }).select('_id isBot').lean()
+    : [];
+  const botSet = new Set(rankedUsers.filter((u) => u.isBot).map((u) => String(u._id)));
+
   for (const p of ranked) {
+    if (botSet.has(String(p.user))) continue;
     const rw = slots[p.finalRank];
     if (!rw) continue;
     const coins = Number(rw.coins) || 0;
@@ -423,6 +430,7 @@ async function checkStageProgression(tournament, finishedMatch) {
     if (finishedMatch.nextMatch && finishedMatch.winnerUser) {
       const winnerName = finishedMatch.winnerSide === 0 ? finishedMatch.homeName : finishedMatch.awayName;
       await advanceWinnerToNextMatch(finishedMatch.nextMatch, finishedMatch.nextSlot, finishedMatch.winnerUser, winnerName);
+      await autoStartBotMatches(tournament._id);
     } else if (!finishedMatch.nextMatch) {
       // Final yakunlandi!
       const runnerUp = finishedMatch.winnerSide === 0 ? finishedMatch.awayUser : finishedMatch.homeUser;
@@ -437,7 +445,10 @@ async function checkStageProgression(tournament, finishedMatch) {
     stage: finishedMatch.stage,
     status: { $ne: 'finished' },
   });
-  if (remaining > 0) return;
+  if (remaining > 0) {
+    await autoStartBotMatches(tournament._id);
+    return;
+  }
 
   if (finishedMatch.stage === 'league') {
     await finishTournamentInternal(tournament._id);
@@ -482,6 +493,7 @@ async function checkStageProgression(tournament, finishedMatch) {
     if (qualifiers.length >= 2) {
       await createPlayoffBracket(tournament, qualifiers);
       await Tournament.updateOne({ _id: tournament._id }, { $set: { currentStage: 'playoff' } });
+      await autoStartBotMatches(tournament._id);
       emitUpdate(tournament._id);
     } else {
       await finishTournamentInternal(tournament._id);
@@ -707,6 +719,17 @@ async function getTournamentDetail(tournamentId, userId) {
       value: p.stats.goalsAgainst,
     }));
 
+  const liveMmIds = matches
+    .filter((m) => m.status === 'live' && m.miniMatch)
+    .map((m) => m.miniMatch);
+  const liveScoreMap = new Map();
+  if (liveMmIds.length && typeof MiniMatch?.find === 'function') {
+    const liveDocs = await MiniMatch.find({ _id: { $in: liveMmIds } }).select('liveState.score').lean();
+    for (const ld of liveDocs) {
+      if (ld.liveState?.score) liveScoreMap.set(String(ld._id), ld.liveState.score);
+    }
+  }
+
   const joined = partList.some((p) => p.userId === String(userId));
 
   return {
@@ -727,7 +750,7 @@ async function getTournamentDetail(tournamentId, userId) {
       miniMatchId: m.miniMatch ? String(m.miniMatch) : null,
       scheduledAt: m.scheduledAt,
       status: m.status,
-      score: m.score || [0, 0],
+      score: (m.status === 'live' && m.miniMatch && liveScoreMap.get(String(m.miniMatch))) || m.score || [0, 0],
       extraTimeScore: m.extraTimeScore || null,
       penaltyScore: m.penaltyScore || null,
       winnerSide: m.winnerSide,
@@ -793,6 +816,83 @@ async function leaveTournament(tournamentId, userId) {
 }
 
 // Ishtirokchi (yoki admin) turnir matchini real-time rejimda boshlashi / kirishi
+// Turnirda ikkala tomoni ham Bot klub bo'lgan tayyor (scheduled) matchlarni avtomatik o'ynatish
+async function autoStartBotMatches(tournamentId) {
+  const t = await Tournament.findById(tournamentId).lean();
+  if (!t || t.status !== 'active') return 0;
+
+  const [scheduled, live] = await Promise.all([
+    TournamentMatch.find({ tournament: tournamentId, status: 'scheduled' })
+      .sort({ round: 1, matchIndex: 1, _id: 1 })
+      .lean(),
+    TournamentMatch.find({ tournament: tournamentId, status: 'live' })
+      .select('homeUser awayUser')
+      .lean(),
+  ]);
+  if (!scheduled.length) return 0;
+
+  const busyUsers = new Set();
+  for (const lm of live) {
+    if (lm.homeUser) busyUsers.add(String(lm.homeUser));
+    if (lm.awayUser) busyUsers.add(String(lm.awayUser));
+  }
+
+  const candidateUserIds = new Set();
+  for (const m of scheduled) {
+    if (m.homeUser) candidateUserIds.add(String(m.homeUser));
+    if (m.awayUser) candidateUserIds.add(String(m.awayUser));
+  }
+  const botUsers = candidateUserIds.size && typeof User?.find === 'function'
+    ? await User.find({ _id: { $in: [...candidateUserIds] }, isBot: true }).select('_id isBot').lean()
+    : [];
+  const botSet = new Set(botUsers.filter((b) => b.isBot === true).map((b) => String(b._id)));
+  if (!botSet.size) return 0;
+
+  let started = 0;
+  for (const tm of scheduled) {
+    const h = tm.homeUser ? String(tm.homeUser) : '';
+    const a = tm.awayUser ? String(tm.awayUser) : '';
+    if (!h || !a || !botSet.has(h) || !botSet.has(a)) continue;
+    if (busyUsers.has(h) || busyUsers.has(a)) continue;
+
+    const locked = await TournamentMatch.findOneAndUpdate(
+      { _id: tm._id, status: 'scheduled', miniMatch: null },
+      { $set: { status: 'live' } },
+      { new: true }
+    ).lean();
+    if (!locked) continue;
+
+    try {
+      const rules = rulesForMatch(t, tm.stage);
+      const mm = await miniMatchService.startTournamentMatch({
+        homeUserId: tm.homeUser,
+        awayUserId: tm.awayUser,
+        tournamentMatchId: tm._id,
+        matchRules: rules,
+      });
+      await TournamentMatch.updateOne({ _id: tm._id }, { $set: { miniMatch: mm._id, status: 'live' } });
+      busyUsers.add(h);
+      busyUsers.add(a);
+      started += 1;
+    } catch (err) {
+      await TournamentMatch.updateOne({ _id: tm._id, miniMatch: null }, { $set: { status: 'scheduled' } }).catch(() => {});
+      console.error(`autoStartBotMatches(${tm._id}):`, err.message);
+    }
+  }
+  if (started > 0) emitUpdate(tournamentId);
+  return started;
+}
+
+async function sweepBotMatches() {
+  if (typeof Tournament?.find !== 'function') return 0;
+  const active = await Tournament.find({ status: 'active' }).select('_id').lean();
+  let total = 0;
+  for (const t of active) {
+    total += await autoStartBotMatches(t._id);
+  }
+  return total;
+}
+
 async function playTournamentMatch(tournamentId, matchId, userId, isAdmin = false) {
   const [t, tm] = await Promise.all([
     Tournament.findById(tournamentId).lean(),
@@ -874,11 +974,14 @@ async function adminUpdateTournament(tournamentId, body) {
 async function adminAddParticipant(tournamentId, userId) {
   const [t, user] = await Promise.all([
     Tournament.findById(tournamentId).lean(),
-    User.findById(userId).select('club lineup').lean(),
+    User.findById(userId).select('club lineup isBot').lean(),
   ]);
   if (!t) throw new AppError(404, 'Turnir topilmadi');
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   if (t.status !== 'upcoming') throw new AppError(400, "Faqat boshlanmagan turnirga ishtirokchi qo'shish mumkin");
+  if (user.isBot && ((user.lineup || []).length < 6 || !user.lineup.some((l) => l.slot === 0))) {
+    throw new AppError(400, "Bot klubni turnirga qo'shish uchun kamida 6 ta futbolchi va darvozabon (GK) bo'lishi kerak");
+  }
 
   const count = await TournamentParticipant.countDocuments({ tournament: tournamentId });
   if (count >= t.maxParticipants) throw new AppError(400, 'Turnirda joy tugagan');
@@ -937,6 +1040,7 @@ async function adminStartTournament(tournamentId) {
     { _id: tournamentId },
     { $set: { status: 'active', currentStage, startAt: t.startAt || new Date() } }
   );
+  await autoStartBotMatches(tournamentId);
   emitUpdate(tournamentId);
   return { status: 'active', currentStage };
 }
@@ -951,6 +1055,7 @@ async function adminPauseTournament(tournamentId) {
 async function adminResumeTournament(tournamentId) {
   const res = await Tournament.updateOne({ _id: tournamentId, status: 'paused' }, { $set: { status: 'active' } });
   if (!res.modifiedCount) throw new AppError(400, "To'xtatilgan turnir topilmadi");
+  await autoStartBotMatches(tournamentId);
   emitUpdate(tournamentId);
   return { status: 'active' };
 }
@@ -979,6 +1084,7 @@ async function adminRescheduleMatch(tournamentId, matchId, body = {}) {
     set.miniMatch = null;
   }
   await TournamentMatch.updateOne({ _id: tm._id }, { $set: set });
+  if (set.status === 'scheduled') await autoStartBotMatches(tournamentId);
   emitUpdate(tournamentId);
   return { updated: true };
 }
@@ -1020,6 +1126,8 @@ module.exports = {
   joinTournament,
   leaveTournament,
   playTournamentMatch,
+  autoStartBotMatches,
+  sweepBotMatches,
   onMatchFinished,
   adminListTournaments,
   adminCreateTournament,

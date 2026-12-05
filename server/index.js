@@ -52,7 +52,7 @@ app.post(WEBHOOK_PATH, (req, res, next) => {
   next();
 });
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '50', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '52', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
@@ -118,6 +118,7 @@ async function dropStaleIndexes() {
   const miniMatchService = require('./services/miniMatchService');
   const newsBroadcast = require('./services/newsBroadcastService');
   await miniMatchService.recoverActiveMatches().catch((e) => console.error('recoverActiveMatches:', e.message));
+  await require('./services/tournamentService').sweepBotMatches().catch((e) => console.error('sweepBotMatches:', e.message));
   const timers = [
     setInterval(() => newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message)), 60 * 1000),
   ];

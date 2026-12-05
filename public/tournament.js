@@ -151,8 +151,8 @@ function trMatchesHtml(d) {
         let actionBtn = '';
         if (active && m.status === 'scheduled' && isMine) {
           actionBtn = `<button class="btn small" data-tr="play" data-mid="${esc(m.id)}">⚽ O‘ynash</button>`;
-        } else if (m.status === 'live' && m.miniMatchId && (isMine || state.me?.role === 'admin')) {
-          actionBtn = `<button class="btn small" data-tr="watch" data-mm="${esc(m.miniMatchId)}">🔴 Matchga kirish</button>`;
+        } else if (m.status === 'live' && m.miniMatchId) {
+          actionBtn = `<button class="btn small" data-tr="watch" data-mm="${esc(m.miniMatchId)}">${isMine ? '🔴 Matchga kirish' : '🔴 Kuzatish'}</button>`;
         } else if (m.status === 'finished' && m.miniMatchId) {
           actionBtn = `<button class="btn small" data-tr="watch" data-mm="${esc(m.miniMatchId)}">📊 Natija</button>`;
         }

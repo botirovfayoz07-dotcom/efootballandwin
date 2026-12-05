@@ -237,6 +237,11 @@ function patchSubsDom(m) {
   if (sig === MM.teamsSig && container.childElementCount > 0) return;
   MM.teamsSig = sig;
 
+  if (m.spectator) {
+    container.innerHTML = '<div class="muted">Tomoshabin rejimi — zamena mumkin emas.</div>';
+    return;
+  }
+
   if (!m.teams || m.status !== 'live') {
     container.innerHTML = `<div class="muted">${m.status === 'finished' ? "O'yin yakunlangan." : 'Zamena hozircha mavjud emas.'}</div>`;
     return;

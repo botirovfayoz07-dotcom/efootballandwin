@@ -71,6 +71,7 @@ const ADMIN_GROUPS = [
   ['Taktics', ['formations', 'managers']],
   ['Online Match', ['miniMatch', 'rating']],
   ['Turnirlar', ['tournaments']],
+  ['Clubs', ['botClubs']],
   ['Kayfiyat', ['moods']],
   ['Bonuslar', ['referral', 'general']],
   ['Audit log', ['logs']],
