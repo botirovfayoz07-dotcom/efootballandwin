@@ -1,16 +1,21 @@
 const Player = require('../models/Player');
+const Club = require('../models/Club');
+const Country = require('../models/Country');
 const ChannelPost = require('../models/ChannelPost');
 const User = require('../models/User');
 const { PACK_CATEGORIES, CATEGORY_LABEL } = require('../utils/categories');
+const { escapeRegex } = require('../utils/escapeRegex');
 
 // Yangi futbolchi faqat KANAL POSTIDAN olinadi. Post tartibi (har biri yangi qatorda):
 //   1) reyting
 //   2) 26 ta statistika (att.awareness … gk reach, shu tartibda)
 //   3) futbolchi ismi
-//   4) pozitsiya (masalan: ST)
+//   4) pozitsiya (masalan: CF, ST, RMF)
 //   5) narxi
-// Post rasmi (photo) ham shu postdan olinadi. Bot faqat kanalda yo'q ma'lumotlarni so'raydi:
-// klub, davlat va kategoriya.
+//   6) maksimal reyting
+//   7) klub nomi
+//   8) davlat nomi
+// Post rasmi (photo) ham shu postdan olinadi.
 
 const STAT_KEYS = [
   'attAwareness', 'ballControl', 'dribbling', 'tightPossession', 'lowPass', 'loftedPass', 'finishing',
@@ -37,9 +42,15 @@ function parsePostText(text, positions = POSITIONS) {
   const name = lines[i];
   const position = (lines[i + 1] || '').toUpperCase();
   const priceLine = lines[i + 2];
+  const maxRatingLine = lines[i + 3];
+  const clubLine = lines[i + 4];
+  const countryLine = lines[i + 5];
   if (!name) return { error: 'Futbolchi ismi topilmadi (raqamlardan keyin)' };
   if (!positions.includes(position)) return { error: `Pozitsiya noto'g'ri yoki topilmadi: "${lines[i + 1] || ''}"` };
   if (!priceLine) return { error: 'Narx topilmadi (pozitsiyadan keyin)' };
+  if (!maxRatingLine) return { error: 'Maksimal reyting topilmadi (narxdan keyin)' };
+  if (!clubLine) return { error: 'Klub nomi topilmadi (maksimal reytingdan keyin)' };
+  if (!countryLine) return { error: 'Davlat nomi topilmadi (klubdan keyin)' };
 
   const rating = numbers[0];
   if (rating < 1 || rating > 120) return { error: `Reyting 1–120 oralig'ida bo'lsin, topildi: ${rating}` };
@@ -54,7 +65,67 @@ function parsePostText(text, positions = POSITIONS) {
   if (/k/i.test(digits)) price *= 1000;
   if (!Number.isFinite(price) || price < 0) return { error: `Narx noto'g'ri: "${priceLine}"` };
 
-  return { rating, stats, name: name.slice(0, 60), position, price: Math.round(price) };
+  if (!/^\d{1,3}$/.test(maxRatingLine)) {
+    return { error: `Maksimal reyting noto'g'ri: "${maxRatingLine}"` };
+  }
+  const maxRating = Number(maxRatingLine);
+  if (maxRating < 1 || maxRating > 120) {
+    return { error: `Maksimal reyting 1–120 oralig'ida bo'lsin, topildi: ${maxRating}` };
+  }
+  if (maxRating < rating) {
+    return { error: `Maksimal reyting (${maxRating}) reytingdan (${rating}) kam bo'lmasligi kerak` };
+  }
+
+  return {
+    rating,
+    maxRating,
+    stats,
+    name: name.slice(0, 60),
+    position,
+    price: Math.round(price),
+    club: clubLine.slice(0, 60),
+    country: countryLine.slice(0, 60),
+  };
+}
+
+/**
+ * Kanaldan kelgan klub va davlatni bazaga moslaydi:
+ *  - Klub ro'yxatda bo'lmasa avtomatik yaratadi.
+ *  - Davlat faqat bazadagi davlatlar bilan bir xil bo'lsa qo'yiladi, aks holda '' (tanlanmagan).
+ */
+async function resolveClubAndCountry(rawClub, rawCountry) {
+  const clubInput = String(rawClub || '').trim().slice(0, 60);
+  const countryInput = String(rawCountry || '').trim().slice(0, 60);
+
+  let resolvedClub = '';
+  if (clubInput) {
+    const existingClub = await Club.findOne({ name: new RegExp(`^${escapeRegex(clubInput)}$`, 'i') }).lean();
+    if (existingClub) {
+      resolvedClub = existingClub.name;
+    } else {
+      try {
+        const created = await Club.create({ name: clubInput });
+        resolvedClub = created.name;
+      } catch (err) {
+        if (err && err.code === 11000) {
+          const dup = await Club.findOne({ name: new RegExp(`^${escapeRegex(clubInput)}$`, 'i') }).lean();
+          resolvedClub = dup ? dup.name : clubInput;
+        } else {
+          throw err;
+        }
+      }
+    }
+  }
+
+  let resolvedCountry = '';
+  if (countryInput) {
+    const existingCountry = await Country.findOne({ name: new RegExp(`^${escapeRegex(countryInput)}$`, 'i') }).lean();
+    if (existingCountry) {
+      resolvedCountry = existingCountry.name;
+    }
+  }
+
+  return { club: resolvedClub, country: resolvedCountry };
 }
 
 // t.me/c/<id>/<msg> (xususiy kanal) yoki t.me/<username>/<msg> (ommaviy kanal)
@@ -99,7 +170,7 @@ function attach(bot, Markup) {
     if (!(await isAdmin(ctx.from.id))) return;
     sessions.set(ctx.from.id, { step: 'url', data: {} });
     await ctx.reply(
-      "🆕 Yangi futbolchi.\nKanal postining havolasini yuboring. Post ichida: reyting, 26 statistika, ism, pozitsiya, narx va rasm bo'lishi kerak.\nBekor qilish: /cancel"
+      "🆕 Yangi futbolchi.\nKanal postining havolasini yuboring. Post ichida: reyting, 26 statistika, ism, pozitsiya, narx, max reyting, klub, davlat va rasm bo'lishi kerak.\nBekor qilish: /cancel"
     );
   });
 
@@ -125,21 +196,13 @@ function attach(bot, Markup) {
       if (!post.photoFileId) return ctx.reply("Postda rasm yo'q. Rasmli post yuboring.");
       const parsed = parsePostText(post.text);
       if (parsed.error) return ctx.reply(`Postni o'qib bo'lmadi: ${parsed.error}`);
-      Object.assign(s.data, parsed, { photoUrl: `tg:${post.photoFileId}` });
-      s.step = 'country';
-      return ctx.reply(`✅ ${parsed.name} (${parsed.position}), reyting ${parsed.rating}, narx ${parsed.price}.\nDavlatni yozing:`);
-    }
-
-    if (s.step === 'country') {
-      s.data.country = text.slice(0, 60);
-      s.step = 'club';
-      return ctx.reply('Klubni yozing:');
-    }
-
-    if (s.step === 'club') {
-      s.data.club = text.slice(0, 60);
+      const { club, country } = await resolveClubAndCountry(parsed.club, parsed.country);
+      Object.assign(s.data, parsed, { club, country, photoUrl: `tg:${post.photoFileId}` });
       s.step = 'category';
-      return ctx.reply('Kategoriyani tanlang:', categoryKeyboard(Markup));
+      return ctx.reply(
+        `✅ ${parsed.name} (${parsed.position}), reyting ${parsed.rating}/${parsed.maxRating}, narx ${parsed.price}, klub: ${club || '—'}, davlat: ${country || 'tanlanmadi'}.\nKategoriyani tanlang:`,
+        categoryKeyboard(Markup)
+      );
     }
 
     return next();
@@ -152,10 +215,10 @@ function attach(bot, Markup) {
     await ctx.answerCbQuery().catch(() => {});
     try {
       const last = await Player.findOne().sort({ code: -1 }).select('code').lean();
-      const { name, rating, price, position, club, country, category, stats, photoUrl } = s.data;
+      const { name, rating, maxRating, price, position, club, country, category, stats, photoUrl } = s.data;
       const p = await Player.create({
         code: (last?.code || 0) + 1,
-        name, rating, price, position, club, country, category, stats, photoUrl,
+        name, rating, maxRating: maxRating ?? null, price, position, club, country, category, stats, photoUrl,
       });
       sessions.delete(ctx.from.id);
       await ctx.reply(`✅ Futbolchi saqlandi: #${p.code} ${p.name} (${p.position}, ${p.rating}).`);
@@ -166,4 +229,4 @@ function attach(bot, Markup) {
   });
 }
 
-module.exports = { attach, parsePostText, parsePostUrl, STAT_KEYS };
+module.exports = { attach, parsePostText, parsePostUrl, resolveClubAndCountry, STAT_KEYS };

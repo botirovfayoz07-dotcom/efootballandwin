@@ -152,28 +152,36 @@ function statsBlock(stats = {}) {
 }
 
 function playerForm(p = {}) {
-  // Yangi o'yinchi faqat kanal posti orqali qo'shiladi: ism, pozitsiya, reyting, narx va rasm postdan olinadi
+  // Yangi o'yinchi faqat kanal posti havolasi orqali qo'shiladi: barcha ma'lumotlar postdan olinadi
   const isNew = !p.id;
+  if (isNew) {
+    openSheet(`
+      <h3>Yangi o'yinchi (kanal posti orqali)</h3>
+      <form class="admin-form" data-admin-form="player" data-id="">
+        ${field('channelUrl', 'Kanal posti havolasi (URL)', '')}
+        <p class="muted" style="font-size:12px">Post tartibi: reyting, 26 statistika, ism, pozitsiya, narx, max reyting, klub, davlat va rasm. Klub ro‘yxatda bo‘lmasa avtomatik yaratiladi; davlat bazadagi bilan mos kelmasa tahrirlashda tanlanadi.</p>
+        <button class="btn full" type="submit">Qo'shish</button>
+      </form>`);
+    return;
+  }
   openSheet(`
-    <h3>${isNew ? "Yangi o'yinchi (kanal posti orqali)" : "O'yinchini tahrirlash"}</h3>
-    <form class="admin-form" data-admin-form="player" data-id="${p.id || ''}">
-      ${isNew ? field('channelUrl', "Kanal posti havolasi (ism, reyting, statistika, pozitsiya, narx va rasm shu postdan olinadi)", '') : ''}
-      ${!isNew ? field('name', 'Ism', p.name) : ''}
+    <h3>O'yinchini tahrirlash</h3>
+    <form class="admin-form" data-admin-form="player" data-id="${p.id}">
+      ${field('name', 'Ism', p.name)}
       ${nameSelect('club', 'Klub', (ADMIN.data.clubs || []).map((c) => c.name), p.club)}
       ${nameSelect('country', 'Davlat', (ADMIN.data.countries || []).map((c) => c.name), p.country)}
-      ${isNew ? '' : `<div class="row">
+      <div class="row">
         ${select('position', 'Pozitsiya', POSITIONS.includes(p.position) || !p.position ? POSITIONS : [...POSITIONS, p.position], p.position || 'CF')}
         ${categorySelect('category', 'Turi', p.category || 'box')}
-      </div>`}
-      ${isNew ? categorySelect('category', 'Turi', 'box') : ''}
-      <div class="row">
-        ${isNew ? '' : field('rating', 'Reyting', p.rating ?? 80, 'number')}
-        ${field('maxRating', 'Maksimal reyting (bo‘sh = 120)', p.maxRating ?? '', 'number')}
-        ${isNew ? '' : field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
-      ${isNew ? '' : imageField('photoUrl', 'Rasm', p.photoUrl)}
-      ${isNew ? '' : statsBlock(p.stats)}
-      ${isNew ? '' : check('isActive', 'Faol', p.isActive)}
+      <div class="row">
+        ${field('rating', 'Reyting', p.rating ?? 80, 'number')}
+        ${field('maxRating', 'Maksimal reyting (bo‘sh = 120)', p.maxRating ?? '', 'number')}
+        ${field('price', 'Narx', p.price ?? 1000, 'number')}
+      </div>
+      ${imageField('photoUrl', 'Rasm', p.photoUrl)}
+      ${statsBlock(p.stats)}
+      ${check('isActive', 'Faol', p.isActive)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
 }
@@ -505,7 +513,7 @@ const FORMS = {
       if (!body.channelUrl) return toast("Kanal posti havolasini kiriting");
       await api('/admin/players/from-channel', {
         method: 'POST',
-        body: { url: body.channelUrl, club: body.club, country: body.country, category: body.category, maxRating: body.maxRating },
+        body: { url: body.channelUrl },
       });
     }
     toast('Saqlandi ✅');

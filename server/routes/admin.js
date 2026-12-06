@@ -26,7 +26,7 @@ const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
 const admin = require('../services/adminService');
 const ChannelPost = require('../models/ChannelPost');
-const { parsePostText, parsePostUrl, STAT_KEYS } = require('../services/botPlayerWizard');
+const { parsePostText, parsePostUrl, resolveClubAndCountry, STAT_KEYS } = require('../services/botPlayerWizard');
 const { PACK_CATEGORIES } = require('../utils/categories');
 const { serializePlayer } = require('../services/serializers');
 
@@ -116,9 +116,9 @@ router.get('/players', asyncHandler(async (req, res) => {
   res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
 }));
 
-// Kanal posti havolasi orqali yaratish: ism, reyting, statistika, pozitsiya, narx va rasm postdan olinadi
+// Kanal posti havolasi orqali yaratish: barcha ma'lumotlar (max reyting, klub, davlat ham) postdan olinadi
 router.post('/players/from-channel', asyncHandler(async (req, res) => {
-  const { url, club, country, category } = req.body || {};
+  const { url, category } = req.body || {};
   const ref = parsePostUrl(String(url || '').trim());
   if (!ref) throw new AppError(400, "Kanal havolasi noto'g'ri. Masalan: https://t.me/c/1234567890/42");
   const post = await ChannelPost.findOne(
@@ -128,11 +128,11 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
   if (!post.photoFileId) throw new AppError(400, "Postda rasm yo'q");
   const parsed = parsePostText(post.text);
   if (parsed.error) throw new AppError(400, `Postni o'qib bo'lmadi: ${parsed.error}`);
-  if (!String(club || '').trim()) throw new AppError(400, 'Klubni tanlang');
-  if (!String(country || '').trim()) throw new AppError(400, 'Davlatni tanlang');
-  if (!PACK_CATEGORIES.includes(category)) throw new AppError(400, "Turi noto'g'ri");
-  const mx = { maxRating: req.body?.maxRating };
+
+  const { club, country } = await resolveClubAndCountry(parsed.club, parsed.country);
+  const mx = { maxRating: parsed.maxRating };
   validateMaxRating(mx, parsed.rating);
+  const finalCategory = PACK_CATEGORIES.includes(category) ? category : 'box';
   const code = await admin.nextPlayerCode();
   const player = await Player.create({
     code,
@@ -143,9 +143,9 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
     price: parsed.price,
     stats: parsed.stats,
     photoUrl: `tg:${post.photoFileId}`,
-    club: String(club).trim().slice(0, 60),
-    country: String(country).trim().slice(0, 60),
-    category,
+    club,
+    country,
+    category: finalCategory,
   });
   res.status(201).json(serializePlayer(player));
 }));

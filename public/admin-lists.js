@@ -33,14 +33,9 @@ async function loadNameLists() {
   ADMIN.data.countries = countries;
 }
 
-// O'yinchi formasi ochilishidan oldin ro'yxatlarni yuklaydi
-const _pnNew = ACTIONS.playerNew;
+// O'yinchini tahrirlash ochilishidan oldin klub va davlat ro'yxatlarini yuklaydi
 const _pnEdit = ACTIONS.playerEdit;
 Object.assign(ACTIONS, {
-  playerNew: async (el, id) => {
-    await loadNameLists();
-    return _pnNew(el, id);
-  },
   playerEdit: async (el, id) => {
     await loadNameLists();
     return _pnEdit(el, id);
