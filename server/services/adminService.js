@@ -102,6 +102,35 @@ async function grantBonusPack({ actorId, targetId, packId, quantity, idempotency
   });
 }
 
+async function grantBonusPackAll({ actorId, packId, quantity, includeBots = false, idempotencyKey }) {
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'admin_grant_pack_all',
+    userId: actorId,
+    run: async (session) => {
+      const pack = await Pack.findById(packId).session(session);
+      if (!pack) throw new AppError(404, 'Pack topilmadi');
+
+      const baseFilter = includeBots ? {} : { isBot: { $ne: true } };
+      const incRes = await User.updateMany(
+        { ...baseFilter, 'bonusPacks.pack': pack._id },
+        { $inc: { 'bonusPacks.$[el].quantity': quantity } },
+        { arrayFilters: [{ 'el.pack': pack._id }], session }
+      );
+      const pushRes = await User.updateMany(
+        { ...baseFilter, 'bonusPacks.pack': { $ne: pack._id } },
+        { $push: { bonusPacks: { pack: pack._id, quantity } } },
+        { session }
+      );
+      const usersCount = (incRes.modifiedCount || 0) + (pushRes.modifiedCount || 0);
+      return {
+        meta: { scope: includeBots ? 'all_with_bots' : 'all_users', packId: String(pack._id), quantity, usersCount },
+        result: { all: true, usersCount, quantity },
+      };
+    },
+  });
+}
+
 async function resetUserCollection({ actorId, targetId, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
@@ -206,6 +235,7 @@ module.exports = {
   grantPlayer,
   revokePlayer,
   grantBonusPack,
+  grantBonusPackAll,
   resetUserCollection,
   resetAllCollections,
   deletePlayer,

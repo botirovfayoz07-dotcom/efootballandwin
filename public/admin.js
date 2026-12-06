@@ -237,8 +237,12 @@ async function grantForm(packId) {
   openSheet(`
     <h3>Bonus pack berish</h3>
     <form class="admin-form" data-admin-form="grant" data-id="${packId}">
-      ${userSelect(users)}
+      <label class="field"><span>Kimga berilsin</span><select name="userId">
+        <option value="__all__">🌍 Hammaga (barcha foydalanuvchilarga)</option>
+        ${users.map((u) => `<option value="${u.id}">${u.isBot ? `🤖 Bot: ${esc(u.clubName || u.firstName)}` : `${esc(u.firstName)} ${u.username ? '@' + esc(u.username) : ''}`}</option>`).join('')}
+      </select></label>
       ${field('quantity', 'Soni', 1, 'number')}
+      ${check('includeBots', 'Hammaga berilganda Bot klublarga ham qo‘shilsin', false)}
       <button class="btn full" type="submit">Berish</button>
     </form>`);
 }
@@ -540,6 +544,18 @@ const FORMS = {
 
   async grant(form, packId) {
     const f = readForm(form);
+    if (f.userId === '__all__') {
+      const ok = await confirmDialog(`Barcha foydalanuvchilarga ${Number(f.quantity) || 1} tadan bonus pack berilsinmi?`);
+      if (!ok) return;
+      const r = await api(`/admin/packs/${packId}/grant`, {
+        method: 'POST',
+        body: { all: true, includeBots: !!f.includeBots, quantity: f.quantity },
+        key: newKey(),
+      });
+      toast(`Hammaga bonus pack berildi (${r.usersCount || 0} ta hisob) 🎁`);
+      closeSheet();
+      return;
+    }
     await api(`/admin/packs/${packId}/grant`, { method: 'POST', body: { userId: f.userId, quantity: f.quantity }, key: newKey() });
     toast('Bonus pack berildi 🎁');
     closeSheet();

@@ -219,11 +219,33 @@ router.delete('/packs/:id', asyncHandler(async (req, res) => {
   res.json({ deleted: true });
 }));
 
-// Bonus pack berish — body: { userId, quantity }
+// Bonus pack berish — body: { userId?, all?, includeBots?, quantity }
 router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
   const quantity = Math.max(1, Math.min(100, Number(req.body.quantity) || 1));
+  const actorId = req.actor?._id || req.user._id;
+  const toAll = req.body?.all === true || req.body?.userId === '__all__';
+
+  if (toAll) {
+    const includeBots = !!req.body?.includeBots;
+    const result = await admin.grantBonusPackAll({
+      actorId,
+      packId: req.params.id,
+      quantity,
+      includeBots,
+      idempotencyKey: idempotencyKey(req),
+    });
+    const [pack, targets] = await Promise.all([
+      Pack.findById(req.params.id).select('name').lean(),
+      User.find({ isBot: { $ne: true }, telegramId: { $gt: 0 } }).select('telegramId').lean(),
+    ]);
+    if (pack && targets.length) {
+      notify.notifyPackGiftAll(targets.map((u) => u.telegramId), pack.name, quantity);
+    }
+    return res.json(result);
+  }
+
   const result = await admin.grantBonusPack({
-    actorId: req.actor?._id || req.user._id,
+    actorId,
     targetId: req.body.userId,
     packId: req.params.id,
     quantity,

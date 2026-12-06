@@ -37,4 +37,19 @@ function notifyPackGift(userId, packName, quantity) {
   return notifyUser(userId, `🎁 Sizga admin tomonidan <b>${escHtml(packName)}</b> packidan <b>${quantity} ta</b> bepul ochish berildi!`);
 }
 
-module.exports = { notifyUser, notifyCoinGift, notifyPlayerGift, notifyPackGift };
+// Hammaga bonus pack berilganda Telegram limitini oshirmasdan fonda xabar yuborish
+function notifyPackGiftAll(telegramIds = [], packName, quantity) {
+  const bot = getBot();
+  if (!bot || !Array.isArray(telegramIds) || !telegramIds.length) return;
+  const text = `🎁 Sizga admin tomonidan <b>${escHtml(packName)}</b> packidan <b>${quantity} ta</b> bepul ochish berildi!`;
+  (async () => {
+    for (let i = 0; i < telegramIds.length; i++) {
+      const tgId = telegramIds[i];
+      if (!tgId || tgId <= 0) continue;
+      await bot.telegram.sendMessage(tgId, text, { parse_mode: 'HTML' }).catch(() => {});
+      if ((i + 1) % 25 === 0) await new Promise((r) => setTimeout(r, 1100));
+    }
+  })().catch(() => {});
+}
+
+module.exports = { notifyUser, notifyCoinGift, notifyPlayerGift, notifyPackGift, notifyPackGiftAll };
