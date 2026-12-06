@@ -52,7 +52,7 @@ app.post(WEBHOOK_PATH, (req, res, next) => {
   next();
 });
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '54', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '55', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));

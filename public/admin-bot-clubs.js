@@ -1,5 +1,5 @@
-// Admin: Bot klublar (Clubs) — klub yaratish, taktika tanlash, tarkib yig'ish, aktiv/noaktiv qilish
-Object.assign(SECTIONS, { botClubs: 'Clubs' });
+// Admin: Switch Klub — asosiy profil va bot profillar o'rtasida almashish, bot yaratish, aktiv/noaktiv qilish
+Object.assign(SECTIONS, { botClubs: 'Switch Klub' });
 Object.assign(SECTION_RENDER, { botClubs: secBotClubs });
 
 const ADM_BOT = { selectedId: null, data: null, catalog: null };
@@ -25,30 +25,53 @@ async function secBotClubs() {
   if (ADM_BOT.selectedId) {
     return renderBotClubDetail(ADM_BOT.selectedId);
   }
-  const res = await api('/admin/bot-clubs');
+  const [res] = await Promise.all([api('/admin/bot-clubs'), refreshMe()]);
   ADM_BOT.data = res;
   const clubs = res.clubs || [];
+  const activeBotId = state.me?.actingAsBot ? state.me.id : '';
+  const mainName = state.me?.actorClubName || state.me?.club?.name || state.me?.firstName || 'Asosiy profil';
+
   adminBody().innerHTML = `
-    <p class="muted" style="margin-bottom:10px">Bot klublar aktiv bo‘lsa Online Matchda doim qidiruvda turadi va turnirlarga ham qo‘shish mumkin.</p>
-    <div class="toolbar">
-      <button class="btn small" data-admin="botClubNew">+ Yangi klub</button>
+    <p class="muted" style="margin-bottom:10px">Bot profiliga kirib xuddi oddiy user kabi bonus packlar oching va tarkib tuzing. Aktiv botlar Online Matchda doim qidiruvda turadi.</p>
+
+    <h4 style="margin-top:4px">👤 Asosiy profil</h4>
+    <div class="row-card" style="margin-bottom:12px;border-color:${!activeBotId ? 'rgba(245,197,66,.5)' : 'var(--line)'}">
+      <div style="flex:1;min-width:0">
+        <b>👤 ${esc(mainName)}</b>
+        <small style="color:${!activeBotId ? '#4ade80' : 'var(--muted)'}">${!activeBotId ? '🟢 Hozir faol profil' : 'Bot profilidan chiqib asosiyga qaytish'}</small>
+      </div>
+      <div class="row-actions">
+        ${activeBotId ? `<button class="btn small" data-admin="botSwitchMain">↩️ Qaytish</button>` : '<span class="muted" style="font-size:12px">Faol</span>'}
+      </div>
+    </div>
+
+    <div class="toolbar" style="justify-content:space-between;align-items:center">
+      <h4 style="margin:0">🤖 Bot profillar (${clubs.length})</h4>
+      <button class="btn small" data-admin="botClubNew">+ Yangi bot</button>
     </div>
     <div class="list">
-      ${clubs.map((c) => `
-        <div class="row-card">
+      ${clubs.map((c) => {
+        const isCurrent = activeBotId === c.id;
+        return `
+        <div class="row-card" style="border-color:${isCurrent ? 'rgba(245,197,66,.65)' : 'var(--line)'}">
           <div style="flex:1;min-width:0">
-            <b>🤖 ${esc(c.name)}</b>
-            <small>${esc(c.formation)} · ${c.starterCount}/11 asosiy (${c.benchCount} zaxira) · ${c.stats.wins}G ${c.stats.draws}D ${c.stats.losses}M</small>
+            <b>🤖 ${esc(c.name)} ${isCurrent ? '· 🟢 Kirilgan' : ''}</b>
+            <small>${esc(c.formation)} · ${c.starterCount}/11 (${c.benchCount} zax.) · 🪙 ${c.coins} · 🥇 ${c.goldCoins}${c.bonusPacksCount ? ` · 🎁 ${c.bonusPacksCount}` : ''}</small>
             <small style="color:${c.botActive ? '#4ade80' : 'var(--muted)'}">
               ${c.botActive ? '🟢 Aktiv (Online Match qidiruvda)' : (c.ready ? '⚪ Noaktiv' : `⚠️ Kamida ${c.minLineup} ta o‘yinchi + GK kerak`)}
             </small>
           </div>
-          <div class="row-actions">
+          <div class="row-actions wrap">
+            ${isCurrent
+              ? `<button class="icon-btn sm" data-admin="botSwitchMain" title="Asosiyga qaytish">↩️</button>`
+              : `<button class="btn small" data-admin="botClubSwitch" data-id="${esc(c.id)}" title="Bot profiliga kirish">🚪 Kirish</button>`}
             <button class="icon-btn sm" data-admin="botClubToggle" data-id="${esc(c.id)}" data-active="${c.botActive ? '0' : '1'}" title="${c.botActive ? 'Noaktiv qilish' : 'Aktiv qilish'}">${c.botActive ? '⏸' : '🟢'}</button>
+            <button class="icon-btn sm" data-admin="botClubReward" data-id="${esc(c.id)}" title="Coin / Bonus pack berish">🎁</button>
             <button class="icon-btn sm" data-admin="botClubManage" data-id="${esc(c.id)}" title="Tarkib va sozlash">⚙️</button>
             <button class="icon-btn sm" data-admin="botClubDelete" data-id="${esc(c.id)}" title="O'chirish">🗑️</button>
           </div>
-        </div>`).join('') || '<div class="empty">Hozircha Bot klublar yo‘q. "+ Yangi klub" tugmasini bosing.</div>'}
+        </div>`;
+      }).join('') || '<div class="empty">Hozircha Bot profillar yo‘q. "+ Yangi bot" tugmasini bosing.</div>'}
     </div>`;
 }
 
@@ -84,9 +107,12 @@ async function renderBotClubDetail(id) {
   adminBody().innerHTML = `
     <div class="toolbar" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
       <button class="btn small" data-admin="botClubBack">← Ro'yxat</button>
-      <button class="btn small ${c.botActive ? 'danger' : ''}" data-admin="botClubToggle" data-id="${esc(c.id)}" data-active="${c.botActive ? '0' : '1'}">
-        ${c.botActive ? '⏸ Noaktiv qilish' : '🟢 Aktiv qilish (Bot qidiruvda)'}
-      </button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn small" data-admin="botClubSwitch" data-id="${esc(c.id)}">🚪 Profilga kirish</button>
+        <button class="btn small ${c.botActive ? 'danger' : ''}" data-admin="botClubToggle" data-id="${esc(c.id)}" data-active="${c.botActive ? '0' : '1'}">
+          ${c.botActive ? '⏸ Noaktiv qilish' : '🟢 Aktiv qilish'}
+        </button>
+      </div>
     </div>
 
     <div class="row-card" style="margin-bottom:10px">
@@ -232,6 +258,42 @@ async function openBotPlayerModal(clubId, slot = null) {
 
 Object.assign(ACTIONS, {
   botClubNew: () => botClubCreateSheet(),
+  botClubSwitch: async (el, id) => {
+    setActAsBot(id);
+    await refreshMe();
+    ADM_BOT.selectedId = null;
+    toast(`🤖 ${state.me?.club?.name || 'Bot'} profiliga kirildi`);
+    go('profile');
+  },
+  botSwitchMain: async () => {
+    setActAsBot('');
+    await refreshMe();
+    toast('Asosiy profilga qaytildi 👤');
+    reload();
+  },
+  botClubReward: async (el, id) => {
+    const c = (ADM_BOT.data?.clubs || []).find((x) => x.id === id);
+    const packs = await api('/admin/packs');
+    openSheet(`
+      <h3>🎁 ${esc(c?.name || 'Bot')} — balans va bonus pack</h3>
+      <form class="admin-form" data-admin-form="botRewardBalance" data-id="${esc(id)}" style="margin-bottom:14px">
+        <div class="row">
+          ${field('coinsDelta', 'Coin (+/−)', 0, 'number')}
+          ${field('goldDelta', 'Oltin coin (+/−)', 0, 'number')}
+        </div>
+        <button class="btn full" type="submit">Balansni qo'llash</button>
+      </form>
+      ${packs.length ? `
+        <form class="admin-form" data-admin-form="botRewardPack" data-id="${esc(id)}">
+          <label class="field"><span>Bonus pack</span>
+            <select name="packId">
+              ${packs.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.category)})</option>`).join('')}
+            </select>
+          </label>
+          ${field('quantity', 'Soni', 1, 'number')}
+          <button class="btn full" type="submit">Bonus pack berish</button>
+        </form>` : '<div class="muted">Packlar topilmadi</div>'}`);
+  },
   botClubManage: (el, id) => { ADM_BOT.selectedId = id; return reload(); },
   botClubBack: () => { ADM_BOT.selectedId = null; return reload(); },
   botClubToggle: async (el, id) => {
@@ -318,6 +380,28 @@ Object.assign(FORMS, {
     const f = readForm(form);
     await api(`/admin/bot-clubs/${encodeURIComponent(id)}`, { method: 'PUT', body: { name: f.name, formation: f.formation } });
     toast('Saqlandi ✅');
+    reload();
+  },
+  async botRewardBalance(form, id) {
+    const f = readForm(form);
+    await api(`/admin/users/${encodeURIComponent(id)}/balance`, {
+      method: 'PATCH',
+      body: { coinsDelta: f.coinsDelta || 0, goldDelta: f.goldDelta || 0, pointsDelta: 0 },
+      key: newKey(),
+    });
+    toast('Balans yangilandi ✅');
+    closeSheet();
+    reload();
+  },
+  async botRewardPack(form, id) {
+    const f = readForm(form);
+    await api(`/admin/packs/${encodeURIComponent(f.packId)}/grant`, {
+      method: 'POST',
+      body: { userId: id, quantity: Number(f.quantity) || 1 },
+      key: newKey(),
+    });
+    toast('Bonus pack berildi 🎁');
+    closeSheet();
     reload();
   },
 });

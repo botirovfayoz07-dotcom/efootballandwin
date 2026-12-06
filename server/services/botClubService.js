@@ -53,6 +53,7 @@ function serializeBotClub(u, ownedDocs = [], formationSlotsMap = new Map()) {
   const hasGk = lineup.some((l) => l.slot === 0);
   const ready = lineup.length >= MIN_LINEUP && hasGk;
   const ms = u.matchStats || {};
+  const bonusPacksCount = (u.bonusPacks || []).reduce((sum, b) => sum + (b.quantity > 0 ? b.quantity : 0), 0);
 
   return {
     id: String(u._id),
@@ -64,6 +65,9 @@ function serializeBotClub(u, ownedDocs = [], formationSlotsMap = new Map()) {
     maxLineup: LINEUP_SIZE,
     starterCount: lineup.length,
     benchCount: bench.length,
+    coins: u.coins || 0,
+    goldCoins: u.goldCoins || 0,
+    bonusPacksCount,
     lineup,
     bench,
     stats: {

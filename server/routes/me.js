@@ -31,7 +31,20 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
     if (cat) bonusByCategory[cat] = (bonusByCategory[cat] || 0) + b.quantity;
   }
   const user = serializeUser(req.user);
-  res.json({ ...user, ownedCount, invited, bonusByCategory, lineupSize: LINEUP_SIZE, lineupActive: lineupIsValid(req.user.lineup) });
+  res.json({
+    ...user,
+    role: req.actorRole || user.role,
+    isBot: !!req.user.isBot,
+    botActive: !!req.user.botActive,
+    actingAsBot: !!req.actingAsBot,
+    actorId: req.actor ? String(req.actor._id) : null,
+    actorClubName: req.actor ? (req.actor.club?.name || req.actor.firstName || 'Asosiy profil') : null,
+    ownedCount,
+    invited,
+    bonusByCategory,
+    lineupSize: LINEUP_SIZE,
+    lineupActive: lineupIsValid(req.user.lineup),
+  });
 }));
 
 // Har qanday login qilgan user boshqa userning avatarini ko'ra oladi (reyting uchun)

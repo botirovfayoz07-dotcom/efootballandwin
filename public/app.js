@@ -5,6 +5,20 @@ tg?.expand();
 const INIT = tg?.initData || '';
 const view = ensureEl('view', 'view');
 const state = { me: null };
+const ACT_AS_KEY = 'agy_act_as_bot';
+let ACT_AS_BOT = '';
+try { ACT_AS_BOT = localStorage.getItem(ACT_AS_KEY) || ''; } catch (_) {}
+
+function getActAsBot() { return ACT_AS_BOT; }
+function setActAsBot(botId) {
+  ACT_AS_BOT = botId ? String(botId) : '';
+  try {
+    if (ACT_AS_BOT) localStorage.setItem(ACT_AS_KEY, ACT_AS_BOT);
+    else localStorage.removeItem(ACT_AS_KEY);
+  } catch (_) {}
+}
+window.getActAsBot = getActAsBot;
+window.setActAsBot = setActAsBot;
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -27,6 +41,7 @@ const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-$
 /* ---------- API ---------- */
 async function api(path, { method = 'GET', body, key } = {}) {
   const headers = { 'x-init-data': INIT };
+  if (ACT_AS_BOT) headers['x-act-as'] = ACT_AS_BOT;
   if (body) headers['Content-Type'] = 'application/json';
   if (key) headers['Idempotency-Key'] = key;
   const res = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -56,8 +71,51 @@ function showSubscriptionGate(link) {
   document.getElementById('subRecheck').onclick = () => location.reload();
 }
 
+function renderBotModeBar() {
+  let bar = document.getElementById('botModeBar');
+  const me = state.me;
+  if (!me || !me.actingAsBot) {
+    if (bar) bar.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'botModeBar';
+    bar.className = 'bot-mode-bar';
+    document.body.insertBefore(bar, view);
+  }
+  const on = !!me.botActive;
+  bar.innerHTML = `
+    <span class="bot-mode-name">🤖 <b>${esc(me.club?.name || me.firstName || 'Bot')}</b></span>
+    <button class="btn small ${on ? '' : 'muted-btn'}" id="botModeToggle" title="Online Match bot qidiruvi holati">${on ? '🟢 Aktiv' : '⚪ Noaktiv'}</button>
+    <button class="btn small" id="botModeExit">↩️ Asosiy</button>`;
+  bar.querySelector('#botModeToggle').onclick = async () => {
+    try {
+      const updated = await api(`/admin/bot-clubs/${encodeURIComponent(me.id)}`, {
+        method: 'PUT',
+        body: { botActive: !me.botActive },
+      });
+      state.me.botActive = !!updated.botActive;
+      renderBotModeBar();
+      toast(updated.botActive ? 'Bot aktiv qilindi (qidiruvda) 🟢' : 'Bot noaktiv qilindi ⏸');
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+  bar.querySelector('#botModeExit').onclick = async () => {
+    setActAsBot('');
+    await refreshMe();
+    toast('Asosiy profilga qaytildi 👤');
+    const cur = document.querySelector('.tab.active')?.dataset?.tab || 'profile';
+    go(cur);
+  };
+}
+window.renderBotModeBar = renderBotModeBar;
+
 const refreshMe = async () => {
   state.me = await api('/me');
+  if (!state.me?.actingAsBot && ACT_AS_BOT) setActAsBot('');
+  renderBotModeBar();
   applyDrawBadge();
   return state.me;
 };

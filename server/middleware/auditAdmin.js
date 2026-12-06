@@ -21,10 +21,11 @@ function auditAdmin(req, res, next) {
   if (!MUTATING.has(req.method)) return next();
   const body = trim(req.body);
   res.on('finish', () => {
-    if (req.user?.role !== 'admin') return;
+    const adminUser = req.actor || req.user;
+    if ((req.actorRole || adminUser?.role) !== 'admin') return;
     AdminLog.create({
-      actor: req.user._id,
-      actorTelegramId: req.user.telegramId,
+      actor: adminUser._id,
+      actorTelegramId: adminUser.telegramId,
       method: req.method,
       path: req.originalUrl.split('?')[0],
       status: res.statusCode,

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const { getStartValues, startBonusPacks } = require('../services/generalSettings');
 const { verifyInitData } = require('../utils/telegramAuth');
@@ -58,6 +59,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
   const due = !lastWrite.has(tg.id) || now - lastWrite.get(tg.id) > WRITE_EVERY_MS;
 
   // Yozish kerak bo'lmasa — faqat o'qiymiz (bitta so'rov kamayadi)
+  let actor = null;
   if (!due) {
     const existing = await User.findOne({ telegramId: tg.id });
     if (existing) {
@@ -65,36 +67,55 @@ const requireAuth = asyncHandler(async (req, res, next) => {
       if (existing.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
       if (await subscriptionBlock(tg, role, res)) return;
       applyPendingReferral(existing, tg);
-      req.user = existing;
+      actor = existing;
+    }
+  }
+
+  if (!actor) {
+    lastWrite.set(tg.id, now);
+    const user = await withUpsertRetry(() => User.findOneAndUpdate(
+      { telegramId: tg.id },
+      {
+        $set: {
+          username: tg.username || '',
+          lastSeenAt: new Date(),
+          firstName: tg.first_name || '',
+          lastName: tg.last_name || '',
+          role,
+        },
+        $setOnInsert: { telegramId: tg.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ));
+
+    if (user.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
+    if (await subscriptionBlock(tg, role, res)) return;
+    applyPendingReferral(user, tg);
+    actor = user;
+  }
+
+  req.actor = actor;
+  req.actorRole = role;
+  req.actingAsBot = false;
+
+  // Faqat admin uchun: x-act-as sarlavhasi orqali bot klub profili nomidan ishlash
+  const actAsId = req.get('x-act-as');
+  if (role === 'admin' && actAsId && mongoose.isValidObjectId(actAsId)) {
+    const botUser = await User.findOne({ _id: actAsId, isBot: true });
+    if (botUser) {
+      botUser.role = 'user';
+      req.user = botUser;
+      req.actingAsBot = true;
       return next();
     }
   }
 
-  lastWrite.set(tg.id, now);
-  const user = await withUpsertRetry(() => User.findOneAndUpdate(
-    { telegramId: tg.id },
-    {
-      $set: {
-        username: tg.username || '',
-        lastSeenAt: new Date(),
-        firstName: tg.first_name || '',
-        lastName: tg.last_name || '',
-        role,
-      },
-      $setOnInsert: { telegramId: tg.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
-    },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  ));
-
-  if (user.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
-  if (await subscriptionBlock(tg, role, res)) return;
-  applyPendingReferral(user, tg);
-  req.user = user;
+  req.user = actor;
   next();
 });
 
 function requireAdmin(req, res, next) {
-  if (req.user?.role !== 'admin') return res.status(403).json({ error: "Faqat adminlar uchun" });
+  if ((req.actorRole || req.user?.role) !== 'admin') return res.status(403).json({ error: "Faqat adminlar uchun" });
   next();
 }
 

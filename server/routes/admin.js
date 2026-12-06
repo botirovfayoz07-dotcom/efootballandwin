@@ -177,7 +177,7 @@ router.delete('/players/:id', asyncHandler(async (req, res) => {
     ? await Player.findById(req.params.id).select('photoUrl').lean()
     : null;
   const result = await admin.deletePlayer({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     playerId: req.params.id,
     idempotencyKey: idempotencyKey(req),
   });
@@ -223,7 +223,7 @@ router.delete('/packs/:id', asyncHandler(async (req, res) => {
 router.post('/packs/:id/grant', asyncHandler(async (req, res) => {
   const quantity = Math.max(1, Math.min(100, Number(req.body.quantity) || 1));
   const result = await admin.grantBonusPack({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     targetId: req.body.userId,
     packId: req.params.id,
     quantity,
@@ -286,7 +286,7 @@ router.get('/users/:id/stats', asyncHandler(async (req, res) => {
 router.post('/users/:id/suspend', asyncHandler(async (req, res) => {
   const target = await User.findById(req.params.id);
   if (!target) throw new AppError(404, 'Foydalanuvchi topilmadi');
-  if (target.role === 'admin' || String(target._id) === String(req.user._id)) throw new AppError(400, "Adminni bloklab bo'lmaydi");
+  if (target.role === 'admin' || String(target._id) === String(req.actor?._id || req.user._id)) throw new AppError(400, "Adminni bloklab bo'lmaydi");
   target.suspended = true;
   target.suspendedReason = String(req.body?.reason || '').slice(0, 200);
   await target.save();
@@ -308,7 +308,7 @@ router.patch('/users/:id/balance', asyncHandler(async (req, res) => {
   const coinsDelta = Number(req.body.coinsDelta) || 0;
   const goldDelta = Number(req.body.goldDelta) || 0;
   const result = await admin.adjustBalance({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     targetId: req.params.id,
     coinsDelta,
     goldDelta,
@@ -323,7 +323,7 @@ router.patch('/users/:id/balance', asyncHandler(async (req, res) => {
 // O'yinchi berish — body: { playerId }
 router.post('/users/:id/players', asyncHandler(async (req, res) => {
   const result = await admin.grantPlayer({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     targetId: req.params.id,
     playerId: req.body.playerId,
     idempotencyKey: idempotencyKey(req),
@@ -335,7 +335,7 @@ router.post('/users/:id/players', asyncHandler(async (req, res) => {
 
 router.delete('/users/:id/players/:ownedId', asyncHandler(async (req, res) => {
   res.json(await admin.revokePlayer({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     targetId: req.params.id,
     ownedId: req.params.ownedId,
     idempotencyKey: idempotencyKey(req),
@@ -344,7 +344,7 @@ router.delete('/users/:id/players/:ownedId', asyncHandler(async (req, res) => {
 
 router.post('/users/:id/reset', asyncHandler(async (req, res) => {
   res.json(await admin.resetUserCollection({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     targetId: req.params.id,
     idempotencyKey: idempotencyKey(req),
   }));
@@ -353,7 +353,7 @@ router.post('/users/:id/reset', asyncHandler(async (req, res) => {
 // Hammasini tozalash — body: { confirm: "RESET" }
 router.post('/reset-all', asyncHandler(async (req, res) => {
   if (req.body?.confirm !== 'RESET') throw new AppError(400, "Tasdiqlash uchun confirm: \"RESET\" yuboring");
-  res.json(await admin.resetAllCollections({ actorId: req.user._id, idempotencyKey: idempotencyKey(req) }));
+  res.json(await admin.resetAllCollections({ actorId: req.actor?._id || req.user._id, idempotencyKey: idempotencyKey(req) }));
 }));
 
 // Foydalanuvchining barcha o'yinchilari (kolleksiya ko'rish uchun)
@@ -377,7 +377,7 @@ router.get('/market', asyncHandler(async (req, res) => {
 
 router.post('/market', asyncHandler(async (req, res) => {
   res.json(await admin.createListing({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     playerId: req.body.playerId,
     price: Number(req.body.price),
     currency: req.body.currency,
@@ -386,7 +386,7 @@ router.post('/market', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/market/:id', asyncHandler(async (req, res) => {
-  res.json(await admin.cancelListing({ actorId: req.user._id, listingId: req.params.id, idempotencyKey: idempotencyKey(req) }));
+  res.json(await admin.cancelListing({ actorId: req.actor?._id || req.user._id, listingId: req.params.id, idempotencyKey: idempotencyKey(req) }));
 }));
 
 /* ----- Coin paketlari, to'lovlar, karta sozlamalari ----- */
@@ -419,7 +419,7 @@ router.get('/payments', asyncHandler(async (req, res) => {
 
 router.post('/payments/:id/approve', asyncHandler(async (req, res) => {
   res.json(await coinService.approvePayment({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     requestId: req.params.id,
     idempotencyKey: idempotencyKey(req),
   }));
@@ -427,7 +427,7 @@ router.post('/payments/:id/approve', asyncHandler(async (req, res) => {
 
 router.post('/payments/:id/reject', asyncHandler(async (req, res) => {
   res.json(await coinService.rejectPayment({
-    actorId: req.user._id,
+    actorId: req.actor?._id || req.user._id,
     requestId: req.params.id,
     idempotencyKey: idempotencyKey(req),
   }));

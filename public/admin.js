@@ -43,8 +43,8 @@ function check(name, label, on) {
 }
 
 function userSelect(users) {
-  return `<label class="field"><span>Foydalanuvchi</span><select name="userId">
-    ${users.map((u) => `<option value="${u.id}">${esc(u.firstName)} ${u.username ? '@' + esc(u.username) : ''}</option>`).join('')}
+  return `<label class="field"><span>Foydalanuvchi / Bot klub</span><select name="userId">
+    ${users.map((u) => `<option value="${u.id}">${u.isBot ? `🤖 Bot: ${esc(u.clubName || u.firstName)}` : `${esc(u.firstName)} ${u.username ? '@' + esc(u.username) : ''}`}</option>`).join('')}
   </select></label>`;
 }
 
@@ -71,7 +71,7 @@ const ADMIN_GROUPS = [
   ['Taktics', ['formations', 'managers']],
   ['Online Match', ['miniMatch', 'rating']],
   ['Turnirlar', ['tournaments']],
-  ['Clubs', ['botClubs']],
+  ['Switch Klub', ['botClubs']],
   ['Kayfiyat', ['moods']],
   ['Bonuslar', ['referral', 'general']],
   ['Audit log', ['logs']],
@@ -232,7 +232,7 @@ function packForm(pack = {}) {
 }
 
 async function grantForm(packId) {
-  const users = await api('/admin/users');
+  const users = await api('/admin/users?includeBots=1');
   ADMIN.data.users = users;
   openSheet(`
     <h3>Bonus pack berish</h3>

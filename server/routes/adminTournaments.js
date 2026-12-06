@@ -11,7 +11,7 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
-  res.status(201).json(await tournamentService.adminCreateTournament(req.body || {}, req.user._id));
+  res.status(201).json(await tournamentService.adminCreateTournament(req.body || {}, req.actor?._id || req.user._id));
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
