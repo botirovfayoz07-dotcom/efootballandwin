@@ -212,6 +212,9 @@ async function secPacks() {
       </div>`).join('') || '<div class="empty">Pack yo\'q</div>'}</div>`;
 }
 
+const PACK_MIN_PLAYERS = 6;
+const PACK_MAX_PLAYERS = 150;
+
 function packForm(pack = {}) {
   const current = new Map((pack.entries || []).map((e) => [e.playerId, e.weight]));
   const players = (ADMIN.data.players || []).filter((p) => p.isActive);
@@ -226,8 +229,8 @@ function packForm(pack = {}) {
       </div>
       <p class="muted">Valyuta: standart (box) packlar — 🪙 coin, qolgan turlar — 🥇 oltin coin (avtomatik). Ochish narxlari shu valyutada.</p>
       ${textArea('description', 'Tavsif', pack.description)}
-      ${check('isActive', "Faol (faol packda 6–20 o'yinchi bo'lishi kerak)", pack.id ? pack.isActive : true)}
-      <h4>O'yinchilar — ehtimolni qo'lda berish ixtiyoriy (bo'sh = avtomatik)</h4>
+      ${check('isActive', `Faol (faol packda ${PACK_MIN_PLAYERS}–${PACK_MAX_PLAYERS} o'yinchi bo'lishi kerak)`, pack.id ? pack.isActive : true)}
+      <h4>O'yinchilar (tanlangan: <span id="packSelCount">${current.size}</span> / ${PACK_MAX_PLAYERS}) — ehtimolni qo'lda berish ixtiyoriy</h4>
       <div class="pl-list">
         ${players.map((p) => `
           <div class="pl-row">
@@ -237,6 +240,13 @@ function packForm(pack = {}) {
       </div>
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
+  const sheet = document.getElementById('sheet');
+  sheet?.querySelector('form')?.addEventListener('change', (e) => {
+    if (e.target.name !== 'pl') return;
+    const cnt = sheet.querySelectorAll('input[name="pl"]:checked').length;
+    const el = document.getElementById('packSelCount');
+    if (el) el.textContent = String(cnt);
+  });
 }
 
 async function grantForm(packId) {
@@ -565,6 +575,9 @@ const FORMS = {
       playerId: cb.value,
       weight: f[`w_${cb.value}`] ?? null,
     }));
+    if (f.isActive && (entries.length < PACK_MIN_PLAYERS || entries.length > PACK_MAX_PLAYERS)) {
+      return toast(`Faol packda ${PACK_MIN_PLAYERS}–${PACK_MAX_PLAYERS} o'yinchi bo'lishi kerak`);
+    }
     const body = {
       name: f.name, category: f.category, price: f.price, openLimit: f.openLimit ?? 0,
       description: f.description, isActive: f.isActive, entries,

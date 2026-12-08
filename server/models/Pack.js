@@ -27,11 +27,16 @@ const packSchema = new Schema(
   { timestamps: true }
 );
 
-// Faol pack 6–30 o'yinchidan iborat bo'lishi va o'yinchilar takrorlanmasligi shart
+const MIN_PACK_PLAYERS = 6;
+const MAX_PACK_PLAYERS = 150;
+
+// Faol pack 6–150 o'yinchidan iborat bo'lishi va o'yinchilar takrorlanmasligi shart
 packSchema.pre('validate', function (next) {
   if (this.isActive) {
     const n = this.entries.length;
-    if (n < 6 || n > 30) this.invalidate('entries', "Pack 6–30 o'yinchidan iborat bo'lishi kerak");
+    if (n < MIN_PACK_PLAYERS || n > MAX_PACK_PLAYERS) {
+      this.invalidate('entries', `Pack ${MIN_PACK_PLAYERS}–${MAX_PACK_PLAYERS} o'yinchidan iborat bo'lishi kerak`);
+    }
     const ids = this.entries.map((e) => String(e.player));
     if (new Set(ids).size !== ids.length) this.invalidate('entries', "Packda o'yinchi takrorlanmasligi kerak");
   }
