@@ -102,6 +102,7 @@ const ratingService = require('../services/ratingService');
 const rankingsRoute = require('./rankings');
 
 router.get('/rating-settings', asyncHandler(async (req, res) => {
+  await ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message));
   res.json(await ratingService.getSettings());
 }));
 

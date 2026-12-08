@@ -1,11 +1,79 @@
 // Admin: Online Match sozlamalari, so'nggi matchlar boshqaruvi va Reyting sozlamalari
 Object.assign(SECTION_RENDER, { rating: secRating, miniMatch: secMiniMatch });
 
-/* ----- Reyting: Online Matchlar limiti, ballar va reytingni 0 dan boshlash ----- */
+/* ----- Reyting: Online Matchlar limiti, ballar, mavsum dedlayni, Top 3 sovg'alar va 0 dan boshlash ----- */
+function toLocalDatetimeInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function ratingPrizeFields(slotKey, title, p = {}, packs = [], players = []) {
+  const packOpts = ['<option value="">— Free pack yo\'q —</option>']
+    .concat(packs.map((pk) => `<option value="${pk.id}" ${pk.id === p.packId ? 'selected' : ''}>${esc(pk.name)}</option>`))
+    .join('');
+  const playerOpts = ['<option value="">— Futbolchi yo\'q —</option>']
+    .concat(players.map((pl) => `<option value="${pl.id}" ${pl.id === p.playerId ? 'selected' : ''}>${esc(pl.name)} (${esc(pl.position)} · ${pl.rating})</option>`))
+    .join('');
+  return `
+    <div style="border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;background:rgba(0,0,0,.18)">
+      <b>${title}</b>
+      <div class="row">
+        ${field(`${slotKey}_coins`, 'Coin', p.coins ?? 0, 'number')}
+        ${field(`${slotKey}_gold`, 'Oltin coin', p.gold ?? 0, 'number')}
+      </div>
+      <div class="row">
+        <label class="field"><span>Free / Bonus pack</span>
+          <select name="${slotKey}_packId">${packOpts}</select></label>
+        ${field(`${slotKey}_packCount`, 'Pack soni', p.packCount ?? 0, 'number')}
+      </div>
+      <label class="field"><span>Futbolchi (Player)</span>
+        <select name="${slotKey}_playerId">${playerOpts}</select></label>
+    </div>`;
+}
+
+function formatWinnerPrize(g = {}) {
+  const parts = [];
+  if (g.coins > 0) parts.push(`${Number(g.coins).toLocaleString('uz-UZ')} coin`);
+  if (g.gold > 0) parts.push(`${Number(g.gold).toLocaleString('uz-UZ')} oltin`);
+  if (g.packCount > 0 && g.packName) parts.push(`${g.packName} (${g.packCount}x)`);
+  if (g.playerName) parts.push(g.playerSkipped ? `${g.playerName} (avvaldan bor)` : g.playerName);
+  return parts.join(' · ') || 'Sovrin belgilanmagan';
+}
+
 async function secRating() {
-  const s = await api('/admin/rating-settings');
+  const [s, packs, rawPlayers] = await Promise.all([
+    api('/admin/rating-settings'),
+    api('/admin/packs'),
+    api('/admin/players'),
+  ]);
+  const players = [...rawPlayers].sort((a, b) => (b.rating || 0) - (a.rating || 0) || String(a.name).localeCompare(String(b.name)));
   const limit = s.matchLimit ?? s.penaltyMatchLimit ?? 0;
+  const prizes = s.prizes || {};
+  const now = Date.now();
+  const dlMs = s.deadlineAt ? new Date(s.deadlineAt).getTime() : null;
+  let seasonStatusHtml = '<div class="row-card"><div><b>Dedlayn belgilanmagan</b><small>Vaqt va sovg\'alar belgilansa, Match bo\'limida ko\'rinadi</small></div></div>';
+  if (s.rewardsGranted && s.distributedAt) {
+    const winnersHtml = (s.winners || []).map((w) => `
+      <div class="row-card">
+        <div>
+          <b>${w.rank === 1 ? '🥇' : w.rank === 2 ? '🥈' : '🥉'} ${w.rank}-o'rin: ${esc(w.name)} (${w.points} ball)</b>
+          <small>${esc(formatWinnerPrize(w.granted))}</small>
+        </div>
+      </div>`).join('');
+    seasonStatusHtml = `
+      <div class="row-card"><div><b>✅ Mavsum yakunlangan va sovg'alar tarqatilgan</b><small>${new Date(s.distributedAt).toLocaleString('uz-UZ')}</small></div></div>
+      ${winnersHtml}`;
+  } else if (dlMs && dlMs > now) {
+    seasonStatusHtml = `<div class="row-card"><div><b>🟢 Reyting mavsumi faol</b><small>Dedlayn: ${new Date(dlMs).toLocaleString('uz-UZ')}</small></div></div>`;
+  } else if (dlMs) {
+    seasonStatusHtml = `<div class="row-card"><div><b>⏳ Dedlayn vaqti tugagan</b><small>G'oliblar aniqlanmoqda: ${new Date(dlMs).toLocaleString('uz-UZ')}</small></div></div>`;
+  }
+
   adminBody().innerHTML = `
+    ${seasonStatusHtml}
     <form class="admin-form" data-admin-form="ratingSettings">
       ${field('matchLimit', "Reytingga yoziladigan Online Matchlar limiti (har bir foydalanuvchi uchun, 0 = cheksiz)", limit, 'number')}
       <div class="row">
@@ -13,6 +81,16 @@ async function secRating() {
         ${field('drawRankingPoints', "Durang ballari", s.drawRankingPoints ?? 1, 'number')}
         ${field('lossRankingPoints', "Mag'lubiyat ballari", s.lossRankingPoints ?? 0, 'number')}
       </div>
+      <label class="field"><span>Mavsum dedlayni (vaqt tugagach Top 3 ga avtomatik sovg'a beriladi)</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input name="deadlineAt" id="ratingDeadlineInput" type="datetime-local" value="${val(toLocalDatetimeInput(s.deadlineAt))}" style="flex:1">
+          <button class="btn small ghost" type="button" data-admin="ratingClearDeadline">Tozalash</button>
+        </div>
+      </label>
+      <h3>🏆 Kuchli 3 o'rin sovg'alari</h3>
+      ${ratingPrizeFields('first', "🥇 1-o'rin sovg'asi", prizes.first, packs, players)}
+      ${ratingPrizeFields('second', "🥈 2-o'rin sovg'asi", prizes.second, packs, players)}
+      ${ratingPrizeFields('third', "🥉 3-o'rin sovg'asi", prizes.third, packs, players)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>
     <p class="muted">Har bir foydalanuvchining birinchi N ta tasodifiy (navbat) Online Matchi natijasi reytingga yoziladi.
@@ -27,6 +105,10 @@ async function secRating() {
 }
 
 Object.assign(ACTIONS, {
+  ratingClearDeadline: () => {
+    const el = document.getElementById('ratingDeadlineInput');
+    if (el) el.value = '';
+  },
   ratingReset: async () => {
     const keepBonus = !!document.querySelector('[name=keepBonus]')?.checked;
     if (!(await confirmDialog("Reyting 0 dan boshlansinmi? Bu amalni qaytarib bo'lmaydi."))) return;
@@ -39,6 +121,24 @@ Object.assign(ACTIONS, {
 Object.assign(FORMS, {
   async ratingSettings(form) {
     const f = readForm(form);
+    let deadlineAt = '';
+    if (f.deadlineAt) {
+      const parsed = new Date(f.deadlineAt);
+      if (Number.isNaN(parsed.getTime())) return toast("Dedlayn vaqti noto'g'ri");
+      deadlineAt = parsed.toISOString();
+    }
+    const prizeOf = (k) => {
+      const packId = f[`${k}_packId`] || '';
+      const rawPackCount = Number(f[`${k}_packCount`]);
+      const packCount = packId ? (Number.isFinite(rawPackCount) && rawPackCount > 0 ? Math.floor(rawPackCount) : 1) : 0;
+      return {
+        coins: Math.max(0, Math.floor(Number(f[`${k}_coins`]) || 0)),
+        gold: Math.max(0, Math.floor(Number(f[`${k}_gold`]) || 0)),
+        packId,
+        packCount,
+        playerId: f[`${k}_playerId`] || '',
+      };
+    };
     await api('/admin/rating-settings', {
       method: 'PUT',
       body: {
@@ -46,6 +146,12 @@ Object.assign(FORMS, {
         winRankingPoints: f.winRankingPoints,
         drawRankingPoints: f.drawRankingPoints,
         lossRankingPoints: f.lossRankingPoints,
+        deadlineAt,
+        prizes: {
+          first: prizeOf('first'),
+          second: prizeOf('second'),
+          third: prizeOf('third'),
+        },
       },
     });
     toast('Reyting sozlamalari saqlandi ✅');

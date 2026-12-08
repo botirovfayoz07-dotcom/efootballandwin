@@ -355,6 +355,52 @@ router.post('/users/:id/players', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
+/* ----- Bonuslar -> Hozir: barcha foydalanuvchilarga darhol coin/gold yoki player berish ----- */
+router.post('/bonus/now/balance', asyncHandler(async (req, res) => {
+  const coinsDelta = Math.max(0, Math.floor(Number(req.body?.coins) || 0));
+  const goldDelta = Math.max(0, Math.floor(Number(req.body?.gold) || 0));
+  const includeBots = !!req.body?.includeBots;
+  const result = await admin.grantBalanceAll({
+    actorId: req.actor?._id || req.user._id,
+    coinsDelta,
+    goldDelta,
+    includeBots,
+    idempotencyKey: idempotencyKey(req),
+  });
+  const targets = await User.find({ isBot: { $ne: true }, telegramId: { $gt: 0 } }).select('telegramId').lean();
+  if (targets.length) {
+    notify.notifyCoinGiftAll(targets.map((u) => u.telegramId), { coins: coinsDelta, gold: goldDelta });
+  }
+  res.json(result);
+}));
+
+router.post('/bonus/now/player', asyncHandler(async (req, res) => {
+  const playerId = req.body?.playerId;
+  if (!mongoose.isValidObjectId(playerId)) throw new AppError(400, "O'yinchi ID noto'g'ri");
+  const includeBots = !!req.body?.includeBots;
+  const result = await admin.grantPlayerAll({
+    actorId: req.actor?._id || req.user._id,
+    playerId,
+    includeBots,
+    idempotencyKey: idempotencyKey(req),
+  });
+  const grantedIds = Array.isArray(result.grantedUserIds) ? result.grantedUserIds : [];
+  if (grantedIds.length && result.playerName) {
+    const targets = await User.find({ _id: { $in: grantedIds }, isBot: { $ne: true }, telegramId: { $gt: 0 } })
+      .select('telegramId')
+      .lean();
+    if (targets.length) {
+      notify.notifyPlayerGiftAll(targets.map((u) => u.telegramId), result.playerName);
+    }
+  }
+  res.json({
+    all: true,
+    grantedCount: result.grantedCount || 0,
+    skippedCount: result.skippedCount || 0,
+    playerName: result.playerName || '',
+  });
+}));
+
 router.delete('/users/:id/players/:ownedId', asyncHandler(async (req, res) => {
   res.json(await admin.revokePlayer({
     actorId: req.actor?._id || req.user._id,

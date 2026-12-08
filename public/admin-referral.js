@@ -74,3 +74,93 @@ Object.assign(FORMS, {
     reload();
   },
 });
+
+/* ---------- Hozir: barcha userlarga darhol coin, oltin coin yoki futbolchi berish ---------- */
+Object.assign(SECTIONS, { hozir: 'Hozir' });
+Object.assign(SECTION_RENDER, { hozir: secHozir });
+
+let HOZIR_PLAYERS = [];
+
+function renderHozirPlayerOptions(q = '') {
+  const sel = document.getElementById('hozirPlayerSelect');
+  if (!sel) return;
+  const term = String(q || '').trim().toLowerCase();
+  const list = term
+    ? HOZIR_PLAYERS.filter((p) => `${p.name} ${p.position} ${p.clubName || ''}`.toLowerCase().includes(term))
+    : HOZIR_PLAYERS;
+  const prev = sel.value;
+  sel.innerHTML = list.length
+    ? list.map((p) => `<option value="${p.id}" ${p.id === prev ? 'selected' : ''}>${esc(p.name)} (${esc(p.position)} · ${p.rating})</option>`).join('')
+    : '<option value="">Mos futbolchi topilmadi</option>';
+}
+
+async function secHozir() {
+  const players = await api('/admin/players');
+  HOZIR_PLAYERS = [...players].sort((a, b) => (b.rating || 0) - (a.rating || 0) || String(a.name).localeCompare(String(b.name)));
+  adminBody().innerHTML = `
+    <h3>Hozir — barcha foydalanuvchilarga darhol sovg'a</h3>
+    <p class="muted">Quyidagi amallar bir vaqtning o'zida barcha foydalanuvchilarga balans yoki futbolchi beradi va bot orqali xabar yuboradi.</p>
+
+    <form class="admin-form" data-admin-form="hozirBalance">
+      <h4>💰 Hammaga Coin / Oltin Coin berish</h4>
+      <div class="row">
+        ${field('coins', 'Coin miqdori', 0, 'number')}
+        ${field('gold', 'Oltin coin miqdori', 0, 'number')}
+      </div>
+      ${check('includeBots', 'Bot klublarga ham berilsin', false)}
+      <button class="btn full" type="submit">🎁 Hammaga Coin / Oltin berish</button>
+    </form>
+
+    <form class="admin-form" data-admin-form="hozirPlayer">
+      <h4>🃏 Hammaga Futbolchi berish</h4>
+      <label class="field"><span>Futbolchi qidirish</span>
+        <input type="text" id="hozirPlayerSearch" placeholder="Ism yoki pozitsiya yozing..." autocomplete="off">
+      </label>
+      <label class="field"><span>Futbolchini tanlang (${HOZIR_PLAYERS.length} ta)</span>
+        <select name="playerId" id="hozirPlayerSelect" required></select>
+      </label>
+      ${check('includeBots', 'Bot klublarga ham berilsin', false)}
+      <p class="muted" style="margin:0">Eslatma: futbolchi allaqachon bor foydalanuvchilarga qayta berilmaydi (o'tkazib yuboriladi).</p>
+      <button class="btn full" type="submit">🎁 Futbolchini hammaga berish</button>
+    </form>`;
+  renderHozirPlayerOptions('');
+}
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'hozirPlayerSearch') renderHozirPlayerOptions(e.target.value);
+});
+
+Object.assign(FORMS, {
+  async hozirBalance(form) {
+    const f = readForm(form);
+    const coins = Math.max(0, Math.floor(Number(f.coins) || 0));
+    const gold = Math.max(0, Math.floor(Number(f.gold) || 0));
+    if (coins === 0 && gold === 0) return toast('Coin yoki oltin coin miqdorini kiriting');
+    const parts = [];
+    if (coins > 0) parts.push(`${coins.toLocaleString('uz-UZ')} coin`);
+    if (gold > 0) parts.push(`${gold.toLocaleString('uz-UZ')} oltin coin`);
+    if (!(await confirmDialog(`Barcha foydalanuvchilarga ${parts.join(' va ')} berilsinmi?`))) return;
+    const r = await api('/admin/bonus/now/balance', {
+      method: 'POST',
+      body: { coins, gold, includeBots: !!f.includeBots },
+      key: newKey(),
+    });
+    toast(`Hammaga berildi (${r.usersCount || 0} ta hisob) ✅`);
+    reload();
+  },
+
+  async hozirPlayer(form) {
+    const f = readForm(form);
+    if (!f.playerId) return toast("Avval futbolchini tanlang");
+    const p = HOZIR_PLAYERS.find((x) => x.id === f.playerId);
+    const label = p ? `${p.name} (${p.position} · ${p.rating})` : 'tanlangan futbolchi';
+    if (!(await confirmDialog(`Barcha foydalanuvchilarga "${label}" berilsinmi?`))) return;
+    const r = await api('/admin/bonus/now/player', {
+      method: 'POST',
+      body: { playerId: f.playerId, includeBots: !!f.includeBots },
+      key: newKey(),
+    });
+    toast(`${r.playerName || 'Futbolchi'}: ${r.grantedCount || 0} ta foydalanuvchiga berildi (${r.skippedCount || 0} tasida bor edi) ✅`);
+    reload();
+  },
+});

@@ -22,12 +22,16 @@ const SIM_CONFIG = {
   shotFromAttackProb: 0.26,       // oddiy hujumdan zarba chiqishi
   cornerFromAttackProb: 0.14,     // oddiy hujumdan burchak to'pi
   onTargetBaseProb: 0.42,         // darvozaga aniq zarba asosiy ehtimoli
-  goalBaseProb: 0.26,             // aniq zarbadan gol bo'lish asosiy ehtimoli
+  goalBaseProb: 0.24,             // aniq zarbadan gol bo'lish asosiy ehtimoli
   cornerAfterSaveProb: 0.36,      // seyvdan keyin burchak to'pi
   cornerAfterMissProb: 0.14,      // noaniq zarbadan keyin burchak to'pi
+  shotFromCornerProb: 0.34,       // burchak to'pidan bosh / zarba chiqishi
+  shotFromFreeKickProb: 0.38,     // jarima zarbasidan to'g'ridan-to'g'ri zarba
+  penaltyInMatchProb: 0.14,       // jarima maydonchasi ichidagi foul -> penalti
+  tackleBreakProb: 0.34,          // oddiy hujumda himoyachi to'pni olib qo'yishi
   yellowCardBaseProb: 0.28,       // foul uchun sariq kartochka
   directRedBaseProb: 0.012,       // to'g'ridan-to'g'ri qizil kartochka
-  assistProb: 0.80,               // golda assistent qayd etilishi
+  assistProb: 0.82,               // golda assistent qayd etilishi
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -168,6 +172,9 @@ function playerProfile(p) {
     role,
     rating,
     finishing: statVal(p, 'finishing'),
+    heading: statVal(p, 'heading'),
+    kickingPower: statVal(p, 'kickingPower'),
+    dribbling: statVal(p, 'dribbling'),
     passing: avg([statVal(p, 'lowPass'), statVal(p, 'loftedPass'), statVal(p, 'ballControl')]),
     aggression: statVal(p, 'aggression'),
     tackling: statVal(p, 'tackling'),
@@ -296,6 +303,29 @@ function bumpPerf(state, playerId, delta) {
   state.playerPerf[key] = (state.playerPerf[key] || 0) + delta;
 }
 
+function bumpActivity(state, playerId, delta = {}) {
+  if (!playerId) return;
+  const key = String(playerId);
+  if (!state.playerActivity) state.playerActivity = {};
+  if (!state.playerActivity[key]) {
+    state.playerActivity[key] = {
+      passesAttempted: 0,
+      passesCompleted: 0,
+      keyPasses: 0,
+      tackles: 0,
+      saves: 0,
+      shots: 0,
+      shotsOnTarget: 0,
+      goals: 0,
+      assists: 0,
+    };
+  }
+  const cur = state.playerActivity[key];
+  for (const [k, v] of Object.entries(delta)) {
+    cur[k] = (cur[k] || 0) + (Number(v) || 0);
+  }
+}
+
 function createInitialState({ teams, settings, seed }) {
   const built = [buildTeamState(teams[0], 0), buildTeamState(teams[1], 1)];
   const playerPerf = {};
@@ -334,6 +364,10 @@ function createInitialState({ teams, settings, seed }) {
       dangerousAttacks: [0, 0],
       shots: [0, 0],
       shotsOnTarget: [0, 0],
+      saves: [0, 0],
+      passesAttempted: [0, 0],
+      passesCompleted: [0, 0],
+      tackles: [0, 0],
       corners: [0, 0],
       fouls: [0, 0],
       yellowCards: [0, 0],
@@ -341,6 +375,7 @@ function createInitialState({ teams, settings, seed }) {
     },
     lastFoulMinute: -99,
     playerPerf,
+    playerActivity: {},
     playerMeta,
     events: [],
     scorers: [],
@@ -428,14 +463,166 @@ function sendOffPlayer(state, teamIdx, playerEntry) {
   }
 }
 
-function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, dangerBonus = 0) {
-  const shooter = pickWeighted(
+function pickShotStyle(source, shooter, rnd) {
+  if (source === 'penalty') return { style: 'penalty', distanceM: 11 };
+  if (source === 'free_kick') return { style: 'free_kick', distanceM: 18 + Math.floor(rnd() * 12) };
+  if (source === 'corner') {
+    const isHeader = rnd() < clamp(0.60 + ((shooter.profile.heading || 70) - 70) * 0.004, 0.45, 0.80);
+    return {
+      style: isHeader ? 'header' : 'volley',
+      distanceM: 4 + Math.floor(rnd() * 7),
+    };
+  }
+  const styles = [
+    { style: 'close_range', w: 28 + (shooter.role === 'FWD' ? 12 : 0), minD: 3, maxD: 8 },
+    { style: 'finesse', w: 24 + Math.max(0, (shooter.profile.dribbling || 70) - 65) * 0.4, minD: 11, maxD: 18 },
+    { style: 'header', w: 16 + Math.max(0, (shooter.profile.heading || 70) - 65) * 0.45, minD: 5, maxD: 11 },
+    { style: 'long_shot', w: 18 + Math.max(0, (shooter.profile.kickingPower || 70) - 65) * 0.5, minD: 20, maxD: 34 },
+    { style: 'volley', w: 12 + Math.max(0, (shooter.profile.finishing || 70) - 70) * 0.3, minD: 9, maxD: 17 },
+  ];
+  const picked = pickWeighted(styles, (s) => s.w, rnd) || styles[0];
+  return {
+    style: picked.style,
+    distanceM: picked.minD + Math.floor(rnd() * (picked.maxD - picked.minD + 1)),
+  };
+}
+
+function pickAssistType(source, assister, rnd) {
+  if (!assister) return '';
+  if (source === 'corner') return 'corner_cross';
+  const passSkill = assister.profile.passing || 72;
+  const superProb = clamp(0.26 + (passSkill - 75) * 0.008, 0.16, 0.52);
+  if (rnd() < superProb) return 'super_pass';
+  const r = rnd();
+  if (r < 0.38) return 'through_ball';
+  if (r < 0.72) return 'cross';
+  return 'cutback';
+}
+
+function calcGoalBeauty({ source, style, distanceM, assistType, isSuperGoal }) {
+  const baseMap = {
+    free_kick: 60,
+    long_shot: 58,
+    volley: 56,
+    finesse: 45,
+    header: 40,
+    close_range: 25,
+    penalty: 18,
+  };
+  let sc = (baseMap[style] || 30) + Math.min(26, Math.round(distanceM * 0.75));
+  if (source === 'corner') sc += 7;
+  if (source === 'counter') sc += 6;
+  if (assistType === 'super_pass') sc += 12;
+  if (isSuperGoal) sc += 18;
+  return sc;
+}
+
+function emitCornerWithFollow(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, carrier, rnd, newEvents) {
+  state.stats.corners[attIdx] += 1;
+  const takerCands = outfieldA.filter((p) => p.id !== carrier?.id);
+  const taker = takerCands.length
+    ? pickWeighted(takerCands, (p) => (p.role === 'MID' ? 2.6 : 1.3) * (0.6 + p.profile.passing / 140), rnd)
+    : carrier;
+  newEvents.push(pushEvent(state, {
+    minute,
+    type: 'corner',
+    team: attIdx,
+    teamName: A.name,
+    playerId: taker ? taker.id : '',
+    player: taker ? taker.name : (carrier?.name || ''),
+  }));
+  if (rnd() < SIM_CONFIG.shotFromCornerProb && outfieldA.length) {
+    resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, 0.02, {
+      source: 'corner',
+      forcedAssister: taker,
+    });
+  }
+}
+
+function resolvePenaltyInMatch(state, minute, attIdx, defIdx, A, D, outfieldA, gkD, rnd, newEvents) {
+  const kicker = pickWeighted(
+    outfieldA,
+    (p) => (p.role === 'FWD' ? 3.5 : p.role === 'MID' ? 1.8 : 0.4) * (0.6 + p.profile.finishing / 120),
+    rnd
+  );
+  if (!kicker) return;
+  state.stats.shots[attIdx] += 1;
+  state.stats.shotsOnTarget[attIdx] += 1;
+  bumpActivity(state, kicker.id, { shots: 1, shotsOnTarget: 1 });
+
+  const gkVal = gkD ? gkD.profile.gk : 65;
+  const chance = clamp(0.73 + 0.16 * (kicker.profile.finishing / 99) - 0.18 * (gkVal / 99), 0.45, 0.88);
+  if (rnd() < chance) {
+    state.score[attIdx] += 1;
+    bumpPerf(state, kicker.id, 35);
+    bumpActivity(state, kicker.id, { goals: 1 });
+    const beautyScore = calcGoalBeauty({ source: 'penalty', style: 'penalty', distanceM: 11, assistType: '', isSuperGoal: false });
+    const goalEv = pushEvent(state, {
+      minute,
+      type: 'goal',
+      team: attIdx,
+      teamName: A.name,
+      playerId: kicker.id,
+      player: kicker.name,
+      assistId: '',
+      assist: '',
+      assistType: '',
+      source: 'penalty',
+      style: 'penalty',
+      distanceM: 11,
+      isSuperGoal: false,
+      beautyScore,
+      score: [...state.score],
+    });
+    state.scorers.push({
+      seq: goalEv.seq,
+      team: attIdx,
+      teamName: A.name,
+      playerId: kicker.id,
+      player: kicker.name,
+      assistId: '',
+      assist: '',
+      assistType: '',
+      source: 'penalty',
+      style: 'penalty',
+      distanceM: 11,
+      isSuperGoal: false,
+      beautyScore,
+      minute,
+    });
+    newEvents.push(goalEv);
+  } else {
+    if (!state.stats.saves) state.stats.saves = [0, 0];
+    state.stats.saves[defIdx] += 1;
+    if (gkD) {
+      bumpPerf(state, gkD.id, 24);
+      bumpActivity(state, gkD.id, { saves: 1 });
+    }
+    newEvents.push(pushEvent(state, {
+      minute,
+      type: 'save',
+      team: defIdx,
+      teamName: D.name,
+      playerId: gkD ? gkD.id : '',
+      player: gkD ? gkD.name : 'Darvozabon',
+      shooter: kicker.name,
+      source: 'penalty',
+      distanceM: 11,
+    }));
+  }
+}
+
+function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, dangerBonus = 0, opts = {}) {
+  const source = opts.source || 'open_play';
+  const shooter = opts.forcedShooter || pickWeighted(
     outfieldA,
     (p) => (p.role === 'FWD' ? 3.2 : p.role === 'MID' ? 1.7 : 0.5) * (0.6 + p.profile.att / 140) * (0.7 + p.energy / 300),
     rnd
   );
   if (!shooter) return;
+  const shotMeta = pickShotStyle(source, shooter, rnd);
   state.stats.shots[attIdx] += 1;
+  bumpActivity(state, shooter.id, { shots: 1 });
 
   const onTargetProb = clamp(
     SIM_CONFIG.onTargetBaseProb + dangerBonus + (shooter.profile.finishing - sd.def) * 0.0045,
@@ -444,20 +631,48 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
   );
   if (rnd() < onTargetProb) {
     state.stats.shotsOnTarget[attIdx] += 1;
+    bumpActivity(state, shooter.id, { shotsOnTarget: 1 });
     const goalProb = clamp(
       SIM_CONFIG.goalBaseProb + dangerBonus * 0.6 + (shooter.profile.finishing - sd.gk) * 0.0065,
       0.10,
-      0.58
+      0.56
     );
 
     if (rnd() < goalProb) {
       state.score[attIdx] += 1;
       bumpPerf(state, shooter.id, 40);
-      const assistCands = outfieldA.filter((p) => p.id !== shooter.id);
-      const assister = assistCands.length && rnd() < SIM_CONFIG.assistProb
-        ? pickWeighted(assistCands, (p) => (p.role === 'MID' ? 2.8 : p.role === 'FWD' ? 1.8 : 0.8) * (0.6 + p.profile.passing / 140), rnd)
-        : null;
-      if (assister) bumpPerf(state, assister.id, 22);
+      bumpActivity(state, shooter.id, { goals: 1 });
+
+      let assister = null;
+      if (source !== 'free_kick' && source !== 'penalty') {
+        if (opts.forcedAssister && opts.forcedAssister.id !== shooter.id) {
+          assister = opts.forcedAssister;
+        } else {
+          const assistCands = outfieldA.filter((p) => p.id !== shooter.id);
+          assister = assistCands.length && rnd() < SIM_CONFIG.assistProb
+            ? pickWeighted(assistCands, (p) => (p.role === 'MID' ? 2.8 : p.role === 'FWD' ? 1.8 : 0.8) * (0.6 + p.profile.passing / 140), rnd)
+            : null;
+        }
+      }
+      const assistType = pickAssistType(source, assister, rnd);
+      if (assister) {
+        bumpPerf(state, assister.id, assistType === 'super_pass' ? 26 : 22);
+        bumpActivity(state, assister.id, { assists: 1, keyPasses: assistType === 'super_pass' ? 1 : 0 });
+      }
+      const isSuperGoal =
+        (shotMeta.style === 'long_shot' && shotMeta.distanceM >= 25) ||
+        (shotMeta.style === 'free_kick' && shotMeta.distanceM >= 22) ||
+        (shotMeta.style === 'volley' && shotMeta.distanceM >= 13) ||
+        (assistType === 'super_pass' && rnd() < 0.45) ||
+        rnd() < 0.12;
+      const beautyScore = calcGoalBeauty({
+        source,
+        style: shotMeta.style,
+        distanceM: shotMeta.distanceM,
+        assistType,
+        isSuperGoal,
+      });
+
       const goalEv = pushEvent(state, {
         minute,
         type: 'goal',
@@ -467,21 +682,39 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
         player: shooter.name,
         assistId: assister ? assister.id : '',
         assist: assister ? assister.name : '',
+        assistType,
+        source,
+        style: shotMeta.style,
+        distanceM: shotMeta.distanceM,
+        isSuperGoal,
+        beautyScore,
         score: [...state.score],
       });
       state.scorers.push({
+        seq: goalEv.seq,
         team: attIdx,
         teamName: A.name,
         playerId: shooter.id,
         player: shooter.name,
         assistId: assister ? assister.id : '',
         assist: assister ? assister.name : '',
+        assistType,
+        source,
+        style: shotMeta.style,
+        distanceM: shotMeta.distanceM,
+        isSuperGoal,
+        beautyScore,
         minute,
       });
       newEvents.push(goalEv);
     } else {
       bumpPerf(state, shooter.id, 6);
-      if (gkD) bumpPerf(state, gkD.id, 18);
+      if (!state.stats.saves) state.stats.saves = [0, 0];
+      state.stats.saves[defIdx] += 1;
+      if (gkD) {
+        bumpPerf(state, gkD.id, 18);
+        bumpActivity(state, gkD.id, { saves: 1 });
+      }
       newEvents.push(pushEvent(state, {
         minute,
         type: 'save',
@@ -490,8 +723,11 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
         playerId: gkD ? gkD.id : '',
         player: gkD ? gkD.name : 'Darvozabon',
         shooter: shooter.name,
+        source,
+        style: shotMeta.style,
+        distanceM: shotMeta.distanceM,
       }));
-      if (rnd() < SIM_CONFIG.cornerAfterSaveProb) {
+      if (source !== 'corner' && rnd() < SIM_CONFIG.cornerAfterSaveProb) {
         state.stats.corners[attIdx] += 1;
         bumpPerf(state, shooter.id, 3);
         newEvents.push(pushEvent(state, {
@@ -513,8 +749,11 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
       playerId: shooter.id,
       player: shooter.name,
       onTarget: false,
+      source,
+      style: shotMeta.style,
+      distanceM: shotMeta.distanceM,
     }));
-    if (rnd() < SIM_CONFIG.cornerAfterMissProb) {
+    if (source !== 'corner' && rnd() < SIM_CONFIG.cornerAfterMissProb) {
       state.stats.corners[attIdx] += 1;
       newEvents.push(pushEvent(state, {
         minute,
@@ -547,6 +786,24 @@ function simulateMinute(state, minute, seed) {
   state.possessionTicks[0] += tickPoss0;
   state.possessionTicks[1] += 1 - tickPoss0;
 
+  if (!state.stats.passesAttempted) state.stats.passesAttempted = [0, 0];
+  if (!state.stats.passesCompleted) state.stats.passesCompleted = [0, 0];
+  if (!state.stats.tackles) state.stats.tackles = [0, 0];
+  const teamStr = [s0, s1];
+  for (let side = 0; side < 2; side++) {
+    const possShare = side === 0 ? tickPoss0 : (1 - tickPoss0);
+    const attCount = 2 + Math.round(possShare * 6) + Math.floor(rnd() * 3);
+    const acc = clamp(0.73 + (teamStr[side].mid - teamStr[1 - side].def) * 0.0022 + (rnd() - 0.5) * 0.08, 0.65, 0.94);
+    const okCount = Math.min(attCount, Math.max(1, Math.round(attCount * acc)));
+    state.stats.passesAttempted[side] += attCount;
+    state.stats.passesCompleted[side] += okCount;
+    const outP = state.teams[side].onField.filter((p) => !p.isGk);
+    if (outP.length) {
+      const passerTick = outP[Math.floor(rnd() * outP.length)];
+      bumpActivity(state, passerTick.id, { passesAttempted: attCount, passesCompleted: okCount });
+    }
+  }
+
   const attIdx = rnd() < tickPoss0 ? 0 : 1;
   const defIdx = 1 - attIdx;
   const A = state.teams[attIdx];
@@ -578,11 +835,20 @@ function simulateMinute(state, minute, seed) {
   const c5 = c4 + throwInProb;
 
   if (roll < c1 && outfieldA.length) {
-    // 1) Xavfli hujum -> mantiqan zarba (gol/seyv/noaniq) yoki burchak to'pi bilan tugaydi
+    // 1) Xavfli hujum -> ajoyib uzatma + zarba (gol/seyv/noaniq) yoki burchak to'pi
     const carrier = pickWeighted(outfieldA, (p) => (p.role === 'FWD' ? 3 : p.role === 'MID' ? 2 : 0.6), rnd);
+    const passerCands = outfieldA.filter((p) => p.id !== carrier.id);
+    const passer = passerCands.length
+      ? pickWeighted(passerCands, (p) => (p.role === 'MID' ? 2.8 : p.role === 'DEF' ? 1.3 : 1.1) * (0.6 + p.profile.passing / 140), rnd)
+      : null;
+    const isSuperPass = !!(passer && rnd() < clamp(0.30 + (passer.profile.passing - 75) * 0.007, 0.18, 0.52));
     state.stats.attacks[attIdx] += 1;
     state.stats.dangerousAttacks[attIdx] += 1;
     bumpPerf(state, carrier.id, 3);
+    if (passer) {
+      bumpPerf(state, passer.id, isSuperPass ? 5 : 2);
+      bumpActivity(state, passer.id, { keyPasses: isSuperPass ? 1 : 0 });
+    }
     newEvents.push(pushEvent(state, {
       minute,
       type: 'dangerous_attack',
@@ -590,26 +856,28 @@ function simulateMinute(state, minute, seed) {
       teamName: A.name,
       playerId: carrier.id,
       player: carrier.name,
+      passerId: passer ? passer.id : '',
+      passer: passer ? passer.name : '',
+      passQuality: passer ? (isSuperPass ? 'super_pass' : 'good_pass') : '',
     }));
 
     const follow = rnd();
     const shotCut = clamp(SIM_CONFIG.shotFromDangerProb + (attVsDef - 0.5) * 0.16, 0.55, 0.85);
     if (follow < shotCut) {
-      resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, 0.05);
+      resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, 0.05, {
+        source: rnd() < 0.25 ? 'counter' : 'open_play',
+        forcedAssister: passer,
+      });
     } else if (follow < shotCut + SIM_CONFIG.cornerFromDangerProb) {
-      state.stats.corners[attIdx] += 1;
-      newEvents.push(pushEvent(state, {
-        minute,
-        type: 'corner',
-        team: attIdx,
-        teamName: A.name,
-        playerId: carrier.id,
-        player: carrier.name,
-      }));
+      emitCornerWithFollow(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, carrier, rnd, newEvents);
     }
   } else if (roll < c2 && outfieldA.length) {
-    // 2) Oddiy hujum -> ayrim hollarda zarba yoki burchakka aylanadi
+    // 2) Oddiy hujum -> zarba, burchak yoki himoyachi to'pni olib qo'yishi
     const carrier = pickWeighted(outfieldA, (p) => (p.role === 'MID' ? 2.4 : p.role === 'FWD' ? 1.8 : 0.9), rnd);
+    const passerCands = outfieldA.filter((p) => p.id !== carrier.id);
+    const passer = passerCands.length && rnd() < 0.65
+      ? pickWeighted(passerCands, (p) => (p.role === 'MID' ? 2.2 : p.role === 'DEF' ? 1.5 : 0.9), rnd)
+      : null;
     state.stats.attacks[attIdx] += 1;
     bumpPerf(state, carrier.id, 1.5);
     newEvents.push(pushEvent(state, {
@@ -619,25 +887,43 @@ function simulateMinute(state, minute, seed) {
       teamName: A.name,
       playerId: carrier.id,
       player: carrier.name,
+      passerId: passer ? passer.id : '',
+      passer: passer ? passer.name : '',
     }));
 
     const follow = rnd();
     const shotCut = clamp(SIM_CONFIG.shotFromAttackProb + (attVsDef - 0.5) * 0.12, 0.15, 0.40);
     if (follow < shotCut) {
-      resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, -0.02);
+      resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, -0.02, {
+        source: 'open_play',
+        forcedAssister: passer,
+      });
     } else if (follow < shotCut + SIM_CONFIG.cornerFromAttackProb) {
-      state.stats.corners[attIdx] += 1;
-      newEvents.push(pushEvent(state, {
-        minute,
-        type: 'corner',
-        team: attIdx,
-        teamName: A.name,
-        playerId: carrier.id,
-        player: carrier.name,
-      }));
+      emitCornerWithFollow(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, carrier, rnd, newEvents);
+    } else if (outfieldD.length && rnd() < SIM_CONFIG.tackleBreakProb) {
+      const tackler = pickWeighted(
+        outfieldD,
+        (p) => (p.role === 'DEF' ? 2.8 : p.role === 'MID' ? 1.7 : 0.5) * (0.6 + p.profile.tackling / 140),
+        rnd
+      );
+      if (tackler) {
+        state.stats.tackles[defIdx] += 1;
+        bumpPerf(state, tackler.id, 5);
+        bumpActivity(state, tackler.id, { tackles: 1 });
+        newEvents.push(pushEvent(state, {
+          minute,
+          type: 'tackle',
+          team: defIdx,
+          teamName: D.name,
+          playerId: tackler.id,
+          player: tackler.name,
+          opponent: carrier.name,
+          kind: rnd() < 0.55 ? 'steal' : 'intercept',
+        }));
+      }
     }
   } else if (roll < c3 && outfieldD.length && outfieldA.length) {
-    // 3) Foul -> Jarima zarbasi + mantiqiy Sariq / Qizil kartochka (ketma-ket emas!)
+    // 3) Foul -> Jarima zarbasi yoki Penalti + mantiqiy Sariq / Qizil kartochka
     state.lastFoulMinute = minute;
     const fouler = pickWeighted(
       outfieldD,
@@ -645,8 +931,9 @@ function simulateMinute(state, minute, seed) {
       rnd
     );
     const victim = pickWeighted(outfieldA, (p) => (p.role === 'FWD' ? 2.2 : 1.2), rnd);
+    const isPenalty = rnd() < SIM_CONFIG.penaltyInMatchProb;
     state.stats.fouls[defIdx] += 1;
-    bumpPerf(state, fouler.id, -2);
+    bumpPerf(state, fouler.id, isPenalty ? -6 : -2);
     bumpPerf(state, victim.id, 3);
 
     newEvents.push(pushEvent(state, {
@@ -657,6 +944,7 @@ function simulateMinute(state, minute, seed) {
       playerId: victim.id,
       player: victim.name,
       foulBy: fouler.name,
+      foulZone: isPenalty ? 'penalty_box' : 'outside_box',
     }));
 
     const cardRoll = rnd();
@@ -705,6 +993,20 @@ function simulateMinute(state, minute, seed) {
         }));
       }
     }
+
+    if (isPenalty) {
+      resolvePenaltyInMatch(state, minute, attIdx, defIdx, A, D, outfieldA, gkD, rnd, newEvents);
+    } else if (rnd() < SIM_CONFIG.shotFromFreeKickProb) {
+      const fkTaker = pickWeighted(
+        outfieldA,
+        (p) => (p.role === 'FWD' ? 2.4 : p.role === 'MID' ? 2.2 : 0.6) * (0.6 + (p.profile.kickingPower || p.rating) / 140),
+        rnd
+      );
+      resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA, gkD, rnd, newEvents, 0.02, {
+        source: 'free_kick',
+        forcedShooter: fkTaker,
+      });
+    }
   } else if (roll < c4 && outfieldA.length) {
     // 4) Ofsayd
     const offPlayer = pickWeighted(outfieldA, (p) => (p.role === 'FWD' ? 3.5 : p.role === 'MID' ? 0.9 : 0.2), rnd);
@@ -743,12 +1045,80 @@ function simulateMinute(state, minute, seed) {
 function emitHalftime(state) {
   if (state.halftimeEmitted) return null;
   state.halftimeEmitted = true;
+
+  const pa = state.stats.passesAttempted || [0, 0];
+  const pc = state.stats.passesCompleted || [0, 0];
+  const passAccuracy = [
+    pa[0] > 0 ? Math.round((pc[0] / pa[0]) * 100) : 78,
+    pa[1] > 0 ? Math.round((pc[1] / pa[1]) * 100) : 78,
+  ];
+  const sh = state.stats.shots || [0, 0];
+  const sot = state.stats.shotsOnTarget || [0, 0];
+  const shotAccuracy = [
+    sh[0] > 0 ? Math.round((sot[0] / sh[0]) * 100) : 0,
+    sh[1] > 0 ? Math.round((sot[1] / sh[1]) * 100) : 0,
+  ];
+  const saves = [...(state.stats.saves || [0, 0])];
+
+  const actMap = state.playerActivity || {};
+  const candHighlights = [];
+  for (let side = 0; side < 2; side++) {
+    const t = state.teams[side];
+    for (const p of t.onField) {
+      const a = actMap[p.id] || {};
+      const actScore =
+        (a.goals || 0) * 35 +
+        (a.assists || 0) * 24 +
+        (a.saves || 0) * 18 +
+        (a.keyPasses || 0) * 14 +
+        (a.shotsOnTarget || 0) * 12 +
+        (a.tackles || 0) * 11 +
+        (a.passesCompleted || 0) * 0.4;
+      if (actScore <= 0) continue;
+
+      const tags = [];
+      if (a.goals) tags.push(`${a.goals} ta gol`);
+      if (a.assists) tags.push(`${a.assists} ta assist`);
+      if (a.saves) tags.push(`${a.saves} ta seyf`);
+      if (a.keyPasses) tags.push(`${a.keyPasses} ta super pas`);
+      if (a.shotsOnTarget) tags.push(`${a.shotsOnTarget} ta aniq zarba`);
+      if (a.tackles) tags.push(`${a.tackles} ta to'p olib qo'yish`);
+      if (!tags.length && a.passesAttempted >= 3) {
+        const pct = Math.round(((a.passesCompleted || 0) / a.passesAttempted) * 100);
+        tags.push(`${pct}% aniq uzatma`);
+      }
+      candHighlights.push({
+        id: p.id,
+        name: p.name,
+        team: side,
+        teamName: t.name,
+        score: actScore,
+        summary: tags.slice(0, 2).join(', '),
+      });
+    }
+  }
+  candHighlights.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
+  const highlights = candHighlights.slice(0, 3).map(({ name, team, teamName, summary }) => ({
+    name,
+    team,
+    teamName,
+    summary,
+  }));
+
   return pushEvent(state, {
     minute: 45,
     type: 'halftime',
     team: null,
     teamName: '',
     score: [...state.score],
+    halfStats: {
+      passAccuracy,
+      shotAccuracy,
+      saves,
+      shots: [...sh],
+      shotsOnTarget: [...sot],
+    },
+    highlights,
   });
 }
 
@@ -848,12 +1218,21 @@ function computeStatsView(state) {
   const total = t0 + t1;
   const poss0 = total > 0 ? Math.round((t0 / total) * 100) : 50;
   const poss1 = 100 - poss0;
+  const pa = state.stats.passesAttempted || [0, 0];
+  const pc = state.stats.passesCompleted || [0, 0];
+  const passAcc = [
+    pa[0] > 0 ? Math.round((pc[0] / pa[0]) * 100) : 78,
+    pa[1] > 0 ? Math.round((pc[1] / pa[1]) * 100) : 78,
+  ];
   return {
     possession: [poss0, poss1],
+    passAccuracy: passAcc,
     attacks: [...(state.stats.attacks || [0, 0])],
     dangerousAttacks: [...(state.stats.dangerousAttacks || [0, 0])],
     shots: [...state.stats.shots],
     shotsOnTarget: [...state.stats.shotsOnTarget],
+    saves: [...(state.stats.saves || [0, 0])],
+    tackles: [...(state.stats.tackles || [0, 0])],
     corners: [...state.stats.corners],
     fouls: [...state.stats.fouls],
     yellowCards: [...state.stats.yellowCards],
@@ -973,6 +1352,27 @@ function finalizeResult(state) {
     };
   });
 
+  // Eng chiroyli golni aniqlash (yakuniy natija va lenta uchun)
+  let bestIdx = -1;
+  let bestBeauty = -1;
+  for (let i = 0; i < state.scorers.length; i++) {
+    const sc = Number(state.scorers[i].beautyScore) || 0;
+    if (sc > bestBeauty) {
+      bestBeauty = sc;
+      bestIdx = i;
+    }
+  }
+  const bestSeq = bestIdx >= 0 ? state.scorers[bestIdx].seq : null;
+  const finalScorers = state.scorers.map((s, idx) => ({
+    ...s,
+    isBestGoal: idx === bestIdx,
+  }));
+  const finalEvents = state.events.map((ev) => (
+    ev.type === 'goal' && bestSeq !== null
+      ? { ...ev, isBestGoal: ev.seq === bestSeq }
+      : ev
+  ));
+
   return {
     score: [...state.score],
     extraTimeScore: state.extraTimeScore || null,
@@ -980,8 +1380,8 @@ function finalizeResult(state) {
     winner,
     decidedBy,
     stats: computeStatsView(state),
-    events: state.events,
-    scorers: state.scorers,
+    events: finalEvents,
+    scorers: finalScorers,
     mvp,
     playerStats,
   };

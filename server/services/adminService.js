@@ -131,6 +131,82 @@ async function grantBonusPackAll({ actorId, packId, quantity, includeBots = fals
   });
 }
 
+async function grantBalanceAll({ actorId, coinsDelta = 0, goldDelta = 0, includeBots = false, idempotencyKey }) {
+  const coins = Math.floor(Number(coinsDelta) || 0);
+  const gold = Math.floor(Number(goldDelta) || 0);
+  if (!Number.isFinite(coins) || !Number.isFinite(gold) || coins < 0 || gold < 0 || (coins === 0 && gold === 0)) {
+    throw new AppError(400, "Coin yoki oltin coin miqdori musbat bo'lishi kerak");
+  }
+  if (coins > 1e9 || gold > 1e9) throw new AppError(400, 'Miqdor juda katta');
+
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'admin_balance_all',
+    userId: actorId,
+    run: async (session) => {
+      const filter = includeBots ? {} : { isBot: { $ne: true } };
+      const inc = {};
+      if (coins > 0) inc.coins = coins;
+      if (gold > 0) inc.goldCoins = gold;
+
+      const res = await User.updateMany(filter, { $inc: inc }, { session });
+      const usersCount = res?.modifiedCount ?? res?.matchedCount ?? 0;
+      return {
+        coinsDelta: coins,
+        meta: { scope: includeBots ? 'all_with_bots' : 'all_users', goldDelta: gold, usersCount },
+        result: { all: true, usersCount, coinsDelta: coins, goldDelta: gold },
+      };
+    },
+  });
+}
+
+async function grantPlayerAll({ actorId, playerId, includeBots = false, idempotencyKey }) {
+  if (!playerId) throw new AppError(400, "O'yinchini tanlang");
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'admin_grant_player_all',
+    userId: actorId,
+    run: async (session) => {
+      const player = await Player.findById(playerId).session(session);
+      if (!player) throw new AppError(404, "O'yinchi topilmadi");
+
+      const filter = includeBots ? {} : { isBot: { $ne: true } };
+      const users = await User.find(filter).select('_id').session(session).lean();
+      const existing = await OwnedPlayer.find({ player: player._id }).select('owner').session(session).lean();
+      const ownedSet = new Set(existing.map((o) => String(o.owner)));
+      const targetIds = users.map((u) => String(u._id)).filter((id) => !ownedSet.has(id));
+
+      for (let i = 0; i < targetIds.length; i += 500) {
+        const chunk = targetIds.slice(i, i + 500).map((uid) => ({
+          owner: uid,
+          player: player._id,
+          source: 'admin',
+          sourceRef: String(actorId),
+        }));
+        await OwnedPlayer.insertMany(chunk, { session, ordered: false });
+      }
+
+      const grantedCount = targetIds.length;
+      const skippedCount = users.length - grantedCount;
+      return {
+        meta: {
+          scope: includeBots ? 'all_with_bots' : 'all_users',
+          playerId: String(player._id),
+          grantedCount,
+          skippedCount,
+        },
+        result: {
+          all: true,
+          grantedCount,
+          skippedCount,
+          grantedUserIds: targetIds,
+          playerName: player.name,
+        },
+      };
+    },
+  });
+}
+
 async function resetUserCollection({ actorId, targetId, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
@@ -236,6 +312,8 @@ module.exports = {
   revokePlayer,
   grantBonusPack,
   grantBonusPackAll,
+  grantBalanceAll,
+  grantPlayerAll,
   resetUserCollection,
   resetAllCollections,
   deletePlayer,

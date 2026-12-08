@@ -77,6 +77,22 @@
   font-variant-numeric: tabular-nums;
 }
 .mm-goal-scorer { font-size: 14px; font-weight: 800; color: #fff; margin-top: 3px; }
+.mm-goal-meta { font-size: 11px; color: #cfe8d6; margin-top: 2px; }
+.mm-super-badge {
+  background: rgba(255, 152, 0, 0.24); color: #ffc266; border: 1px solid rgba(255, 152, 0, 0.5);
+  font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+}
+.mm-best-badge {
+  background: linear-gradient(135deg, #ffe082, #f5c542); color: #1d1500;
+  font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 999px;
+}
+.mm-ev.mm-ev-goal.mm-ev-best-goal {
+  border-left-color: var(--gold);
+  box-shadow: 0 0 14px rgba(245, 197, 66, 0.25);
+}
+.mm-ht-stats { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 5px; font-size: 11px; color: #e2ede5; }
+.mm-ht-highlights { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.16); font-size: 12px; color: #ffe79a; }
+.mm-ev.mm-ev-tackle { border-left-color: #64b5f6; background: rgba(100, 181, 246, 0.08); }
 .mm-ev.mm-ev-dangerous_attack { border-left-color: #ff9800; background: rgba(255, 152, 0, 0.08); }
 .mm-ev.mm-ev-attack { border-left-color: rgba(255, 255, 255, 0.25); }
 .mm-ev.mm-ev-yellow_card { border-left-color: #f5c542; background: rgba(245, 197, 66, 0.08); }
@@ -124,7 +140,18 @@
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(245, 197, 66, 0.3);
 }
-.mm-scorers { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.mm-scorers { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.mm-scorer-row {
+  padding: 7px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 3px;
+}
+.mm-scorer-row.best {
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.18), rgba(46, 204, 113, 0.12));
+  border: 1px solid rgba(245, 197, 66, 0.6);
+  box-shadow: 0 0 12px rgba(245, 197, 66, 0.2);
+}
+.mm-scorer-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.mm-scorer-sub { font-size: 11px; color: #c7d6cc; }
 .mm-reward-pill {
   text-align: center; padding: 8px 12px; border-radius: 12px;
   background: rgba(107, 229, 138, 0.15); color: #8ff5aa; font-weight: 700; font-size: 13px;

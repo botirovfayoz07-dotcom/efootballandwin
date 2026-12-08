@@ -73,7 +73,7 @@ const ADMIN_GROUPS = [
   ['Turnirlar', ['tournaments']],
   ['Switch Klub', ['botClubs']],
   ['Kayfiyat', ['moods']],
-  ['Bonuslar', ['referral', 'general']],
+  ['Bonuslar', ['referral', 'general', 'hozir']],
   ['Audit log', ['logs']],
 ];
 

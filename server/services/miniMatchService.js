@@ -314,6 +314,7 @@ async function applyMatchRanking(doc) {
   ).lean();
   if (!claimed) return null;
 
+  await ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message));
   const rs = await ratingService.getSettings();
   const limit = rs.matchLimit || 0;
   const winner = doc.result?.winner;
@@ -897,7 +898,8 @@ async function history(userId) {
 // Match bo'limi profili: barcha yakunlangan matchlardan avtomatik statistika + real-time holat + tarix
 async function profileSummary(userId) {
   presence.touch(userId);
-  const [finishedDocs, hist, inQueue, inLive] = await Promise.all([
+  await ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message));
+  const [finishedDocs, hist, inQueue, inLive, ratingSeason] = await Promise.all([
     MiniMatch.find({
       status: 'finished',
       $or: [{ homeUser: userId }, { awayUser: userId }],
@@ -907,6 +909,9 @@ async function profileSummary(userId) {
     history(userId),
     MiniQueue.exists({ userId, matchId: null }),
     MiniMatch.exists({ status: 'live', $or: [{ homeUser: userId }, { awayUser: userId }] }),
+    typeof ratingService.getPublicSeasonView === 'function'
+      ? ratingService.getPublicSeasonView().catch(() => null)
+      : null,
   ]);
 
   let played = 0;
@@ -939,6 +944,7 @@ async function profileSummary(userId) {
     status: presence.statusOf(userId),
     counts: presence.counts(),
     history: hist,
+    ratingSeason: ratingSeason || { active: false, prizes: [] },
   };
 }
 

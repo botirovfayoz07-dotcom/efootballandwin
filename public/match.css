@@ -118,3 +118,31 @@
 .challenge-card { background: var(--panel); border: 1px solid var(--gold); border-radius: 14px; padding: 10px 12px; margin: 8px 0; font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
 .challenge-actions { display: flex; gap: 8px; }
 .challenge-actions .btn { flex: 1; }
+
+/* Reyting mavsumi sovrinlari va dedlayn kartasi */
+.rating-season-card {
+  background: linear-gradient(155deg, rgba(245, 197, 66, 0.14), rgba(16, 26, 20, 0.92));
+  border: 1px solid rgba(245, 197, 66, 0.48);
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.season-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.season-head b { font-size: 14px; color: var(--gold); }
+.season-timer {
+  font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 999px;
+  background: rgba(245, 197, 66, 0.2); color: #ffe48f; border: 1px solid rgba(245, 197, 66, 0.45);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.season-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 11px; color: var(--muted); }
+.season-prizes { display: flex; flex-direction: column; gap: 6px; }
+.season-prize-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line); border-radius: 10px;
+  padding: 7px 10px; font-size: 12px;
+}
+.season-rank { font-weight: 800; color: #fff; white-space: nowrap; }
+.season-reward { color: #ffe48f; font-weight: 700; text-align: right; }
