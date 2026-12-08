@@ -13,8 +13,8 @@ const presence = require('../realtime/presence');
 const { runIdempotent } = require('./idempotency');
 const ratingService = require('./ratingService');
 const { recalcUsers } = require('./pointsService');
-const { effectiveStats, moodDelta } = require('./playerStats');
-const { positionPenalty } = require('./formationLayout');
+const { effectiveStats, resolveSlotRating } = require('./playerStats');
+const { positionPenalty, positionCodes } = require('./formationLayout');
 const { normalizePlayerName, MIN_LINEUP } = require('./clubService');
 const { mediaUrl } = require('./mediaService');
 const {
@@ -154,12 +154,13 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
   ]);
   const customSlots = Array.isArray(formationDoc?.slots) && formationDoc.slots.length === LINEUP_SIZE ? formationDoc.slots : null;
   const byId = new Map(starterDocs.filter((o) => o.player).map((o) => [String(o._id), o]));
+  const slotCodes = positionCodes(formation, customSlots);
   const toPlayer = (o, slot = null) => {
-    const mDelta = moodDelta(o.player?.mood);
-    const baseRating = (o.player?.rating || 70) + (o.ratingBonus || 0) + mDelta;
-    const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot, customSlots) : 0;
-    const effRating = Math.max(30, baseRating - pen);
-    const stats = effectiveStats(o.player, o.ratingBonus || 0, pen);
+    const bonus = o.ratingBonus || 0;
+    const slotCode = slot !== null ? (slotCodes[slot] || o.player?.position || 'CMF') : (o.player?.position || 'CMF');
+    const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot, customSlots, o.player?.additionalPositions) : 0;
+    const effRating = resolveSlotRating(o.player, slotCode, bonus, pen);
+    const stats = effectiveStats(o.player, bonus, pen);
     return {
       id: String(o._id),
       catalogPlayerId: o.player?._id ? String(o.player._id) : '',

@@ -182,6 +182,9 @@ function playerForm(p = {}) {
         ${field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
       ${imageField('photoUrl', 'Rasm', p.photoUrl)}
+      ${Array.isArray(p.additionalPositions) && p.additionalPositions.length
+        ? `<div class="muted" style="font-size:12px">Qo'shimcha pozitsiyalar: ${p.additionalPositions.map((a) => `${esc(a.position)} (${Number(a.familiarity) === 1 ? 'qisman' : "to'liq"})`).join(', ')}</div>`
+        : ''}
       ${statsBlock(p.stats)}
       ${check('isActive', 'Faol', p.isActive)}
       <button class="btn full" type="submit">Saqlash</button>

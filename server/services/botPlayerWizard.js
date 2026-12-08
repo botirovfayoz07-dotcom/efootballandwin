@@ -77,12 +77,36 @@ function parsePostText(text, positions = POSITIONS) {
   }
 
   const cleanDash = (s) => (s === '-' || s === '—' ? '' : s);
+  let additionalPositions = [];
+  let height = 178;
+  let weakFootAccuracy = 2;
+  for (let k = i + 6; k < lines.length; k++) {
+    const ln = lines[k];
+    if (ln.startsWith('#pos:')) {
+      const seen = new Set([position]);
+      for (const tok of ln.slice(5).split(',')) {
+        const [rawP, rawFam] = tok.trim().split(':');
+        const pCode = String(rawP || '').trim().toUpperCase();
+        if (!positions.includes(pCode) || seen.has(pCode)) continue;
+        seen.add(pCode);
+        additionalPositions.push({ position: pCode, familiarity: Number(rawFam) === 1 ? 1 : 2 });
+      }
+    } else if (ln.startsWith('#meta:')) {
+      const hm = ln.match(/h=(\d{3})/);
+      const wm = ln.match(/wfa=(\d)/);
+      if (hm) height = Math.min(230, Math.max(130, Number(hm[1])));
+      if (wm) weakFootAccuracy = Math.min(4, Math.max(1, Number(wm[1])));
+    }
+  }
   return {
     rating,
     maxRating,
     stats,
     name: name.slice(0, 60),
     position,
+    additionalPositions,
+    height,
+    weakFootAccuracy,
     price: Math.round(price),
     club: cleanDash(clubLine).slice(0, 60),
     country: cleanDash(countryLine).slice(0, 60),
@@ -90,7 +114,7 @@ function parsePostText(text, positions = POSITIONS) {
 }
 
 // ParsePostText bilan to'liq mos keladigan kanal zaxira posti matnini tuzadi
-function formatBackupPostText({ rating, maxRating, stats = {}, name, position, price, club, country, efhubId = '' }) {
+function formatBackupPostText({ rating, maxRating, stats = {}, name, position, additionalPositions = [], height = 178, weakFootAccuracy = 2, price, club, country, efhubId = '' }) {
   const statLines = STAT_KEYS.map((k) => Math.max(0, Math.min(99, Math.round(Number(stats[k]) || 40))));
   const lines = [
     Math.round(Number(rating) || 75),
@@ -103,6 +127,10 @@ function formatBackupPostText({ rating, maxRating, stats = {}, name, position, p
     String(country || '').trim() || '-',
   ];
   if (efhubId) lines.push(`#efhub_${efhubId}`);
+  if (Array.isArray(additionalPositions) && additionalPositions.length) {
+    lines.push(`#pos:${additionalPositions.map((a) => `${a.position}:${a.familiarity === 1 ? 1 : 2}`).join(',')}`);
+  }
+  lines.push(`#meta:h=${Math.round(Number(height) || 178)},wfa=${Math.round(Number(weakFootAccuracy) || 2)}`);
   return lines.join('\n');
 }
 
@@ -257,10 +285,10 @@ function attach(bot, Markup) {
     await ctx.answerCbQuery().catch(() => {});
     try {
       const last = await Player.findOne().sort({ code: -1 }).select('code').lean();
-      const { name, rating, maxRating, price, position, club, country, category, stats, photoUrl } = s.data;
+      const { name, rating, maxRating, price, position, additionalPositions = [], height = 178, weakFootAccuracy = 2, club, country, category, stats, photoUrl } = s.data;
       const p = await Player.create({
         code: (last?.code || 0) + 1,
-        name, rating, maxRating: maxRating ?? null, price, position, club, country, category, stats, photoUrl,
+        name, rating, maxRating: maxRating ?? null, height, weakFootAccuracy, additionalPositions, price, position, club, country, category, stats, photoUrl,
       });
       sessions.delete(ctx.from.id);
       await ctx.reply(`✅ Futbolchi saqlandi: #${p.code} ${p.name} (${p.position}, ${p.rating}).`);

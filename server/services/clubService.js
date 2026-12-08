@@ -5,6 +5,7 @@ const Formation = require('../models/Formation');
 const Manager = require('../models/Manager');
 const { AppError } = require('../errors');
 const { serializePlayer, serializeClub } = require('./serializers');
+const { computePositionRatings } = require('../utils/efhubEngine');
 
 const MAX_LINEUP = 11;
 // Asosiy tarkib: kamida 6 ta, ko'pi bilan 11 ta o'yinchi. Darvozabon (GK) majburiy.
@@ -46,6 +47,7 @@ async function listOwned(userId) {
           baseRating: o.player.rating,
           boost: bonus,
           maxRating: o.player.maxRating || 120,
+          positionRatings: computePositionRatings(o.player, bonus),
         },
       };
     });

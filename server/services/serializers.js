@@ -9,6 +9,11 @@ function serializePlayer(p) {
     club: p.club,
     country: p.country,
     position: p.position,
+    additionalPositions: Array.isArray(p.additionalPositions)
+      ? p.additionalPositions.map((a) => ({ position: a.position, familiarity: Number(a.familiarity) === 1 ? 1 : 2 }))
+      : [],
+    height: p.height || 178,
+    weakFootAccuracy: p.weakFootAccuracy || 2,
     rating: p.rating,
     maxRating: p.maxRating || 120, // kuchaytirish chegarasi (belgilanmagan bo'lsa umumiy 120)
     price: p.price,

@@ -219,6 +219,20 @@ function miniCard(p) {
 }
 
 function openPlayerInfo(p) {
+  const addList = Array.isArray(p.additionalPositions) ? p.additionalPositions : [];
+  const addHtml = addList.length
+    ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">
+        <small class="muted" style="display:block;margin-bottom:6px">Qo'shimcha pozitsiyalar</small>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          ${addList.map((ap) => {
+            const pos = String(ap.position || ap).toUpperCase();
+            const r = p.positionRatings?.[pos];
+            const col = Number(ap.familiarity) === 1 ? '#0f766e' : '#15803d';
+            return `<span style="background:${col};color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:8px">${esc(pos)}${r ? ` · ${r}` : ''}</span>`;
+          }).join('')}
+        </div>
+      </div>`
+    : '';
   openSheet(`<div class="sheet-head">
       <div class="pinfo-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : `<div class="pinfo-letter">${letter(p.name)}</div>`}</div>
       <h3>${esc(p.name)}</h3>
@@ -231,7 +245,7 @@ function openPlayerInfo(p) {
       <div><small>Davlat</small><b>${esc(p.country || '—')}</b></div>
       <div><small>Kod</small><b>#${esc(String(p.code || '—'))}</b></div>
       <div><small>Kategoriya</small><b>${esc(p.category || '—')}</b></div>
-    </div>`);
+    </div>${addHtml}`);
 }
 
 // Uzoq bosish (~0.45 s): karta ma'lumoti ochiladi, keyingi "click" e'tiborsiz qoldiriladi

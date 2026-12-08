@@ -112,7 +112,7 @@ function slotsFor(formation, customSlots = null) {
  *  - Bir chiziq ichida boshqa pozitsiya (masalan RMF -> CMF/LMF/DMF/AMF): −2
  *  - Boshqa chiziqqa o'tsa (masalan MID <-> FWD/DEF): −5
  */
-function positionPenalty(position, formation, slot, customSlots = null) {
+function positionPenalty(position, formation, slot, customSlots = null, additionalPositions = []) {
   const s = slotsFor(formation, customSlots)[slot];
   if (!s) return 0;
   const pCanon = canonicalPos(position);
@@ -120,14 +120,17 @@ function positionPenalty(position, formation, slot, customSlots = null) {
   const slotGroup = POSITION_ROLE[sCanon] || s.role;
   const playerIsGk = pCanon === 'GK';
   const slotIsGk = slotGroup === 'GK';
-  if (playerIsGk !== slotIsGk) return GK_MISMATCH_PENALTY;
   if (pCanon === sCanon) return 0;
+  if (Array.isArray(additionalPositions) && additionalPositions.some((a) => canonicalPos(a?.position || a) === sCanon)) {
+    return 0;
+  }
+  if (playerIsGk !== slotIsGk) return GK_MISMATCH_PENALTY;
   if ((POSITION_ROLE[pCanon] || POSITION_ROLE[position]) === slotGroup) return SAME_GROUP_PENALTY;
   return CROSS_GROUP_PENALTY;
 }
 
-function isOutOfPosition(position, formation, slot, customSlots = null) {
-  return positionPenalty(position, formation, slot, customSlots) > 0;
+function isOutOfPosition(position, formation, slot, customSlots = null, additionalPositions = []) {
+  return positionPenalty(position, formation, slot, customSlots, additionalPositions) > 0;
 }
 
 /**

@@ -44,7 +44,7 @@ function serializeBotClub(u, ownedDocs = [], formationSlotsMap = new Map()) {
     const item = byOwned.get(String(entry.owned));
     if (!item || starterIds.has(item.ownedId)) continue;
     starterIds.add(item.ownedId);
-    const pen = positionPenalty(item.player.position, formation, entry.slot, customSlots);
+    const pen = positionPenalty(item.player.position, formation, entry.slot, customSlots, item.player.additionalPositions);
     lineup.push({ slot: entry.slot, penalty: pen, ...item });
   }
   lineup.sort((a, b) => a.slot - b.slot);

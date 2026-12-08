@@ -12,7 +12,8 @@ const { mediaUrl } = require('./mediaService');
 const PenaltyMatch = require('../models/PenaltyMatch');
 const ratingService = require('./ratingService');
 const { AppError } = require('../errors');
-const { penaltyOrder, isOutOfPosition, positionPenalty } = require('./formationLayout');
+const { penaltyOrder, isOutOfPosition, positionPenalty, positionCodes } = require('./formationLayout');
+const { computePositionRatings, familiarityFor } = require('../utils/efhubEngine');
 const { lineupIsValid, MIN_LINEUP } = require('./clubService');
 
 const ABORT = Symbol('abort');
@@ -145,16 +146,23 @@ async function buildSide(userId, session) {
     session
   ).lean();
   // Kuchaytirgich reytingi qo'shilgan holda
-  const byId = new Map(owned.filter((o) => o.player).map((o) => [String(o._id), { ...o.player, rating: o.player.rating + (o.ratingBonus || 0) }]));
+  const byId = new Map(owned.filter((o) => o.player).map((o) => [String(o._id), { ...o.player, ratingBonus: o.ratingBonus || 0, rating: o.player.rating + (o.ratingBonus || 0) }]));
 
   const formation = user.formation || '4-3-3';
+  const slotCodes = positionCodes(formation);
   const entries = user.lineup.map((l) => {
     const p = byId.get(String(l.owned));
     if (!p) return { slot: l.slot, player: null };
-    // Pozitsiya o'ringa mos kelmasa: oddiy −2; GK masalasi bo'lsa −10
-    const outOfPosition = isOutOfPosition(p.position, formation, l.slot);
-    const penalty = positionPenalty(p.position, formation, l.slot);
-    return { slot: l.slot, player: { ...p, rating: Math.max(0, p.rating - penalty), outOfPosition } };
+    const slotCode = slotCodes[l.slot] || p.position;
+    const fam = familiarityFor(p, slotCode);
+    const outOfPosition = isOutOfPosition(p.position, formation, l.slot, null, p.additionalPositions);
+    const penalty = positionPenalty(p.position, formation, l.slot, null, p.additionalPositions);
+    let slotRating = Math.max(0, p.rating - penalty);
+    if (fam === 'high' || fam === 'low') {
+      const pr = computePositionRatings({ ...p, rating: p.rating - (p.ratingBonus || 0) }, p.ratingBonus || 0);
+      slotRating = pr[slotCode] ?? slotRating;
+    }
+    return { slot: l.slot, player: { ...p, rating: slotRating, outOfPosition } };
   });
   if (entries.some((e) => !e.player)) throw new AppError(400, "Lineupda sizga tegishli bo'lmagan o'yinchi bor");
 

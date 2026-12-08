@@ -15,6 +15,15 @@ const playerSchema = new Schema(
     position: { type: String, enum: POSITION_ENUM, required: true },
     rating: { type: Number, required: true, min: 1, max: 120 },
     maxRating: { type: Number, min: 1, max: 120, default: null }, // kuchaytirish chegarasi (null = umumiy 120)
+    height: { type: Number, default: 178, min: 130, max: 230 },
+    weakFootAccuracy: { type: Number, default: 2, min: 1, max: 4 },
+    additionalPositions: [
+      {
+        _id: false,
+        position: { type: String, enum: POSITION_ENUM, required: true },
+        familiarity: { type: Number, enum: [1, 2], default: 2 },
+      },
+    ],
     price: { type: Number, required: true, min: 0 },
     mood: { type: String, enum: MOODS, default: 'Normal' },
     // eFootball statistikasi (0–99). Kalitlar Mongo uchun nuqtasiz (att.awareness -> attAwareness)

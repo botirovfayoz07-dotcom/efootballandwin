@@ -63,7 +63,7 @@ router.delete('/mini-matches', asyncHandler(async (req, res) => {
 }));
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
-const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'rating', 'maxRating', 'stats', 'price', 'mood', 'category', 'isActive'];
+const PLAYER_FIELDS = ['name', 'photoUrl', 'club', 'country', 'position', 'additionalPositions', 'height', 'weakFootAccuracy', 'rating', 'maxRating', 'stats', 'price', 'mood', 'category', 'isActive'];
 const { isMediaUrl } = require('../services/mediaService');
 const { saveImage } = require('../services/photoStore');
 const tgPhotos = require('../services/tgPhotoStore');
@@ -162,6 +162,9 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
   const player = await Player.create({
     code,
     maxRating: mx.maxRating ?? null,
+    height: parsed.height || 178,
+    weakFootAccuracy: parsed.weakFootAccuracy || 2,
+    additionalPositions: Array.isArray(parsed.additionalPositions) ? parsed.additionalPositions : [],
     name: parsed.name,
     rating: parsed.rating,
     position: parsed.position,

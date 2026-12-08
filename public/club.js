@@ -18,16 +18,33 @@ const canonicalPos = (pos) => {
   const up = String(pos || '').toUpperCase();
   return CANONICAL_POS[up] || up;
 };
-function slotPenalty(playerPos, slotRole, slotCode) {
+function slotPenalty(playerOrPos, slotRole, slotCode) {
+  const playerPos = typeof playerOrPos === 'string' ? playerOrPos : playerOrPos?.position;
+  const addList = typeof playerOrPos === 'object' && Array.isArray(playerOrPos?.additionalPositions)
+    ? playerOrPos.additionalPositions
+    : [];
   const p = canonicalPos(playerPos);
   const pRole = ROLE_OF[p] || ROLE_OF[playerPos];
   const sCanon = canonicalPos(slotCode);
   const sGroup = ROLE_OF[sCanon] || ROLE_OF[slotCode] || slotRole;
   if (!pRole || !sGroup) return 0;
-  if (pRole === 'GK' || sGroup === 'GK') return pRole === sGroup ? 0 : 10;
   if (slotCode && p === sCanon) return 0;
+  if (slotCode && addList.some((a) => canonicalPos(a?.position || a) === sCanon)) return 0;
+  if (pRole === 'GK' || sGroup === 'GK') return pRole === sGroup ? 0 : 10;
   if (pRole === sGroup) return 2;
   return 5;
+}
+function slotPositionFit(player, slotCode) {
+  const sCanon = canonicalPos(slotCode);
+  const pCanon = canonicalPos(player?.position);
+  if (sCanon === pCanon) return { familiarity: 'primary', rating: player?.rating || 70 };
+  const addList = Array.isArray(player?.additionalPositions) ? player.additionalPositions : [];
+  const hit = addList.find((a) => canonicalPos(a?.position || a) === sCanon);
+  if (hit) {
+    const r = player?.positionRatings?.[sCanon] ?? player?.rating ?? 70;
+    return { familiarity: Number(hit.familiarity) === 1 ? 'low' : 'high', rating: r };
+  }
+  return { familiarity: 'none', rating: player?.rating || 70 };
 }
 function playerNameKey(name) {
   return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -159,11 +176,16 @@ function slotHtml(s, i, o) {
       <span class="slot-empty">+</span><span class="slot-role">${code}</span></button>`;
   }
   const last = esc(o.player.name.split(' ').slice(-1)[0]);
-  const pen = slotPenalty(o.player.position, s.role, code);
+  const pen = slotPenalty(o.player, s.role, code);
+  const fit = slotPositionFit(o.player, code);
   const bg = pen >= 10 ? '#b91c1c' : pen >= 5 ? '#d97706' : '#e0533d';
-  const oop = pen
-    ? `<span class="oop-badge" title="${code} o'rniga mos emas: matchda reyting va top-5 stat −${pen}" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${pen}</span>`
-    : '';
+  let oop = '';
+  if (pen) {
+    oop = `<span class="oop-badge" title="${code} o'rniga mos emas: matchda reyting va top-5 stat −${pen}" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${pen}</span>`;
+  } else if (fit.familiarity !== 'primary') {
+    const fbg = fit.familiarity === 'high' ? '#15803d' : '#0f766e';
+    oop = `<span class="oop-badge" title="${code} qo'shimcha pozitsiyasi: reyting ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:${fbg};color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
+  }
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
     ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
 }
@@ -262,15 +284,16 @@ function paintClub() {
 function setFormation(f) {
   if (f === CLUB.formation) return;
   const remaining = CLUB.slots.filter(Boolean).map((id) => {
-    const pos = CLUB.byId[id].player.position;
-    return { id, pos: canonicalPos(pos), role: ROLE_OF[pos] };
+    const pl = CLUB.byId[id].player;
+    const pos = pl.position;
+    return { id, player: pl, pos: canonicalPos(pos), role: ROLE_OF[pos] };
   });
   const next = Array(11).fill(null);
   const layout = slotsFor(f);
   const codes = positionCodes(f);
-  // 1-bosqich: aynan pozitsiyasi mos keladiganlarni (RMF -> RMF) qo'yish
+  // 1-bosqich: asosiy yoki qo'shimcha pozitsiyasi mos keladiganlarni qo'yish
   layout.forEach((s, i) => {
-    const idx = remaining.findIndex((r) => r.pos === codes[i]);
+    const idx = remaining.findIndex((r) => slotPenalty(r.player, s.role, codes[i]) === 0);
     if (idx !== -1) {
       next[i] = remaining[idx].id;
       remaining.splice(idx, 1);
@@ -305,20 +328,26 @@ function openSlotSheet(i) {
       const da = starterHasSameName(a.ownedId, i) ? 1 : 0;
       const db = starterHasSameName(b.ownedId, i) ? 1 : 0;
       if (da !== db) return da - db;
-      return slotPenalty(a.player.position, role, code) - slotPenalty(b.player.position, role, code);
+      return slotPenalty(a.player, role, code) - slotPenalty(b.player, role, code);
     });
 
   openSheet(`
     <h3>${code} (${ROLE_LABEL[role]}) o'rni</h3>
     ${CLUB.slots[i] ? `<button class="btn small danger full" data-club="remove" data-id="${i}" style="margin-bottom:12px">O'yinchini chiqarish</button>` : ''}
-    <div class="muted" style="margin-bottom:8px;font-size:12px">Aynan mos: 0 | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
+    <div class="muted" style="margin-bottom:8px;font-size:12px">Mos / qo'shimcha pozitsiya: jarimasiz | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
     <div class="grid">
       ${bench.map((o) => {
         const dup = starterHasSameName(o.ownedId, i);
-        const pen = slotPenalty(o.player.position, role, code);
+        const pen = slotPenalty(o.player, role, code);
+        const fit = slotPositionFit(o.player, code);
+        const badge = dup
+          ? '<small style="color:var(--muted)">Tarkibda bor</small>'
+          : (pen
+            ? `<small style="color:#e0533d">−${pen}</small>`
+            : (fit.familiarity !== 'primary' ? `<small style="color:#6be58a">${code}: ${fit.rating} ★</small>` : ''));
         return `
         <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}" style="${dup ? 'opacity:.45' : ''}">
-          ${miniCard(o.player)}${dup ? '<small style="color:var(--muted)">Tarkibda bor</small>' : (pen ? `<small style="color:#e0533d">−${pen}</small>` : '')}
+          ${miniCard(o.player)}${badge}
         </div>`;
       }).join('') || '<div class="muted">Zaxirada o\'yinchi yo\'q</div>'}
     </div>`);
@@ -339,14 +368,14 @@ function benchQuickPlace(ownedId) {
   if (starterHasSameName(ownedId, -1)) {
     return toast("Ismi bir xil bo'lgan futbolchilar bitta tarkibda bo'lishi mumkin emas");
   }
-  const pos = CLUB.byId[ownedId].player.position;
+  const player = CLUB.byId[ownedId].player;
   const layout = slotsFor(CLUB.formation);
   const codes = positionCodes(CLUB.formation);
   let bestIdx = -1;
   let bestPen = 99;
   layout.forEach((s, i) => {
     if (CLUB.slots[i]) return;
-    const pen = slotPenalty(pos, s.role, codes[i]);
+    const pen = slotPenalty(player, s.role, codes[i]);
     if (pen < bestPen) {
       bestPen = pen;
       bestIdx = i;

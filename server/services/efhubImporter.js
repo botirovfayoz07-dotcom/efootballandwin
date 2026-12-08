@@ -2,6 +2,7 @@ const Player = require('../models/Player');
 const ChannelPost = require('../models/ChannelPost');
 const { AppError } = require('../errors');
 const { parsePostText, resolveClubAndCountry, formatBackupPostText, STAT_KEYS } = require('./botPlayerWizard');
+const efhubEngine = require('../utils/efhubEngine');
 
 const EFHUB_URL_RE = /^https?:\/\/(?:www\.)?efhub\.com\/(?:[a-zA-Z-]{2,8}\/)?players\/(\d+)(?:[/?#].*)?$/i;
 
@@ -41,10 +42,10 @@ function parseEfhubUrl(rawUrl) {
   return { efhubId: m[1], url: `https://efhub.com/players/${m[1]}` };
 }
 
-function extractBalancedJson(text, marker, startFrom = 0) {
+function extractBalancedValue(text, marker, openCh = '{', closeCh = '}', startFrom = 0) {
   const idx = text.indexOf(marker, startFrom);
   if (idx < 0) return null;
-  const open = text.indexOf('{', idx + marker.length);
+  const open = text.indexOf(openCh, idx + marker.length);
   if (open < 0) return null;
   let depth = 0;
   let inStr = false;
@@ -64,8 +65,8 @@ function extractBalancedJson(text, marker, startFrom = 0) {
       continue;
     }
     if (inStr) continue;
-    if (ch === '{') depth += 1;
-    else if (ch === '}') {
+    if (ch === openCh) depth += 1;
+    else if (ch === closeCh) {
       depth -= 1;
       if (depth === 0) {
         try {
@@ -77,6 +78,14 @@ function extractBalancedJson(text, marker, startFrom = 0) {
     }
   }
   return null;
+}
+
+function extractBalancedJson(text, marker, startFrom = 0) {
+  return extractBalancedValue(text, marker, '{', '}', startFrom);
+}
+
+function extractBalancedArray(text, marker, startFrom = 0) {
+  return extractBalancedValue(text, marker, '[', ']', startFrom);
 }
 
 function decodeNextFlightText(html) {
@@ -127,10 +136,8 @@ function parseEfhubHtml(html, efhubId = '') {
 
   const rating = Math.min(120, Math.max(1, Math.round(Number(playerObj.overallRating) || 75)));
   const levelCap = Number(playerObj.levelCap) || 1;
-  const maxRating = Math.min(
-    120,
-    Math.max(rating, rating + (levelCap > 1 ? Math.max(2, Math.min(20, Math.round((levelCap - 1) * 0.45))) : 0))
-  );
+  const height = Math.min(230, Math.max(130, Math.round(Number(playerObj.height) || 178)));
+  const weakFootAccuracy = Math.min(4, Math.max(1, Math.round(Number(playerObj.weakFootAccuracy) || 2)));
 
   const stats = {};
   for (const [efKey, ourKey] of Object.entries(EFHUB_STAT_MAP)) {
@@ -144,6 +151,32 @@ function parseEfhubHtml(html, efhubId = '') {
   const positions = Player.POSITIONS || ['CF', 'SS', 'LWF', 'RWF', 'AMF', 'LMF', 'RMF', 'CMF', 'DMF', 'LB', 'RB', 'CB', 'GK'];
   const rawPos = String(playerObj.position || 'CMF').trim().toUpperCase();
   const position = positions.includes(rawPos) ? rawPos : 'CMF';
+
+  const rawAdd = Array.isArray(playerObj.additionalPositions)
+    ? playerObj.additionalPositions
+    : (extractBalancedArray(decoded, '"additionalPositions":') || []);
+  const seenAdd = new Set([position]);
+  const additionalPositions = [];
+  if (Array.isArray(rawAdd)) {
+    for (const item of rawAdd) {
+      const pCode = String(item?.position || item || '').trim().toUpperCase();
+      if (!positions.includes(pCode) || seenAdd.has(pCode)) continue;
+      seenAdd.add(pCode);
+      additionalPositions.push({
+        position: pCode,
+        familiarity: Number(item?.familiarity) === 1 ? 1 : 2,
+      });
+    }
+  }
+
+  const computedMax = efhubEngine.computeMaxOverall({
+    baseStats: stats,
+    position,
+    height,
+    weakFootAccuracy,
+    levelCap,
+  });
+  const maxRating = Math.min(120, Math.max(rating, computedMax));
 
   const gp = Number(playerObj.gpValue) || 0;
   const price = gp > 0 ? gp : (rating >= 90 ? 50000 : rating >= 85 ? 25000 : rating >= 80 ? 10000 : 3000);
@@ -165,6 +198,9 @@ function parseEfhubHtml(html, efhubId = '') {
     efhubId: String(playerObj.id || playerObj.playerId || efhubId || ''),
     name: String(playerObj.name).trim().slice(0, 60),
     position,
+    additionalPositions,
+    height,
+    weakFootAccuracy,
     rating,
     maxRating,
     price,
@@ -329,6 +365,9 @@ async function importFromEfhub(rawUrl) {
       stats: parsed.stats,
       name: parsed.name,
       position: parsed.position,
+      additionalPositions: parsed.additionalPositions,
+      height: parsed.height,
+      weakFootAccuracy: parsed.weakFootAccuracy,
       price: parsed.price,
       club,
       country,
