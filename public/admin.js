@@ -156,10 +156,12 @@ function playerForm(p = {}) {
   const isNew = !p.id;
   if (isNew) {
     openSheet(`
-      <h3>Yangi o'yinchi (kanal posti orqali)</h3>
+      <h3>Yangi o'yinchi (Kanal yoki eFHUB)</h3>
       <form class="admin-form" data-admin-form="player" data-id="">
-        ${field('channelUrl', 'Kanal posti havolasi (URL)', '')}
-        <p class="muted" style="font-size:12px">Post tartibi: reyting, 26 statistika, ism, pozitsiya, narx, max reyting, klub, davlat va rasm. Klub ro‘yxatda bo‘lmasa avtomatik yaratiladi; davlat bazadagi bilan mos kelmasa tahrirlashda tanlanadi.</p>
+        <label class="field"><span>Kanal posti yoki eFHUB havolasi (URL)</span>
+          <input name="channelUrl" type="text" placeholder="https://efhub.com/players/... yoki https://t.me/...">
+        </label>
+        <p class="muted" style="font-size:12px"><b>eFHUB linki</b> yuborilsa barcha statlar va rasm avtomatik tortiladi hamda kanalga zaxira post tashlanadi (keyin efhub.com ishlamay qolsa ham kanaldan olinadi).<br><b>Telegram kanal posti</b> bo‘lsa post tartibi: reyting, 26 statistika, ism, pozitsiya, narx, max reyting, klub, davlat va rasm.</p>
         <button class="btn full" type="submit">Qo'shish</button>
       </form>`);
     return;
@@ -514,11 +516,21 @@ const FORMS = {
       await api(`/admin/players/${id}`, { method: 'PUT', body });
     }
     else {
-      if (!body.channelUrl) return toast("Kanal posti havolasini kiriting");
-      await api('/admin/players/from-channel', {
+      if (!body.channelUrl) return toast("Kanal yoki eFHUB havolasini kiriting");
+      const created = await api('/admin/players/from-channel', {
         method: 'POST',
         body: { url: body.channelUrl },
       });
+      if (created?.importSource === 'channel_fallback') {
+        toast("efhub.com ishlamadi — zaxira sifatida kanaldan olindi ✅");
+      } else if (created?.importSource === 'efhub') {
+        toast(created.backedUpToChannel ? 'eFHUB dan olindi va kanalga saqlandi ✅' : 'eFHUB dan olindi ✅');
+      } else {
+        toast('Saqlandi ✅');
+      }
+      closeSheet();
+      reload();
+      return;
     }
     toast('Saqlandi ✅');
     closeSheet();

@@ -1,15 +1,17 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
-// Kanal postlari (bot admin bo'lgan kanaldan kelgan matnli postlar). Bot Bot API orqali eski postni o'qiy olmaydi,
-// shuning uchun ular update kelganda saqlanadi. 60 kundan keyin avtomatik o'chadi.
+// Kanal postlari (bot admin bo'lgan kanaldan kelgan yoki eFHUBdan zaxiralangan postlar).
+// Zaxira postlar efhub.com ishlamay qolganda kanaldan qayta o'qish uchun saqlanadi.
 const channelPostSchema = new Schema({
   chatId: { type: Number, required: true },
   chatUsername: { type: String, default: '' },
   messageId: { type: Number, required: true },
   text: { type: String, required: true },
   photoFileId: { type: String, default: '' }, // post rasmi (Telegram file_id)
-  createdAt: { type: Date, default: Date.now, expires: 60 * 24 * 60 * 60 },
+  fallbackPhotoUrl: { type: String, default: '' }, // kanal sozlanmaganda data URL zaxira
+  efhubId: { type: String, default: '', index: true }, // efhub.com o'yinchi ID si (zaxira uchun)
+  createdAt: { type: Date, default: Date.now },
 });
 channelPostSchema.index({ chatId: 1, messageId: 1 }, { unique: true });
 

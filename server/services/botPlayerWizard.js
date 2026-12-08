@@ -76,6 +76,7 @@ function parsePostText(text, positions = POSITIONS) {
     return { error: `Maksimal reyting (${maxRating}) reytingdan (${rating}) kam bo'lmasligi kerak` };
   }
 
+  const cleanDash = (s) => (s === '-' || s === '—' ? '' : s);
   return {
     rating,
     maxRating,
@@ -83,9 +84,26 @@ function parsePostText(text, positions = POSITIONS) {
     name: name.slice(0, 60),
     position,
     price: Math.round(price),
-    club: clubLine.slice(0, 60),
-    country: countryLine.slice(0, 60),
+    club: cleanDash(clubLine).slice(0, 60),
+    country: cleanDash(countryLine).slice(0, 60),
   };
+}
+
+// ParsePostText bilan to'liq mos keladigan kanal zaxira posti matnini tuzadi
+function formatBackupPostText({ rating, maxRating, stats = {}, name, position, price, club, country, efhubId = '' }) {
+  const statLines = STAT_KEYS.map((k) => Math.max(0, Math.min(99, Math.round(Number(stats[k]) || 40))));
+  const lines = [
+    Math.round(Number(rating) || 75),
+    ...statLines,
+    String(name || 'Player').trim().slice(0, 60),
+    String(position || 'CMF').trim().toUpperCase(),
+    Math.max(0, Math.round(Number(price) || 1000)),
+    Math.min(120, Math.max(Math.round(Number(rating) || 75), Math.round(Number(maxRating) || Number(rating) || 85))),
+    String(club || '').trim() || '-',
+    String(country || '').trim() || '-',
+  ];
+  if (efhubId) lines.push(`#efhub_${efhubId}`);
+  return lines.join('\n');
 }
 
 /**
@@ -158,9 +176,12 @@ function attach(bot, Markup) {
     if (!text) return;
     const photos = post.photo || [];
     const photoFileId = photos.length ? photos[photos.length - 1].file_id : '';
+    const efMatch = String(text).match(/#efhub_(\d+)/);
+    const update = { chatUsername: post.chat.username || '', text, photoFileId };
+    if (efMatch) update.efhubId = efMatch[1];
     await ChannelPost.updateOne(
       { chatId: post.chat.id, messageId: post.message_id },
-      { $set: { chatUsername: post.chat.username || '', text, photoFileId } },
+      { $set: update },
       { upsert: true }
     ).catch((err) => console.error('Kanal posti saqlanmadi:', err.message));
   });
@@ -170,7 +191,7 @@ function attach(bot, Markup) {
     if (!(await isAdmin(ctx.from.id))) return;
     sessions.set(ctx.from.id, { step: 'url', data: {} });
     await ctx.reply(
-      "🆕 Yangi futbolchi.\nKanal postining havolasini yuboring. Post ichida: reyting, 26 statistika, ism, pozitsiya, narx, max reyting, klub, davlat va rasm bo'lishi kerak.\nBekor qilish: /cancel"
+      "🆕 Yangi futbolchi.\nKanal posti (t.me/...) yoki efhub.com/players/... havolasini yuboring.\nBekor qilish: /cancel"
     );
   });
 
@@ -185,8 +206,29 @@ function attach(bot, Markup) {
     const text = ctx.message.text.trim();
 
     if (s.step === 'url') {
+      const efhubImporter = require('./efhubImporter');
+      if (efhubImporter.parseEfhubUrl(text)) {
+        try {
+          const imported = await efhubImporter.importFromEfhub(text);
+          Object.assign(s.data, imported.parsed, {
+            club: imported.club,
+            country: imported.country,
+            photoUrl: imported.photoUrl,
+          });
+          s.step = 'category';
+          const srcNote = imported.importSource === 'channel_fallback'
+            ? ' (efhub ishlamadi — kanal zaxirasidan olindi)'
+            : (imported.backedUpToChannel ? ' (kanalga zaxiralandi)' : '');
+          return ctx.reply(
+            `✅ ${imported.parsed.name} (${imported.parsed.position}), reyting ${imported.parsed.rating}/${imported.parsed.maxRating}, narx ${imported.parsed.price}, klub: ${imported.club || '—'}, davlat: ${imported.country || 'tanlanmadi'}${srcNote}.\nKategoriyani tanlang:`,
+            categoryKeyboard(Markup)
+          );
+        } catch (err) {
+          return ctx.reply(`❌ ${err.message}`);
+        }
+      }
       const ref = parsePostUrl(text);
-      if (!ref) return ctx.reply("Havola noto'g'ri. Masalan: https://t.me/c/1234567890/42");
+      if (!ref) return ctx.reply("Havola noto'g'ri. Kanal posti (t.me/...) yoki efhub.com/players/... havolasini yuboring.");
       const post = await ChannelPost.findOne(
         ref.chatId ? { chatId: ref.chatId, messageId: ref.messageId } : { chatUsername: ref.chatUsername, messageId: ref.messageId }
       ).lean();
@@ -229,4 +271,4 @@ function attach(bot, Markup) {
   });
 }
 
-module.exports = { attach, parsePostText, parsePostUrl, resolveClubAndCountry, STAT_KEYS };
+module.exports = { attach, parsePostText, parsePostUrl, resolveClubAndCountry, formatBackupPostText, STAT_KEYS };

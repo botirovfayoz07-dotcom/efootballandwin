@@ -27,6 +27,7 @@ const { AppError } = require('../errors');
 const admin = require('../services/adminService');
 const ChannelPost = require('../models/ChannelPost');
 const { parsePostText, parsePostUrl, resolveClubAndCountry, STAT_KEYS } = require('../services/botPlayerWizard');
+const efhubImporter = require('../services/efhubImporter');
 const { PACK_CATEGORIES } = require('../utils/categories');
 const { serializePlayer } = require('../services/serializers');
 
@@ -116,20 +117,44 @@ router.get('/players', asyncHandler(async (req, res) => {
   res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
 }));
 
-// Kanal posti havolasi orqali yaratish: barcha ma'lumotlar (max reyting, klub, davlat ham) postdan olinadi
+// Kanal posti yoki eFHUB havolasi orqali yaratish (eFHUB ma'lumoti kanalga ham zaxiralanadi)
 router.post('/players/from-channel', asyncHandler(async (req, res) => {
-  const { url, category } = req.body || {};
-  const ref = parsePostUrl(String(url || '').trim());
-  if (!ref) throw new AppError(400, "Kanal havolasi noto'g'ri. Masalan: https://t.me/c/1234567890/42");
-  const post = await ChannelPost.findOne(
-    ref.chatId ? { chatId: ref.chatId, messageId: ref.messageId } : { chatUsername: ref.chatUsername, messageId: ref.messageId }
-  ).lean();
-  if (!post) throw new AppError(404, "Bu post topilmadi. Bot kanalda admin bo'lishi va post bot ulangandan keyin yuborilgan bo'lishi kerak");
-  if (!post.photoFileId) throw new AppError(400, "Postda rasm yo'q");
-  const parsed = parsePostText(post.text);
-  if (parsed.error) throw new AppError(400, `Postni o'qib bo'lmadi: ${parsed.error}`);
+  const { url, channelUrl, category } = req.body || {};
+  const rawUrl = String(url || channelUrl || '').trim();
 
-  const { club, country } = await resolveClubAndCountry(parsed.club, parsed.country);
+  let parsed;
+  let club = '';
+  let country = '';
+  let photoUrl = '';
+  let importSource = 'channel';
+  let backedUpToChannel = false;
+
+  if (efhubImporter.parseEfhubUrl(rawUrl)) {
+    const imported = await efhubImporter.importFromEfhub(rawUrl);
+    parsed = imported.parsed;
+    club = imported.club;
+    country = imported.country;
+    photoUrl = imported.photoUrl;
+    importSource = imported.importSource;
+    backedUpToChannel = !!imported.backedUpToChannel;
+  } else {
+    const ref = parsePostUrl(rawUrl);
+    if (!ref) {
+      throw new AppError(400, "Havola noto'g'ri. Telegram kanal (t.me/...) yoki efhub.com/players/... havolasini kiriting");
+    }
+    const post = await ChannelPost.findOne(
+      ref.chatId ? { chatId: ref.chatId, messageId: ref.messageId } : { chatUsername: ref.chatUsername, messageId: ref.messageId }
+    ).lean();
+    if (!post) throw new AppError(404, "Bu post topilmadi. Bot kanalda admin bo'lishi va post bot ulangandan keyin yuborilgan bo'lishi kerak");
+    if (!post.photoFileId) throw new AppError(400, "Postda rasm yo'q");
+    parsed = parsePostText(post.text);
+    if (parsed.error) throw new AppError(400, `Postni o'qib bo'lmadi: ${parsed.error}`);
+    const resolved = await resolveClubAndCountry(parsed.club, parsed.country);
+    club = resolved.club;
+    country = resolved.country;
+    photoUrl = `tg:${post.photoFileId}`;
+  }
+
   const mx = { maxRating: parsed.maxRating };
   validateMaxRating(mx, parsed.rating);
   const finalCategory = PACK_CATEGORIES.includes(category) ? category : 'box';
@@ -142,12 +167,12 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
     position: parsed.position,
     price: parsed.price,
     stats: parsed.stats,
-    photoUrl: `tg:${post.photoFileId}`,
+    photoUrl,
     club,
     country,
     category: finalCategory,
   });
-  res.status(201).json(serializePlayer(player));
+  res.status(201).json({ ...serializePlayer(player), importSource, backedUpToChannel });
 }));
 
 // Yangi o'yinchi faqat kanal posti orqali (/players/from-channel). Qo'lda yaratish o'chirilgan.
