@@ -11,6 +11,7 @@ const channelPostSchema = new Schema({
   photoFileId: { type: String, default: '' }, // post rasmi (Telegram file_id)
   fallbackPhotoUrl: { type: String, default: '' }, // kanal sozlanmaganda data URL zaxira
   efhubId: { type: String, default: '', index: true }, // efhub.com o'yinchi ID si (zaxira uchun)
+  hasOverlay: { type: Boolean, default: false }, // rasmga reyting/pozitsiya/ism chizilganmi
   createdAt: { type: Date, default: Date.now },
 });
 channelPostSchema.index({ chatId: 1, messageId: 1 }, { unique: true });

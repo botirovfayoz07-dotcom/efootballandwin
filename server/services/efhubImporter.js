@@ -3,6 +3,7 @@ const ChannelPost = require('../models/ChannelPost');
 const { AppError } = require('../errors');
 const { parsePostText, resolveClubAndCountry, formatBackupPostText, STAT_KEYS } = require('./botPlayerWizard');
 const efhubEngine = require('../utils/efhubEngine');
+const { applyCardOverlay } = require('../utils/cardTextOverlay');
 
 const EFHUB_URL_RE = /^https?:\/\/(?:www\.)?efhub\.com\/(?:[a-zA-Z-]{2,8}\/)?players\/(\d+)(?:[/?#].*)?$/i;
 
@@ -265,6 +266,7 @@ async function sendBackupToChannel({ postText, img, efhubId }) {
                 text: postText,
                 photoFileId: fileId,
                 efhubId: String(efhubId),
+                hasOverlay: true,
               },
             },
             { upsert: true }
@@ -290,6 +292,7 @@ async function sendBackupToChannel({ postText, img, efhubId }) {
           photoFileId: '',
           fallbackPhotoUrl: dataUrl,
           efhubId: String(efhubId),
+          hasOverlay: true,
         },
       },
       { upsert: true }
@@ -345,7 +348,7 @@ async function importFromEfhub(rawUrl) {
     const { club, country } = await resolveClubAndCountry(parsed.club, parsed.country);
 
     const existingBackup = await findChannelBackup(ref.efhubId);
-    if (existingBackup?.photoFileId) {
+    if (existingBackup?.photoFileId && existingBackup?.hasOverlay) {
       return {
         parsed,
         club,
@@ -358,6 +361,17 @@ async function importFromEfhub(rawUrl) {
 
     const img = await downloadImage(parsed.imageUrl).catch(() => null);
     if (!img) throw new Error("O'yinchi rasmini yuklab bo'lmadi");
+
+    // Rasmda ismi, pozitsiyasi va reytingi ko'rinishi uchun PNG ustiga chizib qo'yamiz
+    const overlaid = applyCardOverlay(img.buffer, {
+      rating: parsed.rating,
+      position: parsed.position,
+      name: parsed.name,
+    });
+    if (overlaid && overlaid !== img.buffer) {
+      img.buffer = overlaid;
+      img.contentType = 'image/png';
+    }
 
     const postText = formatBackupPostText({
       rating: parsed.rating,
