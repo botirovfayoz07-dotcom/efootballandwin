@@ -199,6 +199,23 @@ router.put('/players/:id', asyncHandler(async (req, res) => {
   res.json(serializePlayer(player));
 }));
 
+// Barcha o'yinchilar bazasini tozalash — body: { confirm: "DELETE_ALL" | "RESET" }
+router.delete('/players', asyncHandler(async (req, res) => {
+  const c = req.body?.confirm || req.query?.confirm;
+  if (c !== 'DELETE_ALL' && c !== 'RESET') {
+    throw new AppError(400, "Tasdiqlash uchun confirm: \"RESET\" yuboring");
+  }
+  const result = await admin.deleteAllPlayers({
+    actorId: req.actor?._id || req.user._id,
+    idempotencyKey: idempotencyKey(req),
+  });
+  const photoUrls = Array.isArray(result.photoUrls) ? result.photoUrls : [];
+  if (photoUrls.length) {
+    Promise.all(photoUrls.map((u) => tgPhotos.deleteFromChannel(u).catch(() => {}))).catch(() => {});
+  }
+  res.json({ deleted: result.deleted || 0, ownedDeleted: result.ownedDeleted || 0 });
+}));
+
 // Butunlay o'chirish: egalaridan, packlardan va sotuvdan olinadi
 router.delete('/players/:id', asyncHandler(async (req, res) => {
   const old = mongoose.isValidObjectId(req.params.id)

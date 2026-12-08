@@ -119,7 +119,10 @@ async function secPlayers() {
   const list = await api('/admin/players');
   ADMIN.data.players = list;
   adminBody().innerHTML = `
-    <div class="toolbar"><button class="btn small" data-admin="playerNew">+ Yangi o'yinchi</button></div>
+    <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <button class="btn small" data-admin="playerNew">+ Yangi o'yinchi</button>
+      <button class="btn small danger" data-admin="playersClearAll" ${list.length ? '' : 'disabled'}>🗑️ Bazani tozalash (${list.length})</button>
+    </div>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>#</th><th>O'yinchi</th><th>Reyting</th><th>Narx</th><th>Tur</th><th></th></tr></thead>
       <tbody>${list.map((p) => `
@@ -421,10 +424,18 @@ function secReset() {
   adminBody().innerHTML = `
     <div class="danger-zone">
       <h3>⚠️ Hammasini tozalash</h3>
-      <p class="muted">Barcha foydalanuvchilarning o'yinchilari va lineuplari o'chadi. Qaytarib bo'lmaydi.</p>
+      <p class="muted">Barcha foydalanuvchilarning o'yinchilari va lineuplari o'chadi (katalogdagi o'yinchilar qoladi). Qaytarib bo'lmaydi.</p>
       <form class="admin-form inline" data-admin-form="resetAll">
         <label class="field"><span>Tasdiqlash</span><input name="confirm" placeholder="RESET"></label>
         <button class="btn small danger" type="submit">Tozalash</button>
+      </form>
+    </div>
+    <div class="danger-zone" style="margin-top:12px">
+      <h3>🗑️ Player databaseni tozalash</h3>
+      <p class="muted">Katalogdagi barcha o'yinchilar, userlardagi nusxalari, lineuplar, pack tarkiblari va faol sotuvlar butunlay tozalanadi.</p>
+      <form class="admin-form inline" data-admin-form="resetPlayersDb">
+        <label class="field"><span>Tasdiqlash</span><input name="confirm" placeholder="RESET"></label>
+        <button class="btn small danger" type="submit">Player bazani tozalash</button>
       </form>
     </div>`;
 }
@@ -442,6 +453,14 @@ const ACTIONS = {
   },
   playerNew: () => playerForm(),
   playerEdit: (el, id) => playerForm(ADMIN.data.players.find((p) => p.id === id)),
+  playersClearAll: async () => {
+    const count = (ADMIN.data.players || []).length;
+    if (!(await confirmDialog(`DIQQAT! Player bazasidagi barcha ${count} ta o'yinchi, barcha foydalanuvchilardagi nusxalar, pack tarkiblari va faol sotuvlar butunlay o'chiriladi. Davom etasizmi?`))) return;
+    if (!(await confirmDialog("Oxirgi tasdiqlash: player databaseni tozalashni tasdiqlaysizmi? Qaytarib bo'lmaydi."))) return;
+    const r = await api('/admin/players', { method: 'DELETE', body: { confirm: 'DELETE_ALL' }, key: newKey() });
+    toast(`Player bazasi tozalandi: ${r.deleted || 0} ta o'yinchi o'chirildi ✅`);
+    reload();
+  },
   packNew: () => packForm(),
   packEdit: (el, id) => packForm(ADMIN.data.packs.find((p) => p.id === id)),
   packGrant: (el, id) => grantForm(id),
@@ -636,6 +655,15 @@ const FORMS = {
     const f = readForm(form);
     await api('/admin/reset-all', { method: 'POST', body: { confirm: f.confirm }, key: newKey() });
     toast('Hammasi tozalandi');
+    reload();
+  },
+
+  async resetPlayersDb(form) {
+    const f = readForm(form);
+    if (f.confirm !== 'RESET') return toast('Tasdiqlash uchun RESET yozing');
+    if (!(await confirmDialog("Barcha o'yinchilar katalogi va bog'liq ma'lumotlar o'chiriladi. Davom etasizmi?"))) return;
+    const r = await api('/admin/players', { method: 'DELETE', body: { confirm: f.confirm }, key: newKey() });
+    toast(`Player bazasi tozalandi (${r.deleted || 0} ta o'yinchi) ✅`);
     reload();
   },
 };

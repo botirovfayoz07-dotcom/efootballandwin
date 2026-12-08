@@ -272,6 +272,34 @@ async function deletePlayer({ actorId, playerId, idempotencyKey }) {
   });
 }
 
+// Butun Player katalogini tozalash: barcha o'yinchilar, user kolleksiyalari/lineuplari, pack yozuvlari va sotuvlar tozalanadi
+async function deleteAllPlayers({ actorId, idempotencyKey }) {
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'admin_delete_all_players',
+    userId: actorId,
+    run: async (session) => {
+      const photos = await Player.find({}).select('photoUrl').session(session).lean();
+      const photoUrls = photos.map((p) => p.photoUrl).filter(Boolean);
+
+      const { deletedCount: ownedDeleted } = await OwnedPlayer.deleteMany({}, { session });
+      await User.updateMany(
+        {},
+        [{ $set: { lineup: [], points: { $max: [0, { $add: [{ $ifNull: ['$matchPoints', 0] }, { $ifNull: ['$bonusPoints', 0] }] }] } } }],
+        { session }
+      );
+      await Pack.updateMany({}, { $set: { entries: [], isActive: false } }, { session });
+      await MarketListing.updateMany({ status: 'active' }, { $set: { status: 'cancelled' } }, { session });
+      const { deletedCount: deleted } = await Player.deleteMany({}, { session });
+
+      return {
+        meta: { scope: 'all_players', deleted, ownedDeleted },
+        result: { deleted, ownedDeleted, photoUrls },
+      };
+    },
+  });
+}
+
 async function createListing({ actorId, playerId, price, currency, idempotencyKey }) {
   return runIdempotent({
     key: idempotencyKey,
@@ -317,6 +345,7 @@ module.exports = {
   resetUserCollection,
   resetAllCollections,
   deletePlayer,
+  deleteAllPlayers,
   createListing,
   cancelListing,
 };
