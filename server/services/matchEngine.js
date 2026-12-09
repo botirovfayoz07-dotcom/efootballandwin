@@ -186,6 +186,8 @@ function playerProfile(p) {
   };
 }
 
+const STARTER_JERSEYS = [1, 2, 4, 5, 3, 6, 8, 10, 7, 11, 9];
+
 function buildTeamState(team, index) {
   const all = (team.players || []).map(playerProfile);
   const byId = new Map(all.map((p) => [p.id, p]));
@@ -199,6 +201,8 @@ function buildTeamState(team, index) {
   startIds.forEach((id, slotIdx) => {
     const p = byId.get(id);
     if (!p) throw new Error(`Jamoa ${index}: o'yinchi topilmadi (${id})`);
+    const rawNum = Number(team.players?.find((tp) => String(tp.id) === id)?.number);
+    const number = Number.isFinite(rawNum) && rawNum > 0 ? rawNum : (STARTER_JERSEYS[slotIdx] || (slotIdx + 1));
     onField.push({
       id: p.id,
       name: p.name,
@@ -207,6 +211,7 @@ function buildTeamState(team, index) {
       rating: p.rating,
       isGk: slotIdx === 0,
       slot: slotIdx,
+      number,
       energy: 100,
       yellowCards: 0,
       redCard: false,
@@ -217,18 +222,25 @@ function buildTeamState(team, index) {
   const startSet = new Set(startIds);
   const bench = all
     .filter((p) => !startSet.has(p.id))
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      position: p.position,
-      role: p.role,
-      rating: p.rating,
-      profile: p,
-    }));
+    .map((p, idx) => {
+      const rawNum = Number(team.players?.find((tp) => String(tp.id) === p.id)?.number);
+      const number = Number.isFinite(rawNum) && rawNum > 0 ? rawNum : (12 + idx);
+      return {
+        id: p.id,
+        name: p.name,
+        position: p.position,
+        role: p.role,
+        rating: p.rating,
+        number,
+        profile: p,
+      };
+    });
 
   return {
     userId: team.userId ? String(team.userId) : '',
     name: team.name || `Klub ${index + 1}`,
+    formation: team.formation || '4-3-3',
+    customSlots: Array.isArray(team.customSlots) && team.customSlots.length === 11 ? team.customSlots : null,
     subsMade: 0,
     onField,
     bench,
@@ -337,6 +349,7 @@ function createInitialState({ teams, settings, seed }) {
         name: p.name,
         position: p.position,
         rating: p.rating,
+        number: p.number,
         catalogPlayerId: p.profile.catalogPlayerId || '',
         photoUrl: p.profile.photoUrl || '',
         side,
@@ -347,6 +360,7 @@ function createInitialState({ teams, settings, seed }) {
         name: p.name,
         position: p.position,
         rating: p.rating,
+        number: p.number,
         catalogPlayerId: p.profile.catalogPlayerId || '',
         photoUrl: p.profile.photoUrl || '',
         side,
@@ -369,6 +383,7 @@ function createInitialState({ teams, settings, seed }) {
       passesCompleted: [0, 0],
       tackles: [0, 0],
       corners: [0, 0],
+      offsides: [0, 0],
       fouls: [0, 0],
       yellowCards: [0, 0],
       redCards: [0, 0],
@@ -421,6 +436,7 @@ function applySubstitution(state, sub, maxSubs) {
     rating: inPlayer.rating,
     isGk: wasGk,
     slot: outPlayer.slot,
+    number: inPlayer.number || outPlayer.number,
     energy: 100,
     yellowCards: 0,
     redCard: false,
@@ -443,10 +459,13 @@ function applySubstitution(state, sub, maxSubs) {
     type: 'sub',
     team: side,
     teamName: t.name,
+    slot: outPlayer.slot,
     outId: outPlayer.id,
     out: outPlayer.name,
+    outNumber: outPlayer.number || null,
     inId: entered.id,
     in: entered.name,
+    inNumber: entered.number || null,
   });
   return ev;
 }
@@ -456,7 +475,13 @@ function sendOffPlayer(state, teamIdx, playerEntry) {
   const idx = t.onField.findIndex((p) => p.id === playerEntry.id);
   if (idx === -1) return;
   t.onField.splice(idx, 1);
-  t.sentOff.push({ id: playerEntry.id, name: playerEntry.name, position: playerEntry.position });
+  t.sentOff.push({
+    id: playerEntry.id,
+    name: playerEntry.name,
+    position: playerEntry.position,
+    slot: playerEntry.slot,
+    number: playerEntry.number || null,
+  });
   // Agar GK chetlatilsa, eng himoyachi maydon o'yinchisi vaqtincha darvozaga turadi
   if (playerEntry.isGk && t.onField.length) {
     t.onField[0].isGk = true;
@@ -605,6 +630,7 @@ function resolvePenaltyInMatch(state, minute, attIdx, defIdx, A, D, outfieldA, g
       teamName: D.name,
       playerId: gkD ? gkD.id : '',
       player: gkD ? gkD.name : 'Darvozabon',
+      shooterId: kicker.id,
       shooter: kicker.name,
       source: 'penalty',
       distanceM: 11,
@@ -722,6 +748,7 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
         teamName: D.name,
         playerId: gkD ? gkD.id : '',
         player: gkD ? gkD.name : 'Darvozabon',
+        shooterId: shooter.id,
         shooter: shooter.name,
         source,
         style: shotMeta.style,
@@ -735,6 +762,7 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
           type: 'corner',
           team: attIdx,
           teamName: A.name,
+          playerId: shooter.id,
           player: shooter.name,
         }));
       }
@@ -760,6 +788,7 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
         type: 'corner',
         team: attIdx,
         teamName: A.name,
+        playerId: shooter.id,
         player: shooter.name,
       }));
     }
@@ -917,6 +946,7 @@ function simulateMinute(state, minute, seed) {
           teamName: D.name,
           playerId: tackler.id,
           player: tackler.name,
+          opponentId: carrier.id,
           opponent: carrier.name,
           kind: rnd() < 0.55 ? 'steal' : 'intercept',
         }));
@@ -943,6 +973,7 @@ function simulateMinute(state, minute, seed) {
       teamName: A.name,
       playerId: victim.id,
       player: victim.name,
+      foulById: fouler.id,
       foulBy: fouler.name,
       foulZone: isPenalty ? 'penalty_box' : 'outside_box',
     }));
@@ -1010,6 +1041,8 @@ function simulateMinute(state, minute, seed) {
   } else if (roll < c4 && outfieldA.length) {
     // 4) Ofsayd
     const offPlayer = pickWeighted(outfieldA, (p) => (p.role === 'FWD' ? 3.5 : p.role === 'MID' ? 0.9 : 0.2), rnd);
+    if (!state.stats.offsides) state.stats.offsides = [0, 0];
+    state.stats.offsides[attIdx] += 1;
     newEvents.push(pushEvent(state, {
       minute,
       type: 'offside',
@@ -1224,6 +1257,12 @@ function computeStatsView(state) {
     pa[0] > 0 ? Math.round((pc[0] / pa[0]) * 100) : 78,
     pa[1] > 0 ? Math.round((pc[1] / pa[1]) * 100) : 78,
   ];
+  const offsidesFallback = [0, 0];
+  if (!state.stats.offsides && Array.isArray(state.events)) {
+    for (const ev of state.events) {
+      if (ev.type === 'offside' && (ev.team === 0 || ev.team === 1)) offsidesFallback[ev.team] += 1;
+    }
+  }
   return {
     possession: [poss0, poss1],
     passAccuracy: passAcc,
@@ -1234,6 +1273,7 @@ function computeStatsView(state) {
     saves: [...(state.stats.saves || [0, 0])],
     tackles: [...(state.stats.tackles || [0, 0])],
     corners: [...state.stats.corners],
+    offsides: [...(state.stats.offsides || offsidesFallback)],
     fouls: [...state.stats.fouls],
     yellowCards: [...state.stats.yellowCards],
     redCards: [...state.stats.redCards],
@@ -1384,6 +1424,7 @@ function finalizeResult(state) {
     scorers: finalScorers,
     mvp,
     playerStats,
+    teams: teamsSnapshot(state),
   };
 }
 
@@ -1391,21 +1432,26 @@ function teamsSnapshot(state) {
   return state.teams.map((t) => ({
     userId: t.userId,
     name: t.name,
+    formation: t.formation || '4-3-3',
+    customSlots: t.customSlots || null,
     subsMade: t.subsMade,
-    onField: t.onField.map((p) => ({
+    onField: t.onField.map((p, idx) => ({
       id: p.id,
       name: p.name,
       position: p.position,
       rating: p.rating,
+      slot: Number.isFinite(p.slot) ? p.slot : idx,
+      number: p.number || (STARTER_JERSEYS[p.slot] || (idx + 1)),
       isGk: !!p.isGk,
       energy: Math.round(p.energy),
       yellowCards: p.yellowCards,
     })),
-    bench: t.bench.map((p) => ({
+    bench: t.bench.map((p, idx) => ({
       id: p.id,
       name: p.name,
       position: p.position,
       rating: p.rating,
+      number: p.number || (12 + idx),
     })),
     sentOff: t.sentOff || [],
     used: t.used || [],

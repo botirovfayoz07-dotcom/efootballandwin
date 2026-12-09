@@ -174,7 +174,8 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
     };
   };
   const usedNames = new Set();
-  const starters = lineup.map((e) => {
+  const STARTER_NUMS = [1, 2, 4, 5, 3, 6, 8, 10, 7, 11, 9];
+  const starters = lineup.map((e, idx) => {
     const o = byId.get(String(e.owned));
     if (!o) throw new AppError(400, "Tarkibda noma'lum o'yinchi bor, tarkibni qayta saqlang");
     const nKey = normalizePlayerName(o.player?.name);
@@ -182,7 +183,9 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
       if (usedNames.has(nKey)) throw new AppError(400, "Tarkibda ismi bir xil futbolchilar bor, Game Plan ni qayta saqlang");
       usedNames.add(nKey);
     }
-    return toPlayer(o, e.slot);
+    const tp = toPlayer(o, e.slot);
+    tp.number = STARTER_NUMS[e.slot] || (idx + 1);
+    return tp;
   });
   const bench = [];
   for (const o of rawBenchDocs) {
@@ -190,13 +193,16 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
     const nKey = normalizePlayerName(o.player.name);
     if (nKey && usedNames.has(nKey)) continue;
     if (nKey) usedNames.add(nKey);
-    bench.push(toPlayer(o, null));
+    const bp = toPlayer(o, null);
+    bp.number = 12 + bench.length;
+    bench.push(bp);
     if (bench.length >= BENCH_SIZE) break;
   }
   return {
     userId: String(userId),
     name: user.club?.name || 'Klub',
     formation,
+    customSlots,
     players: [...starters, ...bench],
     starters: starters.map((p) => p.id),
   };
@@ -235,6 +241,44 @@ function sideOf(doc, userId) {
   return -1;
 }
 
+function fallbackTeamsView(docTeams) {
+  if (!Array.isArray(docTeams)) return null;
+  const STARTER_NUMS = [1, 2, 4, 5, 3, 6, 8, 10, 7, 11, 9];
+  return docTeams.map((t) => {
+    const startIds = new Set((t.starters || []).map(String));
+    const all = Array.isArray(t.players) ? t.players : [];
+    const starters = all.filter((p) => !startIds.size || startIds.has(String(p.id))).slice(0, 11);
+    const bench = all.filter((p) => startIds.size && !startIds.has(String(p.id)));
+    return {
+      userId: t.userId ? String(t.userId) : '',
+      name: t.name || 'Klub',
+      formation: t.formation || '4-3-3',
+      customSlots: t.customSlots || null,
+      subsMade: 0,
+      onField: starters.map((p, idx) => ({
+        id: String(p.id),
+        name: p.name,
+        position: p.position,
+        rating: p.rating,
+        slot: Number.isFinite(p.slot) ? p.slot : idx,
+        number: p.number || STARTER_NUMS[idx] || (idx + 1),
+        isGk: (p.slot ?? idx) === 0,
+        energy: 100,
+        yellowCards: 0,
+      })),
+      bench: bench.map((p, idx) => ({
+        id: String(p.id),
+        name: p.name,
+        position: p.position,
+        rating: p.rating,
+        number: p.number || (12 + idx),
+      })),
+      sentOff: [],
+      used: [],
+    };
+  });
+}
+
 function view(doc, userId, spectator = false) {
   const side = sideOf(doc, userId);
   const isSpectator = side < 0;
@@ -244,6 +288,24 @@ function view(doc, userId, spectator = false) {
   const clock = computeClock(doc, now);
   const st = doc.liveState;
   const res = doc.result;
+  const events = doc.status === 'finished' ? (res?.events || []) : (st?.events || []);
+  let stats = doc.status === 'finished' ? res?.stats : (st ? computeStatsView(st) : null);
+  if (stats && !Array.isArray(stats.offsides)) {
+    const offsides = [0, 0];
+    for (const ev of events) {
+      if (ev.type === 'offside' && (ev.team === 0 || ev.team === 1)) offsides[ev.team] += 1;
+    }
+    stats = { ...stats, offsides };
+  }
+  // Eski liveState bilan tugagan o'yinlarda st ichida formation bo'lmagan bo'lishi mumkin — doc.teams bilan boyitamiz
+  const rawTeams = st ? teamsSnapshot(st) : (res?.teams || fallbackTeamsView(doc.teams));
+  const teams = Array.isArray(rawTeams)
+    ? rawTeams.map((t, idx) => ({
+        ...t,
+        formation: t.formation || doc.teams?.[idx]?.formation || '4-3-3',
+        customSlots: t.customSlots || doc.teams?.[idx]?.customSlots || null,
+      }))
+    : null;
   return {
     id: String(doc._id),
     status: doc.status,
@@ -256,9 +318,9 @@ function view(doc, userId, spectator = false) {
     serverTime: now,
     clock,
     score: doc.status === 'finished' ? (res?.score || [0, 0]) : (st?.score || [0, 0]),
-    stats: doc.status === 'finished' ? res?.stats : (st ? computeStatsView(st) : null),
-    events: doc.status === 'finished' ? (res?.events || []) : (st?.events || []),
-    teams: st ? teamsSnapshot(st) : null,
+    stats,
+    events,
+    teams,
     result: doc.status === 'finished' ? res : null,
   };
 }

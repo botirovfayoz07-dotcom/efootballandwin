@@ -1,29 +1,29 @@
-/* Online Match (90 daqiqa real-time simulyator) */
-.mm-root { padding: 10px 12px 24px; display: flex; flex-direction: column; gap: 12px; }
+/* Online Match (jonli futbol maydoni + vertikal tahlil) */
+.mm-root { padding: 10px 12px 28px; display: flex; flex-direction: column; gap: 12px; max-width: 1080px; margin: 0 auto; }
 
 /* Yuqori sarlavha paneli */
 .mm-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mm-back-btn { background: var(--panel); border: 1px solid var(--line); color: var(--gold); border-radius: 10px; padding: 6px 12px; font-size: 13px; font-weight: 700; cursor: pointer; }
 .mm-dur-pill { font-size: 11px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
 
-/* Asosiy tablo: ikkala klub nomi, logotipi, hisob, minut, LIVE belgisi */
+/* 1. Tepada: Klublar va hisob */
 .mm-board {
-  background: linear-gradient(160deg, rgba(16, 52, 29, 0.95), rgba(6, 20, 12, 0.96));
+  background: linear-gradient(160deg, rgba(16, 52, 29, 0.96), rgba(6, 20, 12, 0.96));
   border: 1px solid rgba(245, 197, 66, 0.35);
   border-radius: 18px;
-  padding: 14px 10px;
+  padding: 12px 10px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
-.mm-club { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; min-width: 0; }
-.mm-logo { width: 48px; height: 48px; font-size: 18px; }
+.mm-club { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; min-width: 0; }
+.mm-logo { width: 44px; height: 44px; font-size: 17px; }
 .mm-club-name { font-size: 13px; font-weight: 800; line-height: 1.2; word-break: break-word; color: #fff; }
 .mm-you { font-size: 10px; color: var(--gold-2); background: rgba(245, 197, 66, 0.16); border: 1px solid rgba(245, 197, 66, 0.35); border-radius: 999px; padding: 1px 7px; }
 
-.mm-center { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 96px; }
+.mm-center { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 96px; }
 .mm-badge {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 11px; font-weight: 800; letter-spacing: 0.4px;
@@ -31,28 +31,80 @@
   background: rgba(255, 255, 255, 0.08); color: var(--muted);
 }
 .mm-badge.live { background: rgba(239, 68, 68, 0.2); color: #ff8a8a; border: 1px solid rgba(239, 68, 68, 0.45); }
-.mm-badge.live .mm-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; display: inline-block; }
+.mm-badge.live .mm-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; display: inline-block; animation: mmPulse 1.2s infinite; }
+@keyframes mmPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.8); } }
 .mm-badge.ht { background: rgba(245, 197, 66, 0.18); color: var(--gold-2); border: 1px solid rgba(245, 197, 66, 0.4); }
 .mm-badge.ft { background: rgba(107, 229, 138, 0.18); color: #8ff5aa; border: 1px solid rgba(107, 229, 138, 0.4); }
-.mm-score { font-size: 30px; font-weight: 900; letter-spacing: 2px; color: #fff; font-variant-numeric: tabular-nums; line-height: 1; }
-.mm-minute { font-size: 15px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
 
-/* Ichki tablar */
-.mm-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.mm-tabs.has-summary { grid-template-columns: repeat(4, 1fr); }
-.mm-tab {
-  background: var(--panel); border: 1px solid var(--line); color: var(--muted);
-  border-radius: 12px; padding: 9px 6px; font-size: 12px; font-weight: 700; cursor: pointer; text-align: center;
+.mm-score { font-size: 28px; font-weight: 900; letter-spacing: 2px; color: #fff; font-variant-numeric: tabular-nums; line-height: 1; transition: transform .2s ease; }
+.mm-score.pop { animation: mmScorePop .55s ease; color: #8ff5aa; }
+@keyframes mmScorePop { 0% { transform: scale(1); } 40% { transform: scale(1.26); } 100% { transform: scale(1); } }
+.mm-minute { font-size: 14px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
+
+/* 2 & 3. Maydon va Voqealar lentasi */
+.mm-stage { display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 860px) {
+  .mm-stage { display: grid; grid-template-columns: 1.45fr 1fr; align-items: stretch; }
+  .mm-feed-card { display: flex; flex-direction: column; }
+  .mm-feed-card .mm-feed { flex: 1; max-height: 360px; }
 }
-.mm-tab.on { background: rgba(245, 197, 66, 0.16); border-color: var(--gold); color: var(--gold-2); }
+
+.mm-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+.mm-pitch-card { padding: 10px; border-color: rgba(107, 229, 138, 0.25); }
+.mm-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 800; color: var(--gold-2); margin-bottom: 10px; }
+.mm-sec-teams { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
+.mm-sec-teams .mm-t0 { color: var(--gold); }
+.mm-sec-teams .mm-t1 { color: #64b5f6; }
+
+/* Futbol maydoni (Canvas HUD + responsive container) */
+.mm-pitch-wrap { display: flex; flex-direction: column; gap: 8px; }
+.mm-pitch-hud { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+.mm-kit-leg { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-weight: 700; color: #f3f7f2; }
+.mm-kit-leg.away { margin-left: auto; }
+.mm-kit-leg span:nth-child(2) { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-kit-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .5); flex-shrink: 0; }
+.mm-form-tag { background: rgba(255, 255, 255, .1); border-radius: 6px; padding: 1px 5px; font-size: 10px; color: var(--gold-2); font-weight: 800; }
+
+.mm-pitch-controls { display: flex; align-items: center; gap: 6px; margin: 0 auto; }
+.mm-action-pill {
+  background: rgba(5, 22, 11, 0.85); border: 1px solid rgba(245, 197, 66, 0.35);
+  color: #fff; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+  max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mm-speed-btn {
+  background: rgba(255, 255, 255, 0.12); border: 1px solid var(--line); color: var(--gold-2);
+  border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 800; cursor: pointer;
+}
+.mm-speed-btn.fast { background: var(--gold); color: #1b1400; border-color: var(--gold); }
+.mm-replay-btn {
+  background: rgba(245, 197, 66, 0.16); border: 1px solid var(--gold); color: var(--gold-2);
+  border-radius: 8px; padding: 3px 9px; font-size: 11px; font-weight: 800; cursor: pointer;
+}
+.mm-replay-btn[hidden] { display: none; }
+
+.mm-canvas-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #093418;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45);
+}
+.mm-pitch-canvas { width: 100%; height: 100%; display: block; }
 
 /* Voqealar lentasi */
-.mm-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
-.mm-feed { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.mm-feed { display: flex; flex-direction: column; gap: 6px; max-height: 290px; overflow-y: auto; padding-right: 2px; }
 .mm-ev {
-  display: grid; grid-template-columns: 36px 1fr; align-items: start; gap: 8px;
-  padding: 8px 10px; border-radius: 11px; background: rgba(0, 0, 0, 0.26);
-  border-left: 3px solid rgba(255, 255, 255, 0.14); font-size: 13px;
+  display: grid; grid-template-columns: 34px 1fr; align-items: start; gap: 8px;
+  padding: 8px 10px; border-radius: 11px; background: rgba(0, 0, 0, 0.28);
+  border-left: 3px solid rgba(255, 255, 255, 0.14); font-size: 12.5px;
+  transition: box-shadow .2s ease, transform .2s ease;
+}
+.mm-ev.is-anim {
+  box-shadow: 0 0 0 1px var(--gold), 0 4px 14px rgba(245, 197, 66, 0.25);
+  background: rgba(245, 197, 66, 0.12);
 }
 .mm-ev-min { font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 1px; }
 .mm-ev-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -76,7 +128,7 @@
   color: var(--gold-2); font-weight: 900; font-size: 12px; padding: 2px 8px; border-radius: 8px;
   font-variant-numeric: tabular-nums;
 }
-.mm-goal-scorer { font-size: 14px; font-weight: 800; color: #fff; margin-top: 3px; }
+.mm-goal-scorer { font-size: 13.5px; font-weight: 800; color: #fff; margin-top: 3px; }
 .mm-goal-meta { font-size: 11px; color: #cfe8d6; margin-top: 2px; }
 .mm-super-badge {
   background: rgba(255, 152, 0, 0.24); color: #ffc266; border: 1px solid rgba(255, 152, 0, 0.5);
@@ -100,8 +152,8 @@
 .mm-ev.mm-ev-sub { border-left-color: #7cc7ff; background: rgba(124, 199, 255, 0.10); }
 .mm-ev.mm-ev-halftime, .mm-ev.mm-ev-fulltime { border-left-color: var(--gold); background: rgba(245, 197, 66, 0.14); }
 
-/* Statistika */
-.mm-stat-list { display: flex; flex-direction: column; gap: 10px; }
+/* 4. Statistika */
+.mm-stat-list { display: flex; flex-direction: column; gap: 9px; }
 .mm-stat-row { display: flex; flex-direction: column; gap: 4px; }
 .mm-stat-nums { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; font-size: 13px; }
 .mm-stat-nums b { font-variant-numeric: tabular-nums; color: #fff; }
@@ -109,11 +161,24 @@
 .mm-stat-nums span { text-align: center; font-size: 12px; color: var(--muted); }
 .mm-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; display: flex; }
 .mm-bar-h { height: 100%; background: var(--gold); transition: width .25s ease; }
-.mm-bar-a { height: 100%; background: #64b5f6; transition: width .25s ease; }
+.mm-bar-a { height: 100%; background: #38bdf8; transition: width .25s ease; }
 
-/* Zamena paneli */
-.mm-subs-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; }
+/* 5. Zamenalar ro'yxati va boshqaruvi */
+.mm-sub-log { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.mm-sub-log-row {
+  display: grid; grid-template-columns: 36px 1fr; align-items: center; gap: 8px;
+  padding: 7px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); border-left: 3px solid #7cc7ff;
+}
+.mm-sub-log-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mm-sub-names { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12.5px; font-weight: 700; }
+.mm-sub-in { color: #8ff5aa; }
+.mm-sub-out { color: #fca5a5; }
+
+.mm-subs-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; }
 .mm-subs-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 720px) {
+  .mm-subs-grid { grid-template-columns: 1fr 1fr; }
+}
 .mm-sub-title { font-size: 12px; font-weight: 700; color: var(--gold-2); margin-bottom: 6px; }
 .mm-plist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .mm-popt {
@@ -128,14 +193,14 @@
 .mm-energy { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); margin-top: 3px; overflow: hidden; }
 .mm-energy > i { display: block; height: 100%; background: #6be58a; }
 
-/* Yakuniy natija */
+/* Match hisoboti */
 .mm-summary { display: flex; flex-direction: column; gap: 10px; }
 .mm-winner-box {
-  text-align: center; padding: 14px; border-radius: 14px;
+  text-align: center; padding: 12px; border-radius: 14px;
   background: linear-gradient(135deg, rgba(245, 197, 66, 0.2), rgba(10, 34, 18, 0.85));
   border: 1px solid rgba(245, 197, 66, 0.45);
 }
-.mm-winner-box h3 { margin: 0 0 4px; color: var(--gold); font-size: 18px; }
+.mm-winner-box h3 { margin: 0 0 4px; color: var(--gold); font-size: 17px; }
 .mm-mvp-box {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(245, 197, 66, 0.3);
@@ -152,6 +217,7 @@
 }
 .mm-scorer-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .mm-scorer-sub { font-size: 11px; color: #c7d6cc; }
+.mm-cards-mini { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
 .mm-reward-pill {
   text-align: center; padding: 8px 12px; border-radius: 12px;
   background: rgba(107, 229, 138, 0.15); color: #8ff5aa; font-weight: 700; font-size: 13px;
