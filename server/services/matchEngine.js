@@ -10,19 +10,19 @@ const DEFAULT_DURATION_MINUTES = 5;
 
 // Markazlashtirilgan match simulyatsiyasi sozlamalari (voqealar balansi va ehtimolliklar)
 const SIM_CONFIG = {
-  dangerousAttackBaseProb: 0.135, // xavfli hujum (zarba/gol/burchak manbai)
+  dangerousAttackBaseProb: 0.14,  // xavfli hujum (zarba/gol/burchak manbai)
   attackBaseProb: 0.22,           // oddiy hujum (xilma-xil o'yin oqimi)
   foulBaseProb: 0.065,            // foul va jarima zarbasi (cooldown bilan cheklangan)
   offsideBaseProb: 0.038,         // ofsayd
   throwInBaseProb: 0.078,         // aut
   foulCooldownMinutes: 4,         // ketma-ket jarima zarbalarini oldini olish (min daqiqa oralig'i)
   maxFoulsPerMatch: 10,           // bitta o'yindagi maksimal foul chegarasi
-  shotFromDangerProb: 0.72,       // xavfli hujumdan zarba chiqishi
+  shotFromDangerProb: 0.74,       // xavfli hujumdan zarba chiqishi
   cornerFromDangerProb: 0.16,     // xavfli hujumdan burchak to'pi
   shotFromAttackProb: 0.17,       // oddiy hujumda nazorat ustun, kamroq tasodifiy zarba
   cornerFromAttackProb: 0.14,     // oddiy hujumdan burchak to'pi
-  onTargetBaseProb: 0.44,         // darvozaga aniq zarba asosiy ehtimoli
-  goalBaseProb: 0.25,             // aniq zarbadan gol bo'lish asosiy ehtimoli
+  onTargetBaseProb: 0.48,         // darvozaga aniq zarba asosiy ehtimoli
+  goalBaseProb: 0.28,             // aniq zarbadan gol bo'lish asosiy ehtimoli
   cornerAfterSaveProb: 0.36,      // seyvdan keyin burchak to'pi
   cornerAfterMissProb: 0.14,      // noaniq zarbadan keyin burchak to'pi
   shotFromCornerProb: 0.34,       // burchak to'pidan bosh / zarba chiqishi
@@ -651,17 +651,18 @@ function resolveShotSequence(state, minute, attIdx, defIdx, A, D, sd, outfieldA,
   bumpActivity(state, shooter.id, { shots: 1 });
 
   const onTargetProb = clamp(
-    SIM_CONFIG.onTargetBaseProb + dangerBonus + (shooter.profile.finishing - sd.def) * 0.0045,
-    0.22,
-    0.72
+    SIM_CONFIG.onTargetBaseProb + dangerBonus + (shooter.profile.finishing - sd.def) * 0.0042,
+    0.24,
+    0.74
   );
   if (rnd() < onTargetProb) {
     state.stats.shotsOnTarget[attIdx] += 1;
     bumpActivity(state, shooter.id, { shotsOnTarget: 1 });
+    const shootSkill = shooter.profile.att * 0.55 + shooter.profile.finishing * 0.45;
     const goalProb = clamp(
-      SIM_CONFIG.goalBaseProb + dangerBonus * 0.6 + (shooter.profile.finishing - sd.gk) * 0.0065,
-      0.10,
-      0.56
+      SIM_CONFIG.goalBaseProb + dangerBonus * 0.65 + (shootSkill - sd.gk) * 0.0058,
+      0.13,
+      0.58
     );
 
     if (rnd() < goalProb) {
