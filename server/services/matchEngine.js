@@ -19,16 +19,16 @@ const SIM_CONFIG = {
   maxFoulsPerMatch: 10,           // bitta o'yindagi maksimal foul chegarasi
   shotFromDangerProb: 0.72,       // xavfli hujumdan zarba chiqishi
   cornerFromDangerProb: 0.16,     // xavfli hujumdan burchak to'pi
-  shotFromAttackProb: 0.26,       // oddiy hujumdan zarba chiqishi
+  shotFromAttackProb: 0.17,       // oddiy hujumda nazorat ustun, kamroq tasodifiy zarba
   cornerFromAttackProb: 0.14,     // oddiy hujumdan burchak to'pi
-  onTargetBaseProb: 0.42,         // darvozaga aniq zarba asosiy ehtimoli
-  goalBaseProb: 0.24,             // aniq zarbadan gol bo'lish asosiy ehtimoli
+  onTargetBaseProb: 0.44,         // darvozaga aniq zarba asosiy ehtimoli
+  goalBaseProb: 0.25,             // aniq zarbadan gol bo'lish asosiy ehtimoli
   cornerAfterSaveProb: 0.36,      // seyvdan keyin burchak to'pi
   cornerAfterMissProb: 0.14,      // noaniq zarbadan keyin burchak to'pi
   shotFromCornerProb: 0.34,       // burchak to'pidan bosh / zarba chiqishi
   shotFromFreeKickProb: 0.38,     // jarima zarbasidan to'g'ridan-to'g'ri zarba
   penaltyInMatchProb: 0.14,       // jarima maydonchasi ichidagi foul -> penalti
-  tackleBreakProb: 0.34,          // oddiy hujumda himoyachi to'pni olib qo'yishi
+  tackleBreakProb: 0.36,          // oddiy hujumda himoyachi to'pni olib qo'yishi
   yellowCardBaseProb: 0.28,       // foul uchun sariq kartochka
   directRedBaseProb: 0.012,       // to'g'ridan-to'g'ri qizil kartochka
   assistProb: 0.82,               // golda assistent qayd etilishi
@@ -499,11 +499,11 @@ function pickShotStyle(source, shooter, rnd) {
     };
   }
   const styles = [
-    { style: 'close_range', w: 28 + (shooter.role === 'FWD' ? 12 : 0), minD: 3, maxD: 8 },
-    { style: 'finesse', w: 24 + Math.max(0, (shooter.profile.dribbling || 70) - 65) * 0.4, minD: 11, maxD: 18 },
-    { style: 'header', w: 16 + Math.max(0, (shooter.profile.heading || 70) - 65) * 0.45, minD: 5, maxD: 11 },
-    { style: 'long_shot', w: 18 + Math.max(0, (shooter.profile.kickingPower || 70) - 65) * 0.5, minD: 20, maxD: 34 },
-    { style: 'volley', w: 12 + Math.max(0, (shooter.profile.finishing || 70) - 70) * 0.3, minD: 9, maxD: 17 },
+    { style: 'close_range', w: 46 + (shooter.role === 'FWD' ? 16 : 0), minD: 4, maxD: 11 },
+    { style: 'finesse', w: 24 + Math.max(0, (shooter.profile.dribbling || 70) - 65) * 0.4, minD: 10, maxD: 16 },
+    { style: 'header', w: 18 + Math.max(0, (shooter.profile.heading || 70) - 65) * 0.45, minD: 5, maxD: 11 },
+    { style: 'volley', w: 12 + Math.max(0, (shooter.profile.finishing || 70) - 70) * 0.3, minD: 8, maxD: 15 },
+    { style: 'long_shot', w: 6 + Math.max(0, (shooter.profile.kickingPower || 70) - 72) * 0.25, minD: 20, maxD: 28 },
   ];
   const picked = pickWeighted(styles, (s) => s.w, rnd) || styles[0];
   return {

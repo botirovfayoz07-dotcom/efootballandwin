@@ -66,26 +66,26 @@
     });
   }
 
-  // Voqea -> animatsiya davomiyligi (ms) va ko'rinishi
+  // Voqea -> animatsiya davomiyligi (ms) — o'yinni bemalol kuzatish va tushunish uchun real temp
   const EVENT_DURATIONS = {
-    attack: 1450,
-    dangerous_attack: 1850,
-    tackle: 1350,
-    shot: 1700,
-    save: 1850,
-    goal: 2900,
-    corner: 1750,
-    free_kick: 1750,
-    penalty: 2100,
-    offside: 1700,
-    yellow_card: 1650,
-    red_card: 2100,
-    sub: 1900,
-    throw_in: 1250,
-    halftime: 1800,
-    fulltime: 2100,
-    extra_time_start: 1500,
-    penalties_start: 1500,
+    attack: 2350,
+    dangerous_attack: 2650,
+    tackle: 2050,
+    shot: 2450,
+    save: 2550,
+    goal: 3450,
+    corner: 2450,
+    free_kick: 2550,
+    penalty: 2700,
+    offside: 2250,
+    yellow_card: 2150,
+    red_card: 2600,
+    sub: 2450,
+    throw_in: 1900,
+    halftime: 2400,
+    fulltime: 2600,
+    extra_time_start: 2000,
+    penalties_start: 2000,
   };
 
   class PitchCanvas {
@@ -342,13 +342,68 @@
     _startNextEvent(now) {
       if (this.activeAnim || !this.queue.length) return;
       const ev = this.queue.shift();
-      // Navbat ko'payib ketsa (masalan, tab orqaga qaytib kelganda), animatsiya tezlashadi
-      const backlogBoost = this.queue.length > 6 ? 2.2 : this.queue.length > 3 ? 1.5 : 1;
-      const baseDur = EVENT_DURATIONS[ev.type] || 1400;
-      const duration = Math.max(480, Math.round(baseDur / (this.speed * backlogBoost)));
+      // Oddiy 1-8 ta voqea navbatida tezlik buzilmaydi; faqat katta kechikishda yumshoq tezlashadi
+      const backlogBoost = this.queue.length > 14 ? 1.55 : this.queue.length > 8 ? 1.25 : 1;
+      const baseDur = EVENT_DURATIONS[ev.type] || 2200;
+      const duration = Math.max(850, Math.round(baseDur / (this.speed * backlogBoost)));
 
       this.activeAnim = this._buildAnim(ev, now, duration);
       this.onEventStart(ev);
+    }
+
+    // Zarba masofasi (ev.distanceM / ev.style) bo'yicha real maydon nuqtasi
+    _shootOrigin(attSide, shooter, ev) {
+      const isPen = ev.source === 'penalty' || ev.style === 'penalty';
+      if (isPen) return { x: attSide === 0 ? 89 : 11, y: 50 };
+      const distU = clamp((Number(ev.distanceM) || 12) * 0.92, 4.5, 28);
+      const isLong = ev.style === 'long_shot' || ev.style === 'free_kick';
+      const x = isLong
+        ? (attSide === 0 ? clamp(100 - distU, 69, 80) : clamp(distU, 20, 31))
+        : (attSide === 0 ? clamp(100 - distU, 82, 95) : clamp(distU, 5, 18));
+      const baseY = shooter ? shooter.baseY : 50;
+      const y = clamp(50 + (baseY - 50) * (isLong ? 0.55 : 0.42), 28, 72);
+      return { x, y };
+    }
+
+    // To'p uzoqda bo'lsa, darvozaga sakramasdan yarim himoya / qanot paslari orqali olib boradi
+    _buildBuildupPath(attSide, startBall, endX, endY, primaryPlayer, helperPlayer) {
+      const pts = [{ x: startBall.x, y: startBall.y, player: null }];
+      const dist = Math.hypot(endX - startBall.x, endY - startBall.y);
+      const mids = this.teams[attSide].players.filter((p) => !p.isGk && p !== primaryPlayer);
+      if (dist > 34 && mids.length >= 2) {
+        const midX = lerp(startBall.x, endX, 0.44);
+        const midY = clamp(lerp(startBall.y, endY, 0.44) + (endY >= 50 ? -8 : 8), 16, 84);
+        const relay = helperPlayer || mids[Math.floor(mids.length / 2)];
+        pts.push({ x: midX, y: midY, player: relay });
+      }
+      if (helperPlayer && (dist > 18 || pts.length === 1)) {
+        const hx = lerp(pts[pts.length - 1].x, endX, 0.55);
+        const hy = clamp(helperPlayer.y || endY, 16, 84);
+        pts.push({ x: hx, y: hy, player: helperPlayer });
+      }
+      pts.push({ x: endX, y: endY, player: primaryPlayer });
+      return pts;
+    }
+
+    _samplePath(pts, progress) {
+      if (!pts || pts.length === 0) return { x: 50, y: 50, z: 0 };
+      if (pts.length === 1) return { x: pts[0].x, y: pts[0].y, z: 0 };
+      const p = clamp(progress, 0, 1);
+      const segs = pts.length - 1;
+      const scaled = p * segs;
+      const idx = Math.min(segs - 1, Math.floor(scaled));
+      const localT = easeOutCubic(scaled - idx);
+      const a = pts[idx];
+      const b = pts[idx + 1];
+      if (b.player) {
+        b.player.targetX = lerp(b.player.x, b.x, 0.55);
+        b.player.targetY = lerp(b.player.y, b.y, 0.55);
+      }
+      return {
+        x: lerp(a.x, b.x, localT),
+        y: lerp(a.y, b.y, localT),
+        z: Math.sin(localT * Math.PI) * 1.35,
+      };
     }
 
     _buildAnim(ev, now, duration) {
@@ -379,7 +434,12 @@
           const isDanger = ev.type === 'dangerous_attack';
           const carrier = this._findPlayer(ev.playerId, attSide, ev.player)?.player || this._pickAttacker(attSide, isDanger ? 'FWD' : 'MID');
           const passer = this._findPlayer(ev.passerId, attSide, ev.passer)?.player || this._pickAttacker(attSide, 'MID');
-          anim.meta = { carrier, passer, isDanger };
+          const endX = attSide === 0
+            ? (isDanger ? clamp(82, 74, 87) : clamp(64, 54, 72))
+            : (isDanger ? clamp(18, 13, 26) : clamp(36, 28, 46));
+          const endY = carrier ? clamp(50 + (carrier.baseY - 50) * 0.65, 22, 78) : 50;
+          const path = this._buildBuildupPath(attSide, anim.startBall, endX - dir * 5, endY, carrier, passer);
+          anim.meta = { carrier, passer, isDanger, endX, endY, path };
           this.setActionLabel(isDanger ? `🔥 Xavfli hujum · ${ev.minute}'` : `⚡ Hujum · ${ev.minute}'`);
           break;
         }
@@ -397,11 +457,13 @@
           this.possessionSide = attSide;
           const shooter = this._findPlayer(ev.playerId, attSide, ev.player)?.player || this._pickAttacker(attSide, 'FWD');
           const gk = this._getGk(defSide);
+          const origin = this._shootOrigin(attSide, shooter, ev);
+          const path = this._buildBuildupPath(attSide, anim.startBall, origin.x, origin.y, shooter, this._pickAttacker(attSide, 'MID'));
           // Seeded deterministik ustun/tashqari (server RNG bilan bog'liq emas)
           const hash = ((Number(ev.seq) || 1) * 2654435761) >>> 0;
           const hitPost = (hash % 5) === 0;
           const missSideY = (hash % 2 === 0 ? 35.5 : 64.5);
-          anim.meta = { shooter, gk, hitPost, missSideY };
+          anim.meta = { shooter, gk, hitPost, missSideY, origin, path };
           this.setActionLabel(hitPost ? `💥 Ustunga tegdi! · ${ev.minute}'` : `🎯 Zarba (noaniq) · ${ev.minute}'`);
           break;
         }
@@ -412,9 +474,13 @@
           this.possessionSide = shootTeam;
           const gk = this._findPlayer(ev.playerId, gkTeam, ev.player)?.player || this._getGk(gkTeam);
           const shooter = this._findPlayer(ev.shooterId, shootTeam, ev.shooter)?.player || this._pickAttacker(shootTeam, 'FWD');
+          const origin = this._shootOrigin(shootTeam, shooter, ev);
+          const path = ev.source === 'penalty'
+            ? [{ x: anim.startBall.x, y: anim.startBall.y }, { x: origin.x, y: origin.y }]
+            : this._buildBuildupPath(shootTeam, anim.startBall, origin.x, origin.y, shooter, this._pickAttacker(shootTeam, 'MID'));
           const targetGoalX = gkTeam === 0 ? 0 : 100;
           const diveSide = ((Number(ev.seq) || 1) % 2 === 0) ? -1 : 1;
-          anim.meta = { gk, shooter, gkTeam, shootTeam, targetGoalX, diveSide, isPenalty: ev.source === 'penalty' };
+          anim.meta = { gk, shooter, gkTeam, shootTeam, targetGoalX, diveSide, isPenalty: ev.source === 'penalty', origin, path };
           this.setActionLabel(ev.source === 'penalty' ? `🧤 PENALTI QAYTARILDI! · ${ev.minute}'` : `🧤 Darvozabon seyfi! · ${ev.minute}'`);
           break;
         }
@@ -424,8 +490,13 @@
           const scorer = this._findPlayer(ev.playerId, attSide, ev.player)?.player || this._pickAttacker(attSide, 'FWD');
           const assister = this._findPlayer(ev.assistId, attSide, ev.assist)?.player || null;
           const gk = this._getGk(defSide);
+          const origin = this._shootOrigin(attSide, scorer, ev);
+          const isPenalty = ev.source === 'penalty';
+          const path = isPenalty
+            ? [{ x: anim.startBall.x, y: anim.startBall.y }, { x: origin.x, y: origin.y }]
+            : this._buildBuildupPath(attSide, anim.startBall, origin.x, origin.y, scorer, assister);
           const netY = 42 + (((Number(ev.seq) || 1) * 7) % 16);
-          anim.meta = { scorer, assister, gk, netY, isPenalty: ev.source === 'penalty' };
+          anim.meta = { scorer, assister, gk, netY, isPenalty, origin, path };
           this.setActionLabel(`⚽ GOL! ${scorer ? scorer.short : ev.player || ''} · ${ev.minute}'`);
           break;
         }
@@ -608,16 +679,26 @@
           }
         }
       } else {
-        // Bo'sh paytda to'p oxirgi egasiga yaqin turadi yoki markazda
+        // Bo'sh paytda maydon markazida jamoa to'pni xotirjam nazorat qilib uzatib turadi
         if (this.phaseMode === 'halftime' || this.phaseMode === 'fulltime') {
-          this.ball.x = lerp(this.ball.x, 50, clamp(dtSec * 4, 0, 1));
-          this.ball.y = lerp(this.ball.y, 50, clamp(dtSec * 4, 0, 1));
-          this.ball.z = lerp(this.ball.z, 0, clamp(dtSec * 6, 0, 1));
+          this.ball.x = lerp(this.ball.x, 50, clamp(dtSec * 3.5, 0, 1));
+          this.ball.y = lerp(this.ball.y, 50, clamp(dtSec * 3.5, 0, 1));
+          this.ball.z = lerp(this.ball.z, 0, clamp(dtSec * 5, 0, 1));
+        } else if (this.possessionSide !== null) {
+          const holders = this.teams[this.possessionSide].players.filter((p) => !p.isGk && (p.role === 'MID' || p.role === 'DEF'));
+          if (holders.length) {
+            const slotIdx = Math.floor(now / (this.speed === 2 ? 950 : 1850)) % holders.length;
+            const holder = holders[slotIdx];
+            const dir = this.possessionSide === 0 ? 1 : -1;
+            this.ball.x = lerp(this.ball.x, holder.x + dir * 1.4, clamp(dtSec * 3.2, 0, 1));
+            this.ball.y = lerp(this.ball.y, holder.y, clamp(dtSec * 3.2, 0, 1));
+            this.ball.z = lerp(this.ball.z, 0, clamp(dtSec * 5, 0, 1));
+          }
         }
       }
 
-      // O'yinchilar pozitsiyasini yumshoq interpolyatsiya qilish
-      const followRate = clamp(dtSec * (this.speed === 2 ? 9.5 : 5.8), 0, 1);
+      // O'yinchilar pozitsiyasini yumshoq va real tezlikda interpolyatsiya qilish
+      const followRate = clamp(dtSec * (this.speed === 2 ? 6.4 : 3.6), 0, 1);
       for (let side = 0; side < 2; side++) {
         for (const p of this.teams[side].players) {
           p.x = lerp(p.x, p.targetX, followRate);
@@ -656,23 +737,19 @@
       switch (a.type) {
         case 'attack':
         case 'dangerous_attack': {
-          const { carrier, passer, isDanger } = meta;
-          const passEnd = passer ? 0.42 : 0.15;
-          const sx = passer ? passer.x : a.startBall.x;
-          const sy = passer ? passer.y : a.startBall.y;
-          const cx = carrier ? clamp(carrier.baseX + dir * (isDanger ? 26 : 16), 12, 88) : 50 + dir * 20;
-          const cy = carrier ? carrier.baseY : 50;
+          const { carrier, isDanger, endX, endY, path } = meta;
+          const passEnd = 0.68;
           if (carrier) {
-            carrier.targetX = lerp(cx - dir * 5, cx + dir * (isDanger ? 9 : 4), clamp((t - passEnd) / (1 - passEnd), 0, 1));
-            carrier.targetY = cy;
+            carrier.targetX = lerp(endX - dir * 6, endX, clamp((t - 0.35) / 0.65, 0, 1));
+            carrier.targetY = endY;
           }
           if (t < passEnd) {
-            const p = easeOutCubic(t / passEnd);
-            this._moveBall(lerp(sx, carrier ? carrier.x : cx, p), lerp(sy, cy, p), Math.sin(p * Math.PI) * 1.8, isDanger);
+            const sample = this._samplePath(path, t / passEnd);
+            this._moveBall(sample.x, sample.y, sample.z, isDanger);
           } else {
-            const p = (t - passEnd) / (1 - passEnd);
-            const bx = lerp(carrier ? carrier.x : cx, (carrier ? carrier.targetX : cx) + dir * 1.8, p);
-            this._moveBall(bx, carrier ? carrier.y : cy, 0, isDanger);
+            const p = easeOutCubic((t - passEnd) / (1 - passEnd));
+            const startNode = path[path.length - 1] || { x: endX - dir * 5, y: endY };
+            this._moveBall(lerp(startNode.x, endX + dir * 1.5, p), lerp(startNode.y, endY, p), 0, isDanger);
           }
           break;
         }
@@ -686,52 +763,52 @@
             victim.targetY = midY;
           }
           if (tackler) {
-            tackler.targetX = lerp(tackler.baseX, midX, easeOutCubic(Math.min(1, t * 1.8)));
-            tackler.targetY = lerp(tackler.baseY, midY, easeOutCubic(Math.min(1, t * 1.8)));
+            tackler.targetX = lerp(tackler.baseX, midX, easeOutCubic(Math.min(1, t * 1.6)));
+            tackler.targetY = lerp(tackler.baseY, midY, easeOutCubic(Math.min(1, t * 1.6)));
           }
-          if (t < 0.48) {
-            const p = t / 0.48;
+          if (t < 0.5) {
+            const p = easeOutCubic(t / 0.5);
             this._moveBall(lerp(a.startBall.x, midX, p), lerp(a.startBall.y, midY, p), 0, false);
           } else {
             if (!a.effectFired) {
               a.effectFired = true;
-              this.whistleRing = { x: midX, y: midY, startedAt: now, duration: 550, color: '#64b5f6' };
+              this.whistleRing = { x: midX, y: midY, startedAt: now, duration: 600, color: '#64b5f6' };
               this.onEventEffect(ev);
             }
-            const p = (t - 0.48) / 0.52;
+            const p = (t - 0.5) / 0.5;
             const winDir = ev.team === 0 ? 1 : -1;
-            this._moveBall(midX + winDir * p * 7, midY + (p - 0.5) * 4, Math.sin(p * Math.PI) * 1.2, false);
+            this._moveBall(midX + winDir * p * 7, midY + (p - 0.5) * 4, Math.sin(p * Math.PI) * 1.1, false);
           }
           break;
         }
 
         case 'shot': {
-          const { shooter, gk, hitPost, missSideY } = meta;
-          const sx = shooter ? clamp(shooter.baseX + dir * 24, 15, 86) : (attSide === 0 ? 78 : 22);
-          const sy = shooter ? shooter.baseY : 50;
+          const { shooter, gk, hitPost, missSideY, origin, path } = meta;
+          const buildupEnd = 0.52;
+          const shootEnd = 0.84;
           if (shooter) {
-            shooter.targetX = sx;
-            shooter.targetY = sy;
+            shooter.targetX = origin.x;
+            shooter.targetY = origin.y;
           }
-          if (t < 0.28) {
-            const p = t / 0.28;
-            this._moveBall(lerp(a.startBall.x, sx, p), lerp(a.startBall.y, sy, p), 0, false);
-          } else if (t < 0.72) {
-            const p = easeOutCubic((t - 0.28) / 0.44);
+          if (t < buildupEnd) {
+            const sample = this._samplePath(path, t / buildupEnd);
+            this._moveBall(sample.x, sample.y, sample.z, false);
+          } else if (t < shootEnd) {
+            const p = easeOutCubic((t - buildupEnd) / (shootEnd - buildupEnd));
             const tx = hitPost ? (goalX === 100 ? 99.6 : 0.4) : (goalX === 100 ? 102 : -2);
             const ty = hitPost ? (missSideY < 50 ? 38.2 : 61.8) : missSideY;
             if (gk) gk.targetY = lerp(50, clamp(ty, 41, 59), p);
-            this._moveBall(lerp(sx, tx, p), lerp(sy, ty, p), Math.sin(p * Math.PI) * 3.5, true);
+            this._moveBall(lerp(origin.x, tx, p), lerp(origin.y, ty, p), Math.sin(p * Math.PI) * 3.0, true);
           } else {
             if (!a.effectFired) {
               a.effectFired = true;
               if (hitPost) {
                 this.postFlash[defSide] = 1;
-                this.banner = { text: '💥 USTUNGA!', sub: ev.player || '', color: '#ffc266', expiresAt: now + 900, kind: 'shot' };
+                this.banner = { text: '💥 USTUNGA!', sub: ev.player || '', color: '#ffc266', expiresAt: now + 1000, kind: 'shot' };
               }
               this.onEventEffect(ev);
             }
-            const p = (t - 0.72) / 0.28;
+            const p = (t - shootEnd) / (1 - shootEnd);
             if (hitPost) {
               const bx = goalX === 100 ? 99.6 - p * 8 : 0.4 + p * 8;
               const by = (missSideY < 50 ? 38.2 - p * 6 : 61.8 + p * 6);
@@ -742,25 +819,25 @@
         }
 
         case 'save': {
-          const { gk, shooter, gkTeam, targetGoalX, diveSide, isPenalty } = meta;
-          const sx = isPenalty ? (gkTeam === 0 ? 11 : 89) : (shooter ? clamp(shooter.baseX + (gkTeam === 0 ? -24 : 24), 14, 86) : (gkTeam === 0 ? 22 : 78));
-          const sy = isPenalty ? 50 : (shooter ? shooter.baseY : 50);
+          const { gk, shooter, gkTeam, diveSide, isPenalty, origin, path } = meta;
+          const buildupEnd = isPenalty ? 0.25 : 0.48;
+          const shootEnd = 0.76;
           if (shooter) {
-            shooter.targetX = sx;
-            shooter.targetY = sy;
+            shooter.targetX = origin.x;
+            shooter.targetY = origin.y;
           }
           const saveX = gkTeam === 0 ? 3.5 : 96.5;
           const saveY = 50 + diveSide * 8;
-          if (t < 0.22) {
-            const p = t / 0.22;
-            this._moveBall(lerp(a.startBall.x, sx, p), lerp(a.startBall.y, sy, p), 0, false);
-          } else if (t < 0.62) {
-            const p = easeOutCubic((t - 0.22) / 0.40);
+          if (t < buildupEnd) {
+            const sample = this._samplePath(path, t / buildupEnd);
+            this._moveBall(sample.x, sample.y, sample.z, false);
+          } else if (t < shootEnd) {
+            const p = easeOutCubic((t - buildupEnd) / (shootEnd - buildupEnd));
             if (gk) {
               gk.targetX = saveX;
               gk.targetY = lerp(50, saveY, p);
             }
-            this._moveBall(lerp(sx, saveX, p), lerp(sy, saveY, p), Math.sin(p * Math.PI) * 2.8, true);
+            this._moveBall(lerp(origin.x, saveX, p), lerp(origin.y, saveY, p), Math.sin(p * Math.PI) * 2.5, true);
           } else {
             if (!a.effectFired) {
               a.effectFired = true;
@@ -769,13 +846,13 @@
                 text: isPenalty ? '🧤 PENALTI QAYTARILDI!' : '🧤 SEYF!',
                 sub: gk ? `${gk.short} (#${gk.number})` : (ev.player || ''),
                 color: '#64b5f6',
-                expiresAt: now + 1100,
+                expiresAt: now + 1150,
                 kind: 'save',
               };
               this.onEventEffect(ev);
             }
-            const p = easeOutCubic((t - 0.62) / 0.38);
-            const clearX = gkTeam === 0 ? 14 : 86;
+            const p = easeOutCubic((t - shootEnd) / (1 - shootEnd));
+            const clearX = gkTeam === 0 ? 15 : 85;
             const clearY = clamp(saveY + diveSide * 15, 14, 86);
             this._moveBall(lerp(saveX, clearX, p), lerp(saveY, clearY, p), Math.sin(p * Math.PI) * 2.2, false);
           }
@@ -783,28 +860,24 @@
         }
 
         case 'goal': {
-          const { scorer, assister, gk, netY, isPenalty } = meta;
-          const passPhase = assister && !isPenalty ? 0.30 : 0.14;
-          const shootEnd = 0.62;
-          const sx = isPenalty ? (attSide === 0 ? 89 : 11) : (scorer ? clamp(scorer.baseX + dir * 27, 13, 87) : (attSide === 0 ? 83 : 17));
-          const sy = isPenalty ? 50 : (scorer ? scorer.baseY : 50);
+          const { scorer, gk, netY, isPenalty, origin, path } = meta;
+          const passPhase = isPenalty ? 0.20 : 0.48;
+          const shootEnd = 0.72;
 
           if (scorer) {
             if (t < shootEnd) {
-              scorer.targetX = sx;
-              scorer.targetY = sy;
+              scorer.targetX = origin.x;
+              scorer.targetY = origin.y;
             } else {
               // Tantana harakati
-              scorer.targetX = lerp(sx, sx - dir * 10, (t - shootEnd) / (1 - shootEnd));
-              scorer.targetY = lerp(sy, sy < 50 ? 25 : 75, (t - shootEnd) / (1 - shootEnd));
+              scorer.targetX = lerp(origin.x, origin.x - dir * 10, (t - shootEnd) / (1 - shootEnd));
+              scorer.targetY = lerp(origin.y, origin.y < 50 ? 25 : 75, (t - shootEnd) / (1 - shootEnd));
             }
           }
 
           if (t < passPhase) {
-            const p = easeOutCubic(t / passPhase);
-            const ax = assister ? assister.x : a.startBall.x;
-            const ay = assister ? assister.y : a.startBall.y;
-            this._moveBall(lerp(ax, sx, p), lerp(ay, sy, p), Math.sin(p * Math.PI) * 1.4, false);
+            const sample = this._samplePath(path, t / passPhase);
+            this._moveBall(sample.x, sample.y, sample.z, false);
           } else if (t < shootEnd) {
             const p = easeOutCubic((t - passPhase) / (shootEnd - passPhase));
             const netDeepX = goalX === 100 ? 102.3 : -2.3;
@@ -812,7 +885,7 @@
               gk.targetX = goalX === 100 ? 97 : 3;
               gk.targetY = lerp(50, netY > 50 ? 44 : 56, p * 0.7);
             }
-            this._moveBall(lerp(sx, netDeepX, p), lerp(sy, netY, p), Math.sin(p * Math.PI) * 3.0, true);
+            this._moveBall(lerp(origin.x, netDeepX, p), lerp(origin.y, netY, p), Math.sin(p * Math.PI) * 2.6, true);
           } else {
             if (!a.effectFired) {
               a.effectFired = true;
@@ -823,7 +896,7 @@
                 text: `⚽ GOL!`,
                 sub: `${ev.player || scorer?.name || ''}${numTxt}${ev.score ? ` (${ev.score.join(' : ')})` : ''}`,
                 color: '#6be58a',
-                expiresAt: now + Math.max(1400, a.duration * 0.55),
+                expiresAt: now + Math.max(1500, a.duration * 0.52),
                 kind: 'goal',
               };
               this.onEventEffect(ev);
