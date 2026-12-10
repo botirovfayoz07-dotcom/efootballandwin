@@ -161,6 +161,7 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
   const code = await admin.nextPlayerCode();
   const player = await Player.create({
     code,
+    efhubId: parsed.efhubId || '',
     maxRating: mx.maxRating ?? null,
     height: parsed.height || 178,
     weakFootAccuracy: parsed.weakFootAccuracy || 2,
@@ -176,6 +177,26 @@ router.post('/players/from-channel', asyncHandler(async (req, res) => {
     category: finalCategory,
   });
   res.status(201).json({ ...serializePlayer(player), importSource, backedUpToChannel });
+}));
+
+// Eski o'yinchilarning pozitsiya reytinglari, statlari va qo'shimcha pozitsiyalarini eFHUB / kanaldan qayta chaqirib yangilash
+router.post('/players/resync', asyncHandler(async (req, res) => {
+  const summary = await efhubImporter.resyncExistingPlayers({ onlyMissing: !!req.body?.onlyMissing });
+  res.json(summary);
+}));
+
+router.post('/players/:id/resync', asyncHandler(async (req, res) => {
+  const player = await Player.findById(req.params.id);
+  if (!player) throw new AppError(404, "O'yinchi topilmadi");
+  const rawUrl = String(req.body?.url || req.body?.efhubUrl || '').trim();
+  if (rawUrl) {
+    const ref = /^\d+$/.test(rawUrl) ? { efhubId: rawUrl } : efhubImporter.parseEfhubUrl(rawUrl);
+    if (!ref) throw new AppError(400, "eFHUB havolasi noto'g'ri");
+    await Player.updateOne({ _id: player._id }, { $set: { efhubId: ref.efhubId } });
+  }
+  const summary = await efhubImporter.resyncExistingPlayers({ playerIds: [player._id] });
+  const updated = await Player.findById(player._id).lean();
+  res.json({ summary, player: { ...serializePlayer(updated), isActive: updated.isActive } });
 }));
 
 // Yangi o'yinchi faqat kanal posti orqali (/players/from-channel). Qo'lda yaratish o'chirilgan.

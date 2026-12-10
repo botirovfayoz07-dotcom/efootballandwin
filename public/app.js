@@ -124,7 +124,7 @@ const refreshMe = async () => {
 const bonusCount = (cats) => cats.reduce((n, c) => n + ((state.me?.bonusByCategory || {})[c] || 0), 0);
 const bonusDot = (n) => (n > 0 ? `<span class="sec-dot">${n}</span>` : '');
 function applyDrawBadge() {
-  const n = bonusCount(['box', 'icon', 'potw', 'selection']) + (state.me?.rewardsClaimable || 0);
+  const n = bonusCount(['box', 'selection', 'potw', 'icon', 'legend', 'epic', 'big_time']) + (state.me?.rewardsClaimable || 0);
   document.querySelectorAll('.draw-badge').forEach((b) => {
     b.textContent = n > 99 ? '99+' : String(n);
     b.hidden = !(n > 0);
@@ -211,8 +211,10 @@ function cacheCard(p) {
   return k;
 }
 
+const cardCatCls = (p) => (p?.category && p.category !== 'box' ? ` cat-${String(p.category).toLowerCase()}` : '');
+
 function miniCard(p) {
-  return `<div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
+  return `<div class="pcard ${tier(p.rating)}${cardCatCls(p)}" data-pkey="${cacheCard(p)}">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     ${p.boost ? `<span class="pc-boost">+${p.boost}</span>` : ''}
   </div>`;
@@ -220,11 +222,13 @@ function miniCard(p) {
 
 let LAST_PINFO = null;
 
+const RELEASE_CAT_MULT = { big_time: 2.6, epic: 2.4, legend: 2.2, icon: 2.2, selection: 1.5, potw: 1.5 };
+
 function estimateReleaseCoins(p) {
   const rating = Number(p?.rating) || 70;
   const cat = String(p?.category || 'box').toLowerCase();
   const base = Math.max(250, Math.round((rating - 58) * 60));
-  const mult = cat === 'icon' ? 2.2 : (cat === 'selection' || cat === 'potw') ? 1.5 : 1;
+  const mult = RELEASE_CAT_MULT[cat] || 1;
   return Math.round(base * mult);
 }
 
@@ -423,7 +427,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 function bigCard(p) {
-  return `<div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
+  return `<div class="pcard ${tier(p.rating)}${cardCatCls(p)}" data-pkey="${cacheCard(p)}">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
     ${p.boost ? `<span class="pc-boost">+${p.boost}</span>` : ''}
     <div class="pc-info">
@@ -449,7 +453,7 @@ async function renderProfile() {
       <button class="sec-card" data-action="section" data-id="box">${bonusDot(bonusCount(['box']))}
         <span class="sec-ico">📦</span><b>Standard Players Pack</b><small>Coin bilan oching</small>
       </button>
-      <button class="sec-card icons" data-action="special">${bonusDot(bonusCount(['icon', 'potw', 'selection']))}
+      <button class="sec-card icons" data-action="special">${bonusDot(bonusCount(['selection', 'potw', 'icon', 'legend', 'epic', 'big_time']))}
         <span class="sec-ico">⭐</span><b>Special Players Pack</b><small>Gold coin bilan oching</small>
       </button>
       <button class="sec-card upgrade" data-action="section" data-id="upgrade">
@@ -525,11 +529,11 @@ async function renderRewards() {
 
 let PACK_RETURN_MODE = 'packs';
 
-// Special pack: gold coin bilan ochiladigan barcha turlar (Icon, POTW, Selection)
+// Special pack: gold coin bilan ochiladigan barcha turlar (Big Time, Epic, Legend, Icon, POTW, Selection)
 async function renderSpecial() {
   PACK_RETURN_MODE = 'special';
   await refreshMe();
-  const cats = ['icon', 'potw', 'selection'];
+  const cats = ['big_time', 'epic', 'legend', 'icon', 'potw', 'selection'];
   const lists = await Promise.all(cats.map((c) => api(`/packs?category=${c}`)));
   PACK_CACHE = Object.fromEntries(lists.flat().map((p) => [p.id, p]));
   const body = cats
@@ -546,9 +550,17 @@ async function renderSpecial() {
     ${body || '<div class="empty">Hozircha special pack yo\'q</div>'}`);
 }
 
-/* ---------- PACKLAR (Box / Icon) ---------- */
-const PACK_ICON = { box: '📦', icon: '⭐', potw: '🏆', selection: '🎯' };
-const PACK_TITLE = { box: 'Standart', icon: 'Icon Players', potw: 'POTW', selection: 'Selection' };
+/* ---------- PACKLAR (Box / Icon / Legend / Epic / Big Time) ---------- */
+const PACK_ICON = { box: '📦', selection: '🎯', potw: '🏆', icon: '⭐', legend: '👑', epic: '💚', big_time: '💎' };
+const PACK_TITLE = {
+  box: 'Standart',
+  selection: 'Selection',
+  potw: 'POTW',
+  icon: 'Icon Players',
+  legend: 'Legend',
+  epic: 'Epic',
+  big_time: 'Big Time',
+};
 
 // Pack ro'yxati (ochish uchun narx va valyuta ma'lumoti)
 let PACK_CACHE = {};
@@ -665,10 +677,14 @@ function rvFlagBig(p, flags) {
     : `<div class="rv-sticker rv-flag-none">🏳️</div>`;
 }
 
-// Bosqichlar va 4 darajali rarity dizayni (icon > selection/potw > 80+ > <80)
-const TIER_PRIORITY = { icon: 4, special: 3, high: 2, low: 1 };
+// Bosqichlar va karta turlari bo'yicha 7 darajali rarity dizayni:
+// big_time (yorqin prism) > epic (yashil) > legend (tillarang) > icon > selection/potw > 80+ > <80
+const TIER_PRIORITY = { big_time: 7, epic: 6, legend: 5, icon: 4, special: 3, high: 2, low: 1 };
 const TIER_META = {
-  icon: { label: '★ ICON WALKOUT ★', emblem: '👑', tag: 'ICON', sparks: 22 },
+  big_time: { label: '💎 BIG TIME WALKOUT 💎', emblem: '💎', tag: 'BIG TIME', sparks: 34 },
+  epic: { label: '💚 EPIC WALKOUT 💚', emblem: '🛡️', tag: 'EPIC', sparks: 26 },
+  legend: { label: '👑 LEGEND WALKOUT 👑', emblem: '👑', tag: 'LEGEND', sparks: 28 },
+  icon: { label: '★ ICON WALKOUT ★', emblem: '⭐', tag: 'ICON', sparks: 22 },
   special: { label: '⚡ SPECIAL PLAYER ⚡', emblem: '⚡', tag: 'SPECIAL', sparks: 14 },
   high: { label: '⭐ GOLD STANDARD 80+ ⭐', emblem: '🌟', tag: '80+', sparks: 8 },
   low: { label: '⚽ STANDARD PACK', emblem: '⚽', tag: 'STANDARD', sparks: 0 },
@@ -677,6 +693,9 @@ const TIER_META = {
 function packRarityTier(p) {
   const cat = String(p?.category || '').toLowerCase();
   const rat = Number(p?.rating) || 0;
+  if (cat === 'big_time') return 'big_time';
+  if (cat === 'epic') return 'epic';
+  if (cat === 'legend') return 'legend';
   if (cat === 'icon') return 'icon';
   if (cat === 'selection' || cat === 'potw') return 'special';
   if (rat >= 80) return 'high';
@@ -693,7 +712,7 @@ function flipCardHtml(p, idx, isSingle = false) {
   const t = packRarityTier(p);
   const meta = TIER_META[t];
   const cat = String(p?.category || '').toLowerCase();
-  const tag = t === 'icon' ? 'ICON' : t === 'special' ? (cat === 'potw' ? 'POTW' : 'SELECTION') : meta.tag;
+  const tag = t === 'special' ? (cat === 'potw' ? 'POTW' : 'SELECTION') : meta.tag;
   const cardBody = isSingle ? bigCard(p) : miniCard(p);
   return `<div class="flip-card card-${t}" data-flip="${idx}" data-tier="${t}">
     <div class="flip-inner">
@@ -769,11 +788,13 @@ function playOpening(players, pool, flags = {}) {
     fx.innerHTML = `
       <div class="opening tier-${tierKey}">
         <div class="op-tunnel">
+          <div class="op-starburst"></div>
           <div class="op-beam left"></div>
           <div class="op-beam right"></div>
           <div class="op-ring r1"></div>
           <div class="op-ring r2"></div>
         </div>
+        <div class="op-flash"></div>
         ${meta.sparks ? `<div class="op-sparks">${sparksHtml}</div>` : ''}
         <div class="op-top-bar">
           <span class="op-tier-pill">${badgeText}</span>
@@ -803,7 +824,10 @@ function playOpening(players, pool, flags = {}) {
         </div>
       </div>`;
 
-    if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred(tierKey === 'icon' || tierKey === 'special' ? 'heavy' : 'medium');
+    if (tg?.HapticFeedback) {
+      const heavyTiers = new Set(['big_time', 'epic', 'legend', 'icon', 'special']);
+      tg.HapticFeedback.impactOccurred(heavyTiers.has(tierKey) ? 'heavy' : 'medium');
+    }
 
     const steps = openingSteps(won, flags, sorted);
     let idx = 0;
@@ -832,8 +856,9 @@ function playOpening(players, pool, flags = {}) {
       const t = card.dataset.tier || 'low';
       if (window.SFX) SFX.play('flip', t);
       if (tg?.HapticFeedback) {
-        if (t === 'icon' || t === 'special') tg.HapticFeedback.notificationOccurred('success');
-        else if (t === 'high') tg.HapticFeedback.impactOccurred('medium');
+        if (t === 'big_time' || t === 'epic' || t === 'legend' || t === 'icon' || t === 'special') {
+          tg.HapticFeedback.notificationOccurred('success');
+        } else if (t === 'high') tg.HapticFeedback.impactOccurred('medium');
         else tg.HapticFeedback.impactOccurred('light');
       }
       syncFinalBtn();

@@ -7,7 +7,7 @@ const Tournament = require('../models/Tournament');
 const TournamentParticipant = require('../models/TournamentParticipant');
 const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
-const { computePositionRatings, mergePlayerExtraPositions } = require('../utils/efhubEngine');
+const { computePositionRatings, mergePlayerExtraPositions, familiarityFor } = require('../utils/efhubEngine');
 const { normalizePlayerName, MIN_LINEUP, LINEUP_SIZE } = require('./clubService');
 const { positionCodes, positionPenalty, canonicalPos } = require('./formationLayout');
 const { ROLE: POSITION_ROLE } = require('../utils/positions');
@@ -318,15 +318,24 @@ async function addPlayerToBotClub(id, { playerId, slot = null, ratingBonus = 0 }
     bot.lineup = filtered;
   } else if (lineup.length < LINEUP_SIZE) {
     const fDoc = await Formation.findOne({ key: bot.formation || '4-3-3' }).select('slots').lean();
-    const customSlots = fDoc ? positionCodes(bot.formation || '4-3-3', fDoc.slots) : null;
+    const slotCodes = positionCodes(bot.formation || '4-3-3', fDoc?.slots || null);
     const usedSlots = new Set(lineup.map((l) => l.slot));
+    const pCanon = canonicalPos(player.position);
+    const pGroup = POSITION_ROLE[pCanon] || 'MID';
+    const posRatings = computePositionRatings(player, 0);
     let bestSlot = -1;
-    let bestPen = 99;
+    let bestScore = -Infinity;
     for (let s = 0; s < LINEUP_SIZE; s++) {
       if (usedSlots.has(s)) continue;
-      const pen = positionPenalty(player.position, bot.formation || '4-3-3', s, customSlots);
-      if (pen < bestPen) {
-        bestPen = pen;
+      const sCode = canonicalPos(slotCodes[s] || 'CMF');
+      const sGroup = POSITION_ROLE[sCode] || 'MID';
+      const fam = familiarityFor(player, sCode);
+      const gkScore = (s === 0 && pCanon === 'GK') ? 5000 : ((s === 0) !== (pCanon === 'GK') ? -2000 : 0);
+      const famScore = fam === 'primary' ? 1200 : fam === 'high' ? 900 : fam === 'low' ? 600 : (pGroup === sGroup ? 300 : 0);
+      const ovr = posRatings[sCode] ?? (Number(player.rating) || 70);
+      const score = gkScore + famScore + ovr;
+      if (score > bestScore) {
+        bestScore = score;
         bestSlot = s;
       }
     }

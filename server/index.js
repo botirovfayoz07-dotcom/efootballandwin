@@ -52,7 +52,7 @@ app.post(WEBHOOK_PATH, (req, res, next) => {
   next();
 });
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '76', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '78', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
@@ -121,6 +121,9 @@ async function dropStaleIndexes() {
   await miniMatchService.recoverActiveMatches().catch((e) => console.error('recoverActiveMatches:', e.message));
   await require('./services/tournamentService').sweepBotMatches().catch((e) => console.error('sweepBotMatches:', e.message));
   await ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message));
+  setTimeout(() => {
+    require('./services/efhubImporter').runOneTimeStartupResync().catch((e) => console.error('runOneTimeStartupResync:', e.message));
+  }, 2500).unref();
   const timers = [
     setInterval(() => newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message)), 60 * 1000),
     setInterval(() => ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message)), 20 * 1000),

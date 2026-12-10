@@ -5,9 +5,9 @@ const { AppError } = require('../errors');
 const FORMATION_KEY_RE = /^[2-5](-[1-5]){2,3}$/;
 const OUTFIELD_POSITIONS = new Set(POSITIONS.filter((p) => p !== 'GK'));
 
-const SAME_GROUP_PENALTY = 2;  // bir chiziq ichida boshqa pozitsiya (masalan RMF -> CMF)
-const CROSS_GROUP_PENALTY = 5; // boshqa chiziqqa o'tsa (masalan RMF -> CF yoki CB)
-const GK_MISMATCH_PENALTY = 10; // darvozabon o'rniga maydon o'yinchisi yoki aksincha
+const SAME_GROUP_PENALTY = 0;  // jarima minuslari olib tashlangan (eFHUB pozitsiya reytingi ishlatiladi)
+const CROSS_GROUP_PENALTY = 0;
+const GK_MISMATCH_PENALTY = 0;
 
 // Eski va yangi pozitsiya kodlarini yagona kanonik nomga keltirish
 const CANONICAL_POS = {
@@ -106,27 +106,11 @@ function slotsFor(formation, customSlots = null) {
 }
 
 /**
- * Match reytingi va kuchli 5 statdan ayriladigan jarima:
- *  - Darvozabon bilan bog'liq mos kelmaslik (GK <-> maydon): −10
- *  - Aynan o'z pozitsiyasida (masalan RMF -> RMF): 0
- *  - Bir chiziq ichida boshqa pozitsiya (masalan RMF -> CMF/LMF/DMF/AMF): −2
- *  - Boshqa chiziqqa o'tsa (masalan MID <-> FWD/DEF): −5
+ * Pozitsiya jarima minuslari (-2, -5, -10) olib tashlangan: har bir pozitsiya uchun
+ * eFHUB reytingi (computePositionRatings) to'g'ridan-to'g'ri ishlatiladi.
  */
-function positionPenalty(position, formation, slot, customSlots = null, additionalPositions = []) {
-  const s = slotsFor(formation, customSlots)[slot];
-  if (!s) return 0;
-  const pCanon = canonicalPos(position);
-  const sCanon = canonicalPos(s.code);
-  const slotGroup = POSITION_ROLE[sCanon] || s.role;
-  const playerIsGk = pCanon === 'GK';
-  const slotIsGk = slotGroup === 'GK';
-  if (pCanon === sCanon) return 0;
-  if (Array.isArray(additionalPositions) && additionalPositions.some((a) => canonicalPos(a?.position || a) === sCanon)) {
-    return 0;
-  }
-  if (playerIsGk !== slotIsGk) return GK_MISMATCH_PENALTY;
-  if ((POSITION_ROLE[pCanon] || POSITION_ROLE[position]) === slotGroup) return SAME_GROUP_PENALTY;
-  return CROSS_GROUP_PENALTY;
+function positionPenalty() {
+  return 0;
 }
 
 function isOutOfPosition(position, formation, slot, customSlots = null, additionalPositions = []) {

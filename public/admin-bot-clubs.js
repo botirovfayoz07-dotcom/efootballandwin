@@ -149,10 +149,7 @@ async function renderBotClubDetail(id) {
               <span class="slot-empty">+</span><span class="slot-role">${esc(s.code)}</span></button>`;
           }
           const last = esc(item.player.name.split(' ').slice(-1)[0]);
-          const bg = item.penalty >= 10 ? '#b91c1c' : item.penalty >= 5 ? '#d97706' : '#e0533d';
-          const oop = item.penalty
-            ? `<span class="oop-badge" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${item.penalty}</span>`
-            : '';
+          const oop = '';
           const cardHtml = typeof miniCard === 'function' ? miniCard(item.player) : `<b>${last}</b>`;
           return `<button class="slot-pos" style="${style}" data-admin="botSlotOpen" data-id="${esc(c.id)}" data-slot="${i}">
             ${cardHtml}${oop}<span class="slot-role">${last}</span></button>`;

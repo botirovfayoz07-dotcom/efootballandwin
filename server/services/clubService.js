@@ -74,7 +74,7 @@ async function getClub(userId) {
 /**
  * entries: [{ ownedId, slot }] — o'yinchi va uning formatsiyadagi o'rni (0–10).
  * Qoidalar: MIN_LINEUP (standart 11) ta o'yinchi, 0-o'rin (darvozabon o'rni) to'ldirilgan bo'lishi kerak.
- * Pozitsiya cheklovi yo'q: pozitsiyasi o'ringa mos kelmasa, match reytingi −2 bo'ladi.
+ * Pozitsiya cheklovi yo'q: har bir o'rinda o'yinchining eFHUB pozitsiya reytingi hisoblanadi.
  */
 async function setLineup(userId, entries, formation) {
   if (!FORMATION_RE.test(formation || '')) throw new AppError(400, "Formatsiya noto'g'ri");

@@ -139,11 +139,20 @@ function prevDayKey(day) {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
+const RELEASE_CAT_MULT = {
+  big_time: 2.6,
+  epic: 2.4,
+  legend: 2.2,
+  icon: 2.2,
+  selection: 1.5,
+  potw: 1.5,
+};
+
 function releasePriceFor(player, ratingBonus = 0) {
   const rating = (Number(player?.rating) || 70) + (Number(ratingBonus) || 0);
   const cat = String(player?.category || 'box').toLowerCase();
   const base = Math.max(250, Math.round((rating - 58) * 60));
-  const mult = cat === 'icon' ? 2.2 : (cat === 'selection' || cat === 'potw') ? 1.5 : 1;
+  const mult = RELEASE_CAT_MULT[cat] || 1;
   return Math.round(base * mult);
 }
 

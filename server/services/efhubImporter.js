@@ -1,5 +1,6 @@
 const Player = require('../models/Player');
 const ChannelPost = require('../models/ChannelPost');
+const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
 const { parsePostText, resolveClubAndCountry, formatBackupPostText, STAT_KEYS } = require('./botPlayerWizard');
 const efhubEngine = require('../utils/efhubEngine');
@@ -404,6 +405,177 @@ async function importFromEfhub(rawUrl) {
   }
 }
 
+async function fetchFreshFromEfhub(rawUrlOrId) {
+  const str = String(rawUrlOrId || '').trim();
+  const ref = /^\d+$/.test(str)
+    ? { efhubId: str, url: `https://efhub.com/players/${str}` }
+    : parseEfhubUrl(str);
+  if (!ref) throw new AppError(400, "eFHUB havolasi yoki ID noto'g'ri");
+
+  try {
+    const res = await fetch(ref.url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error(`eFHUB javobi: ${res.status}`);
+    const html = await res.text();
+    const parsed = parseEfhubHtml(html, ref.efhubId);
+    const { club, country } = await resolveClubAndCountry(parsed.club, parsed.country);
+    return { parsed, club, country, efhubId: ref.efhubId, source: 'efhub' };
+  } catch (err) {
+    const fallback = await importFromChannelFallback(ref.efhubId);
+    if (fallback) {
+      return {
+        parsed: fallback.parsed,
+        club: fallback.club,
+        country: fallback.country,
+        efhubId: ref.efhubId,
+        source: 'channel_fallback',
+      };
+    }
+    throw err;
+  }
+}
+
+function escapeNameRegex(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractEfhubIdFromPost(post) {
+  if (!post) return '';
+  if (post.efhubId) return String(post.efhubId).trim();
+  const m = String(post.text || '').match(/#efhub_(\d+)/);
+  return m ? m[1] : '';
+}
+
+async function resyncExistingPlayers({ playerIds = null, onlyMissing = false } = {}) {
+  const filter = Array.isArray(playerIds) && playerIds.length
+    ? { _id: { $in: playerIds } }
+    : {};
+  const players = await Player.find(filter).sort({ code: 1 }).lean();
+  const posts = await ChannelPost.find().select('chatId messageId photoFileId fallbackPhotoUrl efhubId text').lean();
+
+  const byFileId = new Map();
+  const byFallbackUrl = new Map();
+  const byEfhubPost = new Map();
+  for (const post of posts) {
+    if (post.photoFileId) byFileId.set(post.photoFileId, post);
+    if (post.fallbackPhotoUrl) byFallbackUrl.set(post.fallbackPhotoUrl, post);
+    const eid = extractEfhubIdFromPost(post);
+    if (eid && !byEfhubPost.has(eid)) byEfhubPost.set(eid, post);
+  }
+
+  let efhubUpdated = 0;
+  let channelUpdated = 0;
+  let skipped = 0;
+  let failed = 0;
+  const errors = [];
+
+  async function processOne(p) {
+    if (onlyMissing && p.efhubId && efhubEngine.hasFullStats(p.stats) && Array.isArray(p.additionalPositions)) {
+      skipped += 1;
+      return;
+    }
+
+    const photo = String(p.photoUrl || '');
+    let post = null;
+    if (photo.startsWith('tg:')) post = byFileId.get(photo.slice(3)) || null;
+    else if (photo.startsWith('data:')) post = byFallbackUrl.get(photo) || null;
+
+    let efhubId = String(p.efhubId || '').trim() || extractEfhubIdFromPost(post);
+    if (!efhubId && p.name) {
+      const nameRe = new RegExp(`^\\s*${escapeNameRegex(p.name)}\\s*$`, 'im');
+      const matches = posts.filter((cp) => extractEfhubIdFromPost(cp) && nameRe.test(cp.text || ''));
+      if (matches.length === 1) {
+        post = matches[0];
+        efhubId = extractEfhubIdFromPost(post);
+      }
+    }
+    if (!post && efhubId) post = byEfhubPost.get(efhubId) || null;
+
+    if (efhubId) {
+      try {
+        const fresh = await fetchFreshFromEfhub(efhubId);
+        const { parsed, club, country } = fresh;
+        const nextMax = Math.max(Number(p.rating) || 1, Number(parsed.maxRating) || Number(p.maxRating) || 1);
+        const setFields = {
+          efhubId,
+          stats: parsed.stats,
+          additionalPositions: Array.isArray(parsed.additionalPositions) ? parsed.additionalPositions : [],
+          height: parsed.height || p.height || 178,
+          weakFootAccuracy: parsed.weakFootAccuracy || p.weakFootAccuracy || 2,
+          maxRating: Math.min(120, nextMax),
+        };
+        if (!p.club && club) setFields.club = club;
+        if (!p.country && country) setFields.country = country;
+        await Player.updateOne({ _id: p._id }, { $set: setFields });
+        efhubUpdated += 1;
+        return;
+      } catch (err) {
+        // Agar eFHUB vaqtincha ishlamasa ham post matnidan sinxronlab ko'ramiz
+        if (!post?.text) {
+          failed += 1;
+          errors.push(`#${p.code} ${p.name}: ${err.message}`);
+          return;
+        }
+      }
+    }
+
+    if (post?.text) {
+      const parsed = parsePostText(post.text);
+      if (!parsed.error) {
+        const nextMax = Math.max(Number(p.rating) || 1, Number(parsed.maxRating) || Number(p.maxRating) || 1);
+        const setFields = {
+          stats: parsed.stats,
+          additionalPositions: Array.isArray(parsed.additionalPositions) ? parsed.additionalPositions : [],
+          height: parsed.height || p.height || 178,
+          weakFootAccuracy: parsed.weakFootAccuracy || p.weakFootAccuracy || 2,
+          maxRating: Math.min(120, nextMax),
+        };
+        if (efhubId) setFields.efhubId = efhubId;
+        await Player.updateOne({ _id: p._id }, { $set: setFields });
+        channelUpdated += 1;
+        return;
+      }
+    }
+
+    skipped += 1;
+  }
+
+  // eFHUB ga birdaniga ko'p so'rov tushmasligi uchun 3 tadan guruhlab chaqiramiz
+  const BATCH = 3;
+  for (let i = 0; i < players.length; i += BATCH) {
+    await Promise.all(players.slice(i, i + BATCH).map(processOne));
+  }
+
+  return {
+    total: players.length,
+    efhubUpdated,
+    channelUpdated,
+    skipped,
+    failed,
+    errors: errors.slice(0, 10),
+  };
+}
+
+const RESYNC_SETTING_KEY = 'players_efhub_resync_v1';
+
+async function runOneTimeStartupResync() {
+  const existing = await Settings.findOne({ key: RESYNC_SETTING_KEY }).lean();
+  if (existing?.values?.done) return null;
+  const summary = await resyncExistingPlayers();
+  await Settings.updateOne(
+    { key: RESYNC_SETTING_KEY },
+    { $set: { values: { done: true, doneAt: new Date().toISOString(), summary } } },
+    { upsert: true }
+  );
+  console.log('Eski o‘yinchilar pozitsiyasi qayta sinxronlandi:', summary);
+  return summary;
+}
+
 module.exports = {
   parseEfhubUrl,
   extractBalancedJson,
@@ -411,4 +583,7 @@ module.exports = {
   parseEfhubHtml,
   importFromEfhub,
   importFromChannelFallback,
+  fetchFreshFromEfhub,
+  resyncExistingPlayers,
+  runOneTimeStartupResync,
 };

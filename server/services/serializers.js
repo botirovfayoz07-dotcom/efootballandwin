@@ -5,6 +5,7 @@ function serializePlayer(p) {
   return {
     id: String(p._id),
     code: p.code,
+    efhubId: p.efhubId || '',
     name: p.name,
     photoUrl: mediaUrl('player', p._id, p.photoUrl),
     club: p.club,

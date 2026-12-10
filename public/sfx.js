@@ -60,7 +60,22 @@
           tone(c, 1180, 1480, 0.16, 'sine', 0.07, 0.08);
           break;
         case 'flip':
-          if (extra === 'icon') {
+          if (extra === 'big_time') {
+            tone(c, 523.25, 523.25, 0.28, 'triangle', 0.1, 0);
+            tone(c, 659.25, 659.25, 0.3, 'triangle', 0.09, 0.05);
+            tone(c, 783.99, 783.99, 0.34, 'triangle', 0.1, 0.1);
+            tone(c, 1046.5, 1046.5, 0.44, 'sine', 0.1, 0.15);
+            tone(c, 1318.5, 1318.5, 0.52, 'sine', 0.09, 0.21);
+          } else if (extra === 'legend') {
+            tone(c, 440, 440, 0.28, 'triangle', 0.095, 0);
+            tone(c, 554.37, 554.37, 0.3, 'triangle', 0.09, 0.05);
+            tone(c, 659.25, 659.25, 0.36, 'sine', 0.095, 0.11);
+            tone(c, 880, 880, 0.45, 'sine', 0.09, 0.16);
+          } else if (extra === 'epic') {
+            tone(c, 493.88, 493.88, 0.24, 'triangle', 0.09, 0);
+            tone(c, 659.25, 659.25, 0.28, 'sine', 0.09, 0.06);
+            tone(c, 987.77, 987.77, 0.4, 'sine', 0.09, 0.12);
+          } else if (extra === 'icon') {
             tone(c, 523.25, 523.25, 0.28, 'triangle', 0.09, 0);
             tone(c, 659.25, 659.25, 0.3, 'triangle', 0.08, 0.05);
             tone(c, 783.99, 783.99, 0.34, 'sine', 0.09, 0.1);

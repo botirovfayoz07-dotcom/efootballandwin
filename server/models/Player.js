@@ -8,6 +8,7 @@ const { PACK_CATEGORIES } = require('../utils/categories');
 const playerSchema = new Schema(
   {
     code: { type: Number, required: true, unique: true }, // #1, #2 ...
+    efhubId: { type: String, default: '', index: true }, // efhub.com ID (qayta sinxronlash uchun)
     name: { type: String, required: true, trim: true, maxlength: 60 },
     photoUrl: { type: String, default: '' },
     club: { type: String, default: '', maxlength: 60 },

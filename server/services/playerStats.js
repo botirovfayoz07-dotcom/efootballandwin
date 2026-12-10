@@ -1,7 +1,6 @@
-// Kuchaytirish (ratingBonus), kayfiyat (mood), qo'shimcha pozitsiyalar va pozitsiya jarimasi (penalty) ta'siri:
+// Kuchaytirish (ratingBonus), kayfiyat (mood), qo'shimcha pozitsiyalar va murabbiy bonusi ta'siri:
 // - 26 ta stat to'liq bo'lsa: ratingBonus eFHUB progression qoidasi bo'yicha OVRni oshiruvchi statlarga taqsimlanadi.
-// - Qo'shimcha pozitsiyada o'ynaganda: o'sha pozitsiya uchun eFHUB reytingi olinadi (jarimasiz).
-// - Mos kelmaydigan pozitsiyada penalty (-2, -5, -10): eng kuchli 5 ta statdan ayriladi (kamida 1).
+// - Har bir pozitsiyada o'sha pozitsiya uchun eFHUB reytingi (computePositionRatings) olinadi; -2/-5/-10 minuslar yo'q.
 const STAT_CAP = 99;
 const STAT_MIN = 1;
 const MOOD_BONUS = { Great: 2, Good: 1, Normal: 0, Poor: -1, Terrible: -2 };
@@ -91,20 +90,15 @@ function effectiveStats(player, bonus = 0, penalty = 0, managerBoost = 0) {
   return out;
 }
 
-// Slot pozitsiyasi uchun o'yinchining haqiqiy reytingini hisoblaydi (asosiy, qo'shimcha yoki qolgan jarimali pozitsiya + murabbiy bonusi)
-function resolveSlotRating(player, targetPos, bonus = 0, penalty = 0, managerBoost = 0) {
+// Slot pozitsiyasi uchun o'yinchining haqiqiy eFHUB reytingini hisoblaydi (+ kayfiyat va murabbiy bonusi, -2/-5/-10 jarimasiz)
+function resolveSlotRating(player, targetPos, bonus = 0, _penalty = 0, managerBoost = 0) {
   const bNum = Number(bonus) || 0;
   const mgr = Math.max(0, Number(managerBoost) || 0);
   const mDelta = moodDelta(player?.mood);
   const key = targetPos ? canon(targetPos) : canon(player?.position || 'CMF');
-  const fam = targetPos ? familiarityFor(player, key) : 'primary';
   const posRatings = computePositionRatings(player, bNum);
   const posOvr = posRatings[key] ?? ((Number(player?.rating) || 70) + bNum);
-  if (fam === 'primary' || fam === 'high' || fam === 'low') {
-    return Math.max(30, posOvr + mDelta + mgr);
-  }
-  const pen = Math.max(0, Number(penalty) || 0);
-  return Math.max(30, posOvr + mDelta - pen + mgr);
+  return Math.max(30, posOvr + mDelta + mgr);
 }
 
 module.exports = {

@@ -52,9 +52,12 @@ async function secGeneral() {
 /* ---------- Kategoriya tanlash (pack va o'yinchi uchun) ---------- */
 const CATEGORY_OPTIONS = [
   ['box', 'Standart'],
-  ['icon', 'Icon'],
-  ['potw', 'POTW'],
   ['selection', 'Selection'],
+  ['potw', 'POTW'],
+  ['icon', 'Icon'],
+  ['legend', 'Legend'],
+  ['epic', 'Epic'],
+  ['big_time', 'Big Time'],
 ];
 
 function categorySelect(name, label, current) {

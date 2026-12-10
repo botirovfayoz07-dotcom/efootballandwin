@@ -12,6 +12,9 @@
 .pcard.silver { background: linear-gradient(170deg, #eef4fa, #9fb1c2 60%, #55697c); }
 .pcard.bronze { background: linear-gradient(170deg, #e7b58a, #9a5f32 60%, #4a2a12); }
 .pcard.gold { box-shadow: 0 0 18px rgba(255,214,90,.55), 0 6px 16px rgba(0,0,0,.45); }
+.pcard.cat-legend { outline: 1.5px solid rgba(250,204,21,.9); box-shadow: 0 0 18px rgba(250,204,21,.55), 0 6px 16px rgba(0,0,0,.45); }
+.pcard.cat-epic { outline: 1.5px solid rgba(52,211,153,.9); box-shadow: 0 0 18px rgba(16,185,129,.55), 0 6px 16px rgba(0,0,0,.45); }
+.pcard.cat-big_time { outline: 2px solid rgba(255,255,255,.95); box-shadow: 0 0 22px rgba(251,113,133,.65), 0 0 34px rgba(56,189,248,.55), 0 6px 18px rgba(0,0,0,.5); }
 
 .pc-art {
   position: absolute; inset: 0;

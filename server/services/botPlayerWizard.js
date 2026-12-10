@@ -285,9 +285,10 @@ function attach(bot, Markup) {
     await ctx.answerCbQuery().catch(() => {});
     try {
       const last = await Player.findOne().sort({ code: -1 }).select('code').lean();
-      const { name, rating, maxRating, price, position, additionalPositions = [], height = 178, weakFootAccuracy = 2, club, country, category, stats, photoUrl } = s.data;
+      const { efhubId = '', name, rating, maxRating, price, position, additionalPositions = [], height = 178, weakFootAccuracy = 2, club, country, category, stats, photoUrl } = s.data;
       const p = await Player.create({
         code: (last?.code || 0) + 1,
+        efhubId,
         name, rating, maxRating: maxRating ?? null, height, weakFootAccuracy, additionalPositions, price, position, club, country, category, stats, photoUrl,
       });
       sessions.delete(ctx.from.id);

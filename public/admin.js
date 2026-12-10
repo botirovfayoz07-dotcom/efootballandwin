@@ -120,7 +120,10 @@ async function secPlayers() {
   ADMIN.data.players = list;
   adminBody().innerHTML = `
     <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <button class="btn small" data-admin="playerNew">+ Yangi o'yinchi</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn small" data-admin="playerNew">+ Yangi o'yinchi</button>
+        <button class="btn small secondary" data-admin="playersResync" ${list.length ? '' : 'disabled'}>🔄 Pozitsiyalarni yangilash</button>
+      </div>
       <button class="btn small danger" data-admin="playersClearAll" ${list.length ? '' : 'disabled'}>🗑️ Bazani tozalash (${list.length})</button>
     </div>
     <div class="table-wrap"><table class="table">
@@ -185,6 +188,12 @@ function playerForm(p = {}) {
         ${field('price', 'Narx', p.price ?? 1000, 'number')}
       </div>
       ${imageField('photoUrl', 'Rasm', p.photoUrl)}
+      <div style="margin:6px 0;padding:8px;border-radius:10px;background:rgba(255,255,255,.04)">
+        <label class="field"><span>eFHUB havolasi yoki ID (pozitsiya va statlarni yangilash uchun)</span>
+          <input name="efhubUrl" type="text" value="${val(p.efhubId || '')}" placeholder="https://efhub.com/players/... yoki ID">
+        </label>
+        <button type="button" class="btn small secondary" data-admin="playerResyncOne" data-id="${p.id}">🔄 eFHUB dan yangilash</button>
+      </div>
       ${Array.isArray(p.additionalPositions) && p.additionalPositions.length
         ? `<div class="muted" style="font-size:12px">Qo'shimcha pozitsiyalar: ${p.additionalPositions.map((a) => `${esc(a.position)} (${Number(a.familiarity) === 1 ? 'qisman' : "to'liq"})`).join(', ')}</div>`
         : ''}
@@ -488,6 +497,39 @@ const ACTIONS = {
   },
   playerNew: () => playerForm(),
   playerEdit: (el, id) => playerForm(ADMIN.data.players.find((p) => p.id === id)),
+  playersResync: async (el) => {
+    const prev = el.textContent;
+    el.disabled = true;
+    el.textContent = '⏳ Yuklanmoqda…';
+    try {
+      const r = await api('/admin/players/resync', { method: 'POST', body: {} });
+      toast(`Yangilandi — eFHUB: ${r.efhubUpdated || 0}, Kanal: ${r.channelUpdated || 0}, O'tkazildi: ${r.skipped || 0}${r.failed ? `, Xato: ${r.failed}` : ''} ✅`);
+      reload();
+    } finally {
+      el.disabled = false;
+      el.textContent = prev;
+    }
+  },
+  playerResyncOne: async (el, id) => {
+    const form = el.closest('form');
+    const url = String(form?.querySelector('input[name="efhubUrl"]')?.value || '').trim();
+    const prev = el.textContent;
+    el.disabled = true;
+    el.textContent = '⏳ Tortilmoqda…';
+    try {
+      const r = await api(`/admin/players/${id}/resync`, { method: 'POST', body: url ? { url } : {} });
+      if (r?.summary?.failed) {
+        toast(r.summary.errors?.[0] || "eFHUB dan yangilab bo'lmadi");
+      } else {
+        toast("O'yinchi pozitsiya va statlari yangilandi ✅");
+      }
+      await reload();
+      if (r?.player) playerForm(r.player);
+    } finally {
+      el.disabled = false;
+      el.textContent = prev;
+    }
+  },
   playersClearAll: async () => {
     const count = (ADMIN.data.players || []).length;
     if (!(await confirmDialog(`DIQQAT! Player bazasidagi barcha ${count} ta o'yinchi, barcha foydalanuvchilardagi nusxalar, pack tarkiblari va faol sotuvlar butunlay o'chiriladi. Davom etasizmi?`))) return;
@@ -569,6 +611,7 @@ const FORMS = {
       }
     }
     if (id) {
+      delete body.efhubUrl;
       if (Object.keys(stats).length) body.stats = stats;
       await api(`/admin/players/${id}`, { method: 'PUT', body });
     }

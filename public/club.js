@@ -18,21 +18,24 @@ const canonicalPos = (pos) => {
   const up = String(pos || '').toUpperCase();
   return CANONICAL_POS[up] || up;
 };
-function slotPenalty(playerOrPos, slotRole, slotCode) {
+function slotPenalty() {
+  return 0;
+}
+function slotFitRank(playerOrPos, slotRole, slotCode) {
   const playerPos = typeof playerOrPos === 'string' ? playerOrPos : playerOrPos?.position;
   const addList = typeof playerOrPos === 'object' && Array.isArray(playerOrPos?.additionalPositions)
     ? playerOrPos.additionalPositions
     : [];
   const p = canonicalPos(playerPos);
-  const pRole = ROLE_OF[p] || ROLE_OF[playerPos];
+  const pRole = ROLE_OF[p] || ROLE_OF[playerPos] || 'MID';
   const sCanon = canonicalPos(slotCode);
-  const sGroup = ROLE_OF[sCanon] || ROLE_OF[slotCode] || slotRole;
-  if (!pRole || !sGroup) return 0;
-  if (slotCode && p === sCanon) return 0;
-  if (slotCode && addList.some((a) => canonicalPos(a?.position || a) === sCanon)) return 0;
-  if (pRole === 'GK' || sGroup === 'GK') return pRole === sGroup ? 0 : 10;
-  if (pRole === sGroup) return 2;
-  return 5;
+  const sGroup = ROLE_OF[sCanon] || ROLE_OF[slotCode] || slotRole || 'MID';
+  if (slotCode && p === sCanon) return 4;
+  const addHit = slotCode && addList.find((a) => canonicalPos(a?.position || a) === sCanon);
+  if (addHit) return Number(addHit.familiarity) === 1 ? 2 : 3;
+  if ((pRole === 'GK') !== (sGroup === 'GK')) return -1;
+  if (pRole === sGroup) return 1;
+  return 0;
 }
 function slotPositionFit(player, slotCode) {
   const sCanon = canonicalPos(slotCode);
@@ -46,10 +49,9 @@ function slotPositionFit(player, slotCode) {
   }
   return { familiarity: 'none', rating: posRating };
 }
-function slotMatchRating(player, slotRole, slotCode) {
+function slotMatchRating(player, _slotRole, slotCode) {
   const fit = slotPositionFit(player, slotCode);
-  const pen = slotPenalty(player, slotRole, slotCode);
-  return Math.max(30, fit.rating - pen);
+  return Math.max(30, fit.rating);
 }
 function playerNameKey(name) {
   return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -204,17 +206,14 @@ function slotHtml(s, i, o) {
   }
   const pl = withManagerBoost(o.player, activeManagerBoost());
   const last = esc(pl.name.split(' ').slice(-1)[0]);
-  const pen = slotPenalty(pl, s.role, code);
   const fit = slotPositionFit(pl, code);
-  const effRating = Math.max(30, fit.rating - pen);
-  const bg = pen >= 10 ? '#b91c1c' : pen >= 5 ? '#d97706' : '#e0533d';
   let oop = '';
-  if (pen) {
-    oop = `<span class="oop-badge" title="${code} pozitsiyasi: eFHUB ${fit.rating}, mos emaslik −${pen} → ${effRating}" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:9px;font-weight:800;border-radius:8px;padding:1px 4px;white-space:nowrap">${effRating} (−${pen})</span>`;
-  } else if (fit.familiarity !== 'primary') {
+  if (fit.familiarity === 'high' || fit.familiarity === 'low') {
     const fbg = fit.familiarity === 'high' ? '#15803d' : '#0f766e';
     const fLbl = fit.familiarity === 'high' ? "to'liq" : 'qisman';
     oop = `<span class="oop-badge" title="${code} qo'shimcha pozitsiyasi (${fLbl}): reyting ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:${fbg};color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
+  } else if (fit.familiarity === 'none' && fit.rating !== Number(pl.rating)) {
+    oop = `<span class="oop-badge" title="${code} pozitsiyasida eFHUB reytingi: ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:#475569;color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
   }
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
     ${miniCard({ ...pl, _ownedId: o.ownedId, _inLineup: true })}${oop}<span class="slot-role">${last}</span></button>`;
@@ -276,12 +275,12 @@ function buildBestLineup(players, formation) {
   const pairs = [];
   layout.forEach((s, i) => {
     pool.forEach((o) => {
-      const pen = slotPenalty(o.player, s.role, codes[i]);
+      const rank = slotFitRank(o.player, s.role, codes[i]);
       const eff = slotMatchRating(o.player, s.role, codes[i]);
       const isGkSlot = i === 0;
       const isGkPlayer = canonicalPos(o.player?.position) === 'GK';
       const gkBonus = isGkSlot && isGkPlayer ? 5000 : (!isGkSlot && isGkPlayer ? -2000 : 0);
-      const fitBonus = pen === 0 ? 1000 : -pen * 45;
+      const fitBonus = rank * 350;
       pairs.push({ slot: i, ownedId: o.ownedId, score: gkBonus + fitBonus + eff });
     });
   });
@@ -449,7 +448,7 @@ function setFormation(f) {
     let bestIdx = -1;
     let bestRat = -1;
     remaining.forEach((r, idx) => {
-      if (slotPenalty(r.player, s.role, codes[i]) !== 0) return;
+      if (slotFitRank(r.player, s.role, codes[i]) < 2) return;
       const rat = slotMatchRating(r.player, s.role, codes[i]);
       if (rat > bestRat) { bestRat = rat; bestIdx = idx; }
     });
@@ -458,7 +457,7 @@ function setFormation(f) {
       remaining.splice(bestIdx, 1);
     }
   });
-  // 2-bosqich: bir sektordagi mos o'rinlarga (masalan CMF -> RMF, −2) qo'yish
+  // 2-bosqich: bir sektordagi mos o'rinlarga (masalan CMF -> RMF) qo'yish
   layout.forEach((s, i) => {
     if (next[i]) return;
     let bestIdx = -1;
@@ -493,29 +492,27 @@ function openSlotSheet(i) {
       const da = starterHasSameName(a.ownedId, i) ? 1 : 0;
       const db = starterHasSameName(b.ownedId, i) ? 1 : 0;
       if (da !== db) return da - db;
-      const penDiff = slotPenalty(a.player, role, code) - slotPenalty(b.player, role, code);
-      if (penDiff !== 0) return penDiff;
+      const rankDiff = slotFitRank(b.player, role, code) - slotFitRank(a.player, role, code);
+      if (rankDiff !== 0) return rankDiff;
       return slotMatchRating(b.player, role, code) - slotMatchRating(a.player, role, code);
     });
 
   openSheet(`
     <h3>${code} (${ROLE_LABEL[role]}) o'rni</h3>
     ${CLUB.slots[i] ? `<button class="btn small danger full" data-club="remove" data-id="${i}" style="margin-bottom:12px">O'yinchini chiqarish</button>` : ''}
-    <div class="muted" style="margin-bottom:8px;font-size:12px">Mos / qo'shimcha: eFHUB reytingi (jarimasiz) | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
+    <div class="muted" style="margin-bottom:8px;font-size:12px">Har bir o'rinda o'yinchining eFHUB pozitsiya reytingi hisoblanadi (jarima minuslari yo'q)</div>
     <div class="grid">
       ${bench.map((o) => {
         const pl = withManagerBoost(o.player, activeManagerBoost());
         const dup = starterHasSameName(o.ownedId, i);
-        const pen = slotPenalty(pl, role, code);
         const fit = slotPositionFit(pl, code);
-        const effRating = Math.max(30, fit.rating - pen);
         const badge = dup
           ? '<small style="color:var(--muted)">Tarkibda bor</small>'
-          : (pen
-            ? `<small style="color:#ff8a75">${code}: ${effRating} (−${pen})</small>`
-            : (fit.familiarity !== 'primary'
+          : (fit.familiarity === 'primary'
+            ? `<small style="color:#a3e635">${code}: ${fit.rating}</small>`
+            : (fit.familiarity !== 'none'
               ? `<small style="color:${fit.familiarity === 'high' ? '#6be58a' : '#5eead4'}">${code}: ${fit.rating} ${fit.familiarity === 'high' ? '★' : '◐'}</small>`
-              : `<small style="color:#a3e635">${code}: ${fit.rating}</small>`));
+              : `<small style="color:var(--muted)">${code}: ${fit.rating}</small>`));
         return `
         <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}" style="${dup ? 'opacity:.45' : ''}">
           ${miniCard(pl)}${badge}
@@ -543,14 +540,14 @@ function benchQuickPlace(ownedId) {
   const layout = slotsFor(CLUB.formation);
   const codes = positionCodes(CLUB.formation);
   let bestIdx = -1;
-  let bestPen = 99;
+  let bestRank = -99;
   let bestRat = -1;
   layout.forEach((s, i) => {
     if (CLUB.slots[i]) return;
-    const pen = slotPenalty(player, s.role, codes[i]);
+    const rank = slotFitRank(player, s.role, codes[i]);
     const rat = slotMatchRating(player, s.role, codes[i]);
-    if (pen < bestPen || (pen === bestPen && rat > bestRat)) {
-      bestPen = pen;
+    if (rank > bestRank || (rank === bestRank && rat > bestRat)) {
+      bestRank = rank;
       bestRat = rat;
       bestIdx = i;
     }
