@@ -334,7 +334,7 @@ function openPlayerInfo(p) {
       <h3>${esc(p.name)}</h3>
     </div>
     <div class="pinfo-grid">
-      <div><small>Reyting</small><b>${p.boost ? `${p.baseRating ?? p.rating - p.boost}+${p.boost}` : p.rating}</b></div>
+      <div><small>Reyting</small><b>${p.boost ? `${p.baseRating ?? p.rating - p.boost}+${p.boost}` : p.rating}</b>${p.managerBoost ? `<small style="color:#6be58a">Murabbiy +${p.managerBoost} (maxdan oshadi)</small>` : ''}</div>
       <div><small>Maks. reyting</small><b>${p.maxRating ?? 120}</b></div>
       <div><small>Pozitsiya</small><b>${esc(p.position || '—')}</b></div>
       <div><small>Klub</small><b>${esc(p.club || '—')}</b></div>
@@ -485,22 +485,26 @@ async function renderRewards() {
             <small>${d.day}-kun</small>
             <b>${d.goldCoins ? `🥇${d.goldCoins}` : `🪙${d.coins}`}</b>
             ${d.trainers ? `<span>📍+${d.trainers}</span>` : d.goldCoins ? `<span>🪙${d.coins}</span>` : ''}
+            ${d.player ? `<span style="color:#6be58a;font-weight:700">⚽ ${esc(d.player.name.split(' ').slice(-1)[0])} (${d.player.rating})</span>` : ''}
           </div>`;
         }).join('')}
       </div>
-      <button class="btn full" data-action="claimDaily" ${daily.claimedToday ? 'disabled' : ''}>
-        ${daily.claimedToday ? '✅ Bugungi bonus olingan' : `🎁 ${daily.nextDay}-kun bonusini olish`}
+      <button class="btn full" data-action="claimDaily" ${daily.claimedToday || daily.enabled === false ? 'disabled' : ''}>
+        ${daily.enabled === false ? "⏸ Kunlik bonus vaqtincha o'chirilgan" : daily.claimedToday ? '✅ Bugungi bonus olingan' : `🎁 ${daily.nextDay}-kun bonusini olish`}
       </button>
     </div>
 
     <h3 class="section-title">📋 Kunlik topshiriqlar</h3>
-    <div class="list">
+    ${rw.questsEnabled === false
+      ? '<div class="empty">Kunlik topshiriqlar vaqtincha o\'chirilgan</div>'
+      : `<div class="list">
       ${quests.map((q) => {
         const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
         const rewTxt = [
           q.coins ? `🪙 ${q.coins}` : '',
           q.goldCoins ? `🥇 ${q.goldCoins}` : '',
           q.trainers ? `📍 ${q.trainers}` : '',
+          q.player ? `⚽ ${esc(q.player.name)} (${q.player.rating})` : '',
         ].filter(Boolean).join(' · ');
         return `<div class="rw-quest">
           <div class="rw-q-top">
@@ -516,11 +520,14 @@ async function renderRewards() {
           </div>
         </div>`;
       }).join('')}
-    </div>`);
+    </div>`}`);
 }
+
+let PACK_RETURN_MODE = 'packs';
 
 // Special pack: gold coin bilan ochiladigan barcha turlar (Icon, POTW, Selection)
 async function renderSpecial() {
+  PACK_RETURN_MODE = 'special';
   await refreshMe();
   const cats = ['icon', 'potw', 'selection'];
   const lists = await Promise.all(cats.map((c) => api(`/packs?category=${c}`)));
@@ -570,12 +577,13 @@ function packCard(p) {
       <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone ? 'disabled' : ''}>
         ${btnText}</button>
       ${can3 ? `<button class="btn small" data-action="open3" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 3x' : `${icon} ${(Number(p.price) * 3).toLocaleString('uz-UZ')} · 3x`}</button>` : ''}
-      ${can5 ? `<button class="btn small" data-action="open5" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}" title="5x ochishda kuchli o'yinchilar tushish ehtimoli +0.5% oshadi">${free ? '🎁 5x ⭐' : `${icon} ${(Number(p.price) * 5).toLocaleString('uz-UZ')} · 5x ⭐`}</button>` : ''}
+      ${can5 ? `<button class="btn small" data-action="open5" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 5x' : `${icon} ${(Number(p.price) * 5).toLocaleString('uz-UZ')} · 5x`}</button>` : ''}
     </div>
   </article>`;
 }
 
 async function renderPacks(section) {
+  PACK_RETURN_MODE = 'packs';
   // "icons" — bo'lim nomi (menyu kartasi); serverda pack turi "icon"
   const category = section === 'icons' ? 'icon' : section;
   await refreshMe();
@@ -593,11 +601,15 @@ async function renderPacks(section) {
 
 async function showPreview(packId) {
   const pack = await api(`/packs/${packId}`);
+  const show5 = !!pack.hasCustom5x;
   openSheet(`
     <h3>${esc(pack.name)}</h3>
-    <p class="muted">Har bir o'yinchi tushish ehtimoli bilan</p>
+    <p class="muted">Har bir o'yinchi tushish ehtimoli bilan${show5 ? ' (1x / 5x)' : ''}</p>
     <div class="preview-grid">
-      ${pack.players.map((p) => `<div class="mini ${p.owned ? 'owned-dim' : ''}">${miniCard(p)}<span class="chance">${p.owned ? '✓ Sizda bor · ' : ''}${p.chance}%</span></div>`).join('')}
+      ${pack.players.map((p) => {
+        const pct = show5 && p.chance5x != null ? `${p.chance}% · 5x: ${p.chance5x}%` : `${p.chance}%`;
+        return `<div class="mini ${p.owned ? 'owned-dim' : ''}">${miniCard(p)}<span class="chance">${p.owned ? '✓ Sizda bor · ' : ''}${pct}</span></div>`;
+      }).join('')}
     </div>`);
 }
 
@@ -611,6 +623,7 @@ async function startOpen(packId, count, unitPrice, useBonus) {
   closeSheet();
 
   let step = 'pack ma\'lumoti';
+  const prevClaimable = Number(state.me?.rewardsClaimable) || 0;
   try {
     const pack = await api(`/packs/${packId}`);
     step = 'ochish so\'rovi';
@@ -620,7 +633,11 @@ async function startOpen(packId, count, unitPrice, useBonus) {
     await playOpening(result.players, pack.players.length ? pack.players : result.players, { ...pack.flags, ...result.flags });
     state.me.coins = result.coins;
     state.me.goldCoins = result.goldCoins ?? state.me.goldCoins;
-    renderPacks(pack.category);
+    if (PACK_RETURN_MODE === 'special' && pack.category !== 'box') await renderSpecial();
+    else await renderPacks(pack.category);
+    if ((Number(state.me?.rewardsClaimable) || 0) > prevClaimable) {
+      toast('🎁 Yangi kunlik topshiriq bajarildi! Draw → Kunlik bonuslar dan oling');
+    }
   } catch (err) {
     ensureEl('fx').innerHTML = '';
     toast(`Ochishda xato (${step}): ${err.message}`);
@@ -935,6 +952,7 @@ function playOpening(players, pool, flags = {}) {
 let MARKET_POS = 'ALL';
 let MARKET_PAGE = 1;
 let MARKET_SORT = 'new';
+let MARKET_Q = '';
 const MARKET_POS_LIST = ['ALL', 'GK', 'CB', 'LCB', 'RCB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'AMF', 'LMF', 'RMF', 'LW', 'RW', 'LWF', 'RWF', 'SS', 'ST', 'CF']
 const MARKET_SORTS = [['new', 'Yangi'], ['price_asc', 'Narx ↑'], ['price_desc', 'Narx ↓'], ['rating_desc', 'Reyting ↓']];
 
@@ -942,6 +960,7 @@ async function renderMarketPlayers() {
   await refreshMe();
   const qs = new URLSearchParams({ page: MARKET_PAGE, sort: MARKET_SORT });
   if (MARKET_POS !== 'ALL') qs.set('position', MARKET_POS);
+  if (MARKET_Q.trim()) qs.set('q', MARKET_Q.trim());
   const data = await api(`/market?${qs}`); // server 20 tadan sahifalab, filtrlab beradi
   if (data.page > data.pages) { MARKET_PAGE = data.pages; return renderMarketPlayers(); }
   const items = data.items;
@@ -951,6 +970,11 @@ async function renderMarketPlayers() {
       ${balancePill()}
     </header>
     ${marketChips('players')}
+    <form class="friend-search" id="marketSearchForm">
+      <input id="marketSearchInput" placeholder="O'yinchi ismini qidiring…" value="${esc(MARKET_Q)}" maxlength="40" />
+      <button class="btn small" type="submit">🔎</button>
+      ${MARKET_Q ? '<button class="btn small" type="button" id="marketSearchClear">✕</button>' : ''}
+    </form>
     <div class="pos-filter">
       ${MARKET_POS_LIST.map((p) => `<button class="chip ${MARKET_POS === p ? 'on' : ''}" data-action="posFilter" data-id="${p}">${p === 'ALL' ? 'Hammasi' : p}</button>`).join('')}
     </div>
@@ -959,9 +983,11 @@ async function renderMarketPlayers() {
     </div>
     <div class="grid">
       ${items.map((l) => `
-        <div class="market-item">
+        <div class="market-item" style="${l.owned ? 'opacity:.65' : ''}">
           ${miniCard(l.player)}
-          <button class="btn small full" data-action="buy" data-id="${esc(l.id)}" data-price="${Number(l.price)}" data-currency="${esc(l.currency || 'coin')}">${CUR_ICON_OF(l.currency)} ${Number(l.price).toLocaleString('uz-UZ')}</button>
+          <button class="btn small full" data-action="buy" data-id="${esc(l.id)}" data-price="${Number(l.price)}" data-currency="${esc(l.currency || 'coin')}" ${l.owned ? 'disabled' : ''}>
+            ${l.owned ? '✓ Menda bor' : `${CUR_ICON_OF(l.currency)} ${Number(l.price).toLocaleString('uz-UZ')}`}
+          </button>
         </div>`).join('') || '<div class="empty" style="grid-column:1/-1">Hozircha sotuvda o\'yinchi yo\'q</div>'}
     </div>
     ${data.pages > 1 ? `<div class="pager">
@@ -969,6 +995,24 @@ async function renderMarketPlayers() {
       <span class="muted">${data.page} / ${data.pages}</span>
       <button class="btn small" data-action="marketPage" data-id="${data.page + 1}" ${data.page >= data.pages ? 'disabled' : ''}>›</button>
     </div>` : ''}`);
+
+  const sf = $('#marketSearchForm');
+  if (sf) {
+    sf.onsubmit = (ev) => {
+      ev.preventDefault();
+      MARKET_Q = ($('#marketSearchInput')?.value || '').trim();
+      MARKET_PAGE = 1;
+      renderMarketPlayers();
+    };
+  }
+  const clr = $('#marketSearchClear');
+  if (clr) {
+    clr.onclick = () => {
+      MARKET_Q = '';
+      MARKET_PAGE = 1;
+      renderMarketPlayers();
+    };
+  }
 }
 
 // Ikki marta bosishdan himoya: bitta xarid tugamaguncha yangisi yuborilmaydi
@@ -1071,12 +1115,18 @@ document.addEventListener('click', async (e) => {
       case 'rewards': return renderRewards();
       case 'claimDaily': {
         const r = await api('/rewards/daily/claim', { method: 'POST', key: newKey() });
-        toast(`+${r.reward?.label || 'Bonus'} olindi ✅`);
+        const extra = r.grantedPlayer
+          ? ` + ⚽ ${r.grantedPlayer.name} (${r.grantedPlayer.rating})`
+          : r.duplicateCoins ? ` + ${r.duplicateCoins} Coin (takroriy o'yinchi)` : '';
+        toast(`+${r.reward?.label || 'Bonus'}${extra} olindi ✅`);
         return renderRewards();
       }
       case 'claimQuest': {
-        await api(`/rewards/quests/${encodeURIComponent(id)}/claim`, { method: 'POST', key: newKey() });
-        toast('Topshiriq mukofoti olindi ✅');
+        const r = await api(`/rewards/quests/${encodeURIComponent(id)}/claim`, { method: 'POST', key: newKey() });
+        const extra = r.grantedPlayer
+          ? ` · ⚽ ${r.grantedPlayer.name} (${r.grantedPlayer.rating})`
+          : r.duplicateCoins ? ` · +${r.duplicateCoins} Coin` : '';
+        toast(`Topshiriq mukofoti olindi${extra} ✅`);
         return renderRewards();
       }
       case 'posTrainPick': return openPosTrainSheet(id);

@@ -192,31 +192,38 @@ function formationForm(f = {}) {
   }
 }
 
-/* ---------- Murabbiylar (uslub bonusi yo'q) ---------- */
+/* ---------- Murabbiylar (kanalga rasm + reyting bonusi) ---------- */
 async function secManagers() {
   const list = await api('/admin/managers');
   ADMIN.data.managers = list;
   adminBody().innerHTML = `
     <div class="toolbar"><button class="btn small" data-admin="managerNew">+ Yangi murabbiy</button></div>
-    <div class="list">${list.map((m) => rowCard(
-      m.name,
-      `reyting ${m.rating} · kuch ${m.power} · maxsus ${m.specialBonus}`,
-      `<button class="icon-btn sm" data-admin="managerEdit" data-id="${m._id}">✏️</button>
-       <button class="icon-btn sm" data-admin="managerDelete" data-id="${m._id}">🗑️</button>`,
-      !m.isActive)).join('') || '<div class="empty">Murabbiy yo\'q</div>'}</div>`;
+    <div class="list">${list.map((m) => `
+      <div class="row-card ${m.isActive ? '' : 'off'}">
+        ${m.imageUrl ? `<img class="flag-thumb" src="${val(m.imageUrl)}" alt="">` : '<span class="flag-thumb none">👔</span>'}
+        <div style="flex:1;min-width:0">
+          <b>${esc(m.name)}</b>
+          <small>Barcha o'yinchilarga +${m.specialBonus ?? 0} reyting · kuch ${m.power ?? 0}</small>
+        </div>
+        <div class="row-actions">
+          <button class="icon-btn sm" data-admin="managerEdit" data-id="${m._id}">✏️</button>
+          <button class="icon-btn sm" data-admin="managerDelete" data-id="${m._id}">🗑️</button>
+        </div>
+      </div>`).join('') || '<div class="empty">Murabbiy yo\'q</div>'}</div>`;
 }
 
 function managerForm(m = {}) {
+  const sb = Number(m.specialBonus) || 0;
   openSheet(`
     <h3>${m._id ? 'Murabbiyni tahrirlash' : 'Yangi murabbiy'}</h3>
     <form class="admin-form" data-admin-form="manager" data-id="${m._id || ''}">
-      ${field('name', 'Ismi', m.name)}
+      ${field('name', 'Murabbiy ismi', m.name)}
+      ${select('specialBonus', 'Game Plan bonusi (barcha o\'yinchilar reytingiga, maxdan ham oshadi)', [0, 1, 2, 3], sb)}
       <div class="row">
-        ${field('rating', 'Reyting', m.rating ?? 0, 'number')}
-        ${field('power', 'Umumiy kuch', m.power ?? 0, 'number')}
-        ${field('specialBonus', 'Maxsus bonus', m.specialBonus ?? 0, 'number')}
+        ${field('power', 'Umumiy kuch', m.power ?? 80, 'number')}
+        ${field('rating', 'Reyting', m.rating ?? 80, 'number')}
       </div>
-      ${imageField('imageUrl', 'Rasm', m.imageUrl)}
+      ${imageField('imageUrl', 'Rasmi (Telegram kanalga saqlanadi)', m.imageUrl)}
       ${check('isActive', 'Faol', m._id ? m.isActive : true)}
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);

@@ -30,7 +30,7 @@ function pickWeighted(pool) {
   return pool[pool.length - 1];
 }
 
-// Pack ichidagi o'yinchilar va ularning haqiqiy ehtimolligi (foizda)
+// Pack ichidagi o'yinchilar va ularning haqiqiy ehtimolligi (1x va 5x foizda)
 async function getPackPreview(pack, ownedSet = new Set()) {
   const ids = pack.entries.map((e) => e.player);
   const players = await Player.find({ _id: { $in: ids }, isActive: true }).lean();
@@ -40,14 +40,18 @@ async function getPackPreview(pack, ownedSet = new Set()) {
     .filter((e) => byId.has(String(e.player)))
     .map((e) => {
       const p = byId.get(String(e.player));
-      return { player: p, weight: e.weight ?? dropWeight(p) };
+      const w1 = e.weight ?? dropWeight(p);
+      const w5 = e.weight5x ?? w1;
+      return { player: p, weight: w1, weight5x: w5 };
     });
 
-  const total = items.reduce((s, i) => s + i.weight, 0) || 1;
+  const total1 = items.reduce((s, i) => s + i.weight, 0) || 1;
+  const total5 = items.reduce((s, i) => s + i.weight5x, 0) || 1;
   return items
     .map((i) => ({
       ...serializePlayer(i.player),
-      chance: Math.round((i.weight / total) * 10000) / 100,
+      chance: Math.round((i.weight / total1) * 10000) / 100,
+      chance5x: Math.round((i.weight5x / total5) * 10000) / 100,
       owned: ownedSet.has(String(i.player._id)), // foydalanuvchida allaqachon bor
     }))
     .sort((a, b) => b.rating - a.rating);
@@ -110,6 +114,7 @@ async function getPackDetails(packId, userId) {
     remainingOpens: pack.openLimit > 0 && userId
       ? Math.max(0, pack.openLimit - ((await countOpens(userId, [pack._id])).get(String(pack._id)) || 0))
       : null,
+    hasCustom5x: pack.entries.some((e) => e.weight5x != null),
     players,
     flags: await countryFlags(players.map((p) => p.country)),
   };
@@ -139,25 +144,8 @@ function priceFor(pack) {
   return pack.price;
 }
 
-// 5x ochishda packdagi <= 2.5% kam uchraydigan va yuqori reytingli o'yinchilar tushish ehtimoli har biriga ~+0.5% oshiriladi
-function applyFiveXBoost(pool, fullTotalWeight, topTierCutoff) {
-  const scale = fullTotalWeight > 100000 ? 1 : 100;
-  const addW = Math.max(1, Math.round(0.005 * fullTotalWeight * scale));
-  const hasRareTier = pool.some(
-    (x) => ((x.weight / fullTotalWeight) * 100) <= 2.5 && (Number(x.player?.rating) || 0) >= topTierCutoff
-  );
-  return pool.map((x) => {
-    const basePct = (x.weight / fullTotalWeight) * 100;
-    const isTop = (Number(x.player?.rating) || 0) >= topTierCutoff;
-    const isBoosted = hasRareTier ? (basePct <= 2.5 && isTop) : isTop;
-    return {
-      player: x.player,
-      weight: Math.max(1, Math.round(x.weight * scale) + (isBoosted ? addW : 0)),
-    };
-  });
-}
-
-// Foydalanuvchida allaqachon bor o'yinchilar tushmaydi; bitta ochishda takrorlanmaydi
+// Foydalanuvchida allaqachon bor o'yinchilar tushmaydi; bitta ochishda takrorlanmaydi.
+// 5x ochishda admin pack yaratishda kiritgan weight5x (agar berilgan bo'lsa) ishlatiladi.
 async function pickDrops(pack, userId, count, session) {
   const ids = pack.entries.map((e) => e.player);
   const players = await Player.find({ _id: { $in: ids }, isActive: true }).session(session);
@@ -166,24 +154,17 @@ async function pickDrops(pack, userId, count, session) {
   const owned = await OwnedPlayer.find({ owner: userId, player: { $in: ids } }).select('player').session(session).lean();
   const ownedIds = new Set(owned.map((o) => String(o.player)));
 
-  const allActive = pack.entries
-    .filter((e) => byId.has(String(e.player)))
+  const pool = pack.entries
+    .filter((e) => byId.has(String(e.player)) && !ownedIds.has(String(e.player)))
     .map((e) => {
       const player = byId.get(String(e.player));
-      return { player, weight: e.weight ?? dropWeight(player), owned: ownedIds.has(String(e.player)) };
+      const w1 = e.weight ?? dropWeight(player);
+      const w = count === 5 ? (e.weight5x ?? w1) : w1;
+      return { player, weight: w };
     });
-
-  let pool = allActive.filter((x) => !x.owned).map(({ player, weight }) => ({ player, weight }));
 
   if (!pool.length) throw new AppError(409, "Bu packdagi barcha o'yinchilar sizda allaqachon bor");
   if (pool.length < count) throw new AppError(409, `Bu packda ${count} ta yangi o'yinchi qolmagan`);
-
-  if (count === 5) {
-    const fullTotalWeight = allActive.reduce((s, x) => s + x.weight, 0) || 1;
-    const sortedRatings = allActive.map((x) => Number(x.player?.rating) || 0).sort((a, b) => a - b);
-    const topTierCutoff = Math.round((sortedRatings[0] + sortedRatings[sortedRatings.length - 1]) / 2);
-    pool = applyFiveXBoost(pool, fullTotalWeight, topTierCutoff);
-  }
 
   const picked = [];
   for (let i = 0; i < count; i++) {
@@ -274,4 +255,4 @@ async function openedView(ownedIds) {
   return { players, player: players[0] || null, flags };
 }
 
-module.exports = { dropWeight, applyFiveXBoost, listPacks, getPackDetails, getPackPreview, openPack, openedView, OPEN_COUNTS };
+module.exports = { dropWeight, listPacks, getPackDetails, getPackPreview, openPack, openedView, OPEN_COUNTS };

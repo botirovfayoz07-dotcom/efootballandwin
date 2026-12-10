@@ -43,4 +43,12 @@ router.post('/release', asyncHandler(async (req, res) => {
   }));
 }));
 
+router.post('/release-bulk', asyncHandler(async (req, res) => {
+  res.json(await rewardsService.releaseBulk({
+    userId: req.user._id,
+    maxRating: req.body?.maxRating,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
 module.exports = router;

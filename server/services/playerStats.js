@@ -23,10 +23,11 @@ const {
   familiarityFor,
 } = require('../utils/efhubEngine');
 
-// player: { position, rating, stats, height, weakFootAccuracy }, bonus: ratingBonus, penalty: pozitsiya jarimasi
-function effectiveStats(player, bonus = 0, penalty = 0) {
+// player: { position, rating, stats, height, weakFootAccuracy }, bonus: ratingBonus, penalty: pozitsiya jarimasi, managerBoost: murabbiy +1/+2/+3
+function effectiveStats(player, bonus = 0, penalty = 0, managerBoost = 0) {
   const base = player?.stats || {};
   const bNum = Number(bonus) || 0;
+  const mgr = Math.max(0, Number(managerBoost) || 0);
   const mDelta = moodDelta(player?.mood);
   const role = roleOf(player?.position);
   const keys = GROUP_STATS[role] || GROUP_STATS.MID;
@@ -79,22 +80,31 @@ function effectiveStats(player, bonus = 0, penalty = 0) {
     }
   }
 
+  // Murabbiy bonusi (+1/+2/+3): maksimal stat chegarasidan ham yuqoriga oshiradi
+  if (mgr > 0) {
+    for (const k of keys) {
+      const cur = Number.isFinite(out[k]) ? out[k] : fallbackRating;
+      out[k] = Math.max(STAT_MIN, cur + mgr);
+    }
+  }
+
   return out;
 }
 
-// Slot pozitsiyasi uchun o'yinchining haqiqiy reytingini hisoblaydi (asosiy, qo'shimcha yoki qolgan jarimali pozitsiya)
-function resolveSlotRating(player, targetPos, bonus = 0, penalty = 0) {
+// Slot pozitsiyasi uchun o'yinchining haqiqiy reytingini hisoblaydi (asosiy, qo'shimcha yoki qolgan jarimali pozitsiya + murabbiy bonusi)
+function resolveSlotRating(player, targetPos, bonus = 0, penalty = 0, managerBoost = 0) {
   const bNum = Number(bonus) || 0;
+  const mgr = Math.max(0, Number(managerBoost) || 0);
   const mDelta = moodDelta(player?.mood);
   const key = targetPos ? canon(targetPos) : canon(player?.position || 'CMF');
   const fam = targetPos ? familiarityFor(player, key) : 'primary';
   const posRatings = computePositionRatings(player, bNum);
   const posOvr = posRatings[key] ?? ((Number(player?.rating) || 70) + bNum);
   if (fam === 'primary' || fam === 'high' || fam === 'low') {
-    return Math.max(30, posOvr + mDelta);
+    return Math.max(30, posOvr + mDelta + mgr);
   }
   const pen = Math.max(0, Number(penalty) || 0);
-  return Math.max(30, posOvr + mDelta - pen);
+  return Math.max(30, posOvr + mDelta - pen + mgr);
 }
 
 module.exports = {

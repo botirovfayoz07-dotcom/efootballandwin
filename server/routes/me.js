@@ -11,14 +11,16 @@ const { serializeUser, serializePlayer, serializeClub } = require('../services/s
 const { getProfilePhoto } = require('../services/telegramService');
 const { LINEUP_SIZE, lineupIsValid } = require('../services/clubService');
 const { positionCodes } = require('../services/formationLayout');
-const { computeStatusSnapshot } = require('../services/rewardsService');
+const { computeStatusSnapshot, getConfig: getRewardsConfig } = require('../services/rewardsService');
+const { mediaUrl } = require('../services/mediaService');
 
 const router = express.Router();
 
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
-  const [ownedCount, invited] = await Promise.all([
+  const [ownedCount, invited, rwCfg] = await Promise.all([
     OwnedPlayer.countDocuments({ owner: req.user._id }),
     User.countDocuments({ referredBy: req.user._id }),
+    getRewardsConfig(),
   ]);
   // Bepul (admin bergan) packlar: kategoriya bo'yicha soni — Draw va bo'limlardagi qizil belgilar uchun
   const bonusRows = (req.user.bonusPacks || []).filter((b) => b.quantity > 0);
@@ -32,7 +34,7 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
     if (cat) bonusByCategory[cat] = (bonusByCategory[cat] || 0) + b.quantity;
   }
   const user = serializeUser(req.user);
-  const rw = computeStatusSnapshot(req.user);
+  const rw = computeStatusSnapshot(req.user, undefined, rwCfg);
   res.json({
     ...user,
     role: req.actorRole || user.role,
@@ -136,7 +138,7 @@ router.get('/users/:userId/game-plan', requireAuth, asyncHandler(async (req, res
   const mgr = user.manager && user.manager.name ? {
     id: String(user.manager._id),
     name: user.manager.name,
-    imageUrl: user.manager.imageUrl || '',
+    imageUrl: mediaUrl('manager', user.manager._id, user.manager.imageUrl),
     power: user.manager.power || 0,
     specialBonus: user.manager.specialBonus || 0,
   } : null;

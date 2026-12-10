@@ -76,6 +76,10 @@
           ].filter(Boolean).join(' + ')}</div>`
         : '';
 
+      const rematchHtml = !m.spectator && !m.tournamentMatch && m.mySide >= 0
+        ? `<button type="button" class="mm-btn" id="mmRematchBtn" style="margin-top:6px">🔁 Revanj taklif qilish</button>`
+        : '';
+
       container.innerHTML = `
         <div class="mm-sec-head">
           <span>📝 Match hisoboti</span>
@@ -92,6 +96,7 @@
             <div class="mm-sub-title">⚽ Gol urgan futbolchilar</div>
             <div class="mm-scorers">${scorersHtml}</div>
           </div>
+          ${rematchHtml}
         </div>`;
     },
   };

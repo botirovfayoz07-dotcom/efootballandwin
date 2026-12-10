@@ -47,6 +47,10 @@ router.post('/challenge', asyncHandler(async (req, res) => {
   res.json(await miniMatch.createChallenge({ homeUserId: req.user._id, awayUserId: req.body?.opponentId }));
 }));
 
+router.post('/:id/rematch', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.createRematch(req.params.id, req.user._id));
+}));
+
 router.post('/:id/accept', asyncHandler(async (req, res) => {
   res.json(await miniMatch.acceptChallenge(req.params.id, req.user._id));
 }));

@@ -174,6 +174,27 @@ function positionCodes(formation, customSlots = null) {
   return codes;
 }
 
+function activeManagerBoost() {
+  if (typeof CLUB === 'undefined' || !CLUB?.data?.manager) return 0;
+  const mgr = (CLUB.options?.managers || []).find((m) => m.id === CLUB.data.manager);
+  return Math.max(0, Number(mgr?.specialBonus) || 0);
+}
+
+function withManagerBoost(player, mgrBoost = 0) {
+  const b = Math.max(0, Number(mgrBoost) || 0);
+  if (!player || !b) return player;
+  const nextRatings = player.positionRatings && typeof player.positionRatings === 'object'
+    ? Object.fromEntries(Object.entries(player.positionRatings).map(([k, v]) => [k, (Number(v) || 70) + b]))
+    : player.positionRatings;
+  return {
+    ...player,
+    rating: (Number(player.rating) || 70) + b,
+    boost: (Number(player.boost) || 0) + b,
+    managerBoost: b,
+    positionRatings: nextRatings,
+  };
+}
+
 function slotHtml(s, i, o) {
   const style = `left:${s.x}%;top:${s.y}%`;
   const code = positionCodes(CLUB.formation)[i] || ROLE_LABEL[s.role];
@@ -181,9 +202,10 @@ function slotHtml(s, i, o) {
     return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
       <span class="slot-empty">+</span><span class="slot-role">${code}</span></button>`;
   }
-  const last = esc(o.player.name.split(' ').slice(-1)[0]);
-  const pen = slotPenalty(o.player, s.role, code);
-  const fit = slotPositionFit(o.player, code);
+  const pl = withManagerBoost(o.player, activeManagerBoost());
+  const last = esc(pl.name.split(' ').slice(-1)[0]);
+  const pen = slotPenalty(pl, s.role, code);
+  const fit = slotPositionFit(pl, code);
   const effRating = Math.max(30, fit.rating - pen);
   const bg = pen >= 10 ? '#b91c1c' : pen >= 5 ? '#d97706' : '#e0533d';
   let oop = '';
@@ -195,7 +217,7 @@ function slotHtml(s, i, o) {
     oop = `<span class="oop-badge" title="${code} qo'shimcha pozitsiyasi (${fLbl}): reyting ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:${fbg};color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
   }
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
-    ${miniCard({ ...o.player, _ownedId: o.ownedId, _inLineup: true })}${oop}<span class="slot-role">${last}</span></button>`;
+    ${miniCard({ ...pl, _ownedId: o.ownedId, _inLineup: true })}${oop}<span class="slot-role">${last}</span></button>`;
 }
 
 // Saqlash shartlari: kamida MIN_LINEUP (6) ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
@@ -222,18 +244,19 @@ function starterHasSameName(ownedId, excludeSlot = -1) {
 function calcTeamStrength(slots, byId, formation, manager = null) {
   const layout = slotsFor(formation);
   const codes = positionCodes(formation);
+  const mgrBoost = Math.max(0, Number(manager?.specialBonus) || 0);
   let sum = 0;
   let count = 0;
   slots.forEach((id, i) => {
     const o = id && byId[id];
     if (!o) return;
-    sum += slotMatchRating(o.player, layout[i].role, codes[i]);
+    sum += slotMatchRating(withManagerBoost(o.player, mgrBoost), layout[i].role, codes[i]);
     count += 1;
   });
   const avgOvr = count ? Math.round(sum / count) : 0;
-  const mgrBoost = manager ? Math.round((Number(manager.power) || 0) * 4 + (Number(manager.specialBonus) || 0) * 15) : 0;
-  const teamPower = count ? Math.round(sum * 3.1 + mgrBoost) : 0;
-  return { count, avgOvr, teamPower };
+  const mgrPow = manager ? Math.round((Number(manager.power) || 0) * 4) : 0;
+  const teamPower = count ? Math.round(sum * 3.1 + mgrPow) : 0;
+  return { count, avgOvr, teamPower, mgrBoost };
 }
 
 function buildBestLineup(players, formation) {
@@ -293,9 +316,10 @@ function filteredBenchItems(bench) {
 
 function renderBenchGridHtml(bench, starterNames) {
   const list = filteredBenchItems(bench);
+  const mgrBoost = activeManagerBoost();
   return list.map((o) => {
     const dup = starterNames.has(playerNameKey(o.player.name));
-    const cardData = { ...o.player, _ownedId: o.ownedId, _inLineup: false };
+    const cardData = { ...withManagerBoost(o.player, mgrBoost), _ownedId: o.ownedId, _inLineup: false };
     return `<div class="pick ${dup ? 'dup-off' : ''}" data-club="bench" data-id="${o.ownedId}" style="${dup ? 'opacity:.5' : ''}">
       ${miniCard(cardData)}${dup ? '<small style="color:var(--muted)">Tarkibda bor</small>' : ''}
     </div>`;
@@ -310,6 +334,8 @@ function paintClub() {
     slots.filter(Boolean).map((id) => playerNameKey(byId[id]?.player?.name)).filter(Boolean)
   );
   const bench = data.players.filter((o) => !used.has(o.ownedId));
+  const lowBench = bench.filter((o) => (Number(o.player?.rating) || 70) < 80);
+  const lowBenchCoins = lowBench.reduce((s, o) => s + (typeof estimateReleaseCoins === 'function' ? estimateReleaseCoins(o.player) : 400), 0);
   const st = lineupStatus();
   const activeMgr = (options.managers || []).find((m) => m.id === data.manager) || null;
   const str = calcTeamStrength(slots, byId, formation, activeMgr);
@@ -347,7 +373,7 @@ function paintClub() {
         <div>
           <small class="muted">Murabbiy</small>
           <b>${esc(activeMgr ? activeMgr.name : 'Tanlanmagan')}</b>
-          ${activeMgr ? `<small class="muted"> · Kuch ${activeMgr.power}${activeMgr.specialBonus ? ` · +${activeMgr.specialBonus}` : ''}</small>` : ''}
+          ${activeMgr ? `<small class="muted">${activeMgr.specialBonus ? `⭐ Barcha o'yinchilar +${activeMgr.specialBonus} · ` : ''}Kuch ${activeMgr.power || 0}</small>` : ''}
         </div>
       </div>
       <button class="btn small" type="button" data-club="mgrPick">Tanlash</button>
@@ -370,6 +396,7 @@ function paintClub() {
     </div>
 
     <h3 class="section-title">Zaxira (${bench.length}) — bosib o'ringa qo'ying</h3>
+    ${lowBench.length ? `<div style="margin-bottom:8px"><button class="btn small danger full" type="button" data-club="releaseBulk">💸 80 dan past zaxirani chiqarish (${lowBench.length} ta · +${lowBenchCoins.toLocaleString('uz-UZ')} 🪙)</button></div>` : ''}
     <div class="gp-bench-tools">
       <div class="chips">
         ${[['ALL', 'Hammasi'], ['GK', 'GK'], ['DEF', 'DEF'], ['MID', 'MID'], ['FWD', 'FWD']].map(([k, l]) =>
@@ -477,9 +504,10 @@ function openSlotSheet(i) {
     <div class="muted" style="margin-bottom:8px;font-size:12px">Mos / qo'shimcha: eFHUB reytingi (jarimasiz) | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
     <div class="grid">
       ${bench.map((o) => {
+        const pl = withManagerBoost(o.player, activeManagerBoost());
         const dup = starterHasSameName(o.ownedId, i);
-        const pen = slotPenalty(o.player, role, code);
-        const fit = slotPositionFit(o.player, code);
+        const pen = slotPenalty(pl, role, code);
+        const fit = slotPositionFit(pl, code);
         const effRating = Math.max(30, fit.rating - pen);
         const badge = dup
           ? '<small style="color:var(--muted)">Tarkibda bor</small>'
@@ -490,7 +518,7 @@ function openSlotSheet(i) {
               : `<small style="color:#a3e635">${code}: ${fit.rating}</small>`));
         return `
         <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}" style="${dup ? 'opacity:.45' : ''}">
-          ${miniCard(o.player)}${badge}
+          ${miniCard(pl)}${badge}
         </div>`;
       }).join('') || '<div class="muted">Zaxirada o\'yinchi yo\'q</div>'}
     </div>`);
@@ -584,6 +612,19 @@ async function chooseManager(managerId) {
   toast(managerId ? 'Murabbiy tanlandi ✅' : 'Murabbiy olib tashlandi');
 }
 
+async function releaseBulkLow() {
+  const used = new Set(CLUB.slots.filter(Boolean));
+  const low = CLUB.data.players.filter((o) => !used.has(o.ownedId) && (Number(o.player?.rating) || 70) < 80);
+  if (!low.length) return toast("Zaxirada 80 dan past o'yinchi yo'q");
+  const est = low.reduce((s, o) => s + (typeof estimateReleaseCoins === 'function' ? estimateReleaseCoins(o.player) : 400), 0);
+  const ok = await confirmDialog(`Zaxiradagi 80 dan past barcha ${low.length} ta o'yinchini chiqarib +${est.toLocaleString('uz-UZ')} coin olasizmi?`);
+  if (!ok) return;
+  const r = await api('/rewards/release-bulk', { method: 'POST', body: { maxRating: 79 }, key: newKey() });
+  if (state.me) state.me.coins = r.coins;
+  toast(`${r.releasedCount} ta o'yinchi chiqarildi · +${Number(r.earnedCoins).toLocaleString('uz-UZ')} coin ✅`);
+  await renderClub();
+}
+
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-club]');
   if (!el || !CLUB) return;
@@ -600,6 +641,7 @@ document.addEventListener('click', async (e) => {
       case 'mgrSet': return await chooseManager(id);
       case 'benchFilter': CLUB_UI.role = id; paintClub(); return;
       case 'benchSort': CLUB_UI.sort = id; paintClub(); return;
+      case 'releaseBulk': return await releaseBulkLow();
     }
   } catch (err) {
     toast(err.message);

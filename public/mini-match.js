@@ -413,6 +413,14 @@ function patchMatchState(m) {
 
   if (m.status === 'finished') {
     mmStopTimers();
+    if (prevStatus === 'live' && typeof refreshMe === 'function') {
+      const prevRw = Number(state.me?.rewardsClaimable) || 0;
+      refreshMe().then((me) => {
+        if ((Number(me?.rewardsClaimable) || 0) > prevRw) {
+          toast('🎁 Yangi kunlik topshiriq bajarildi! Draw → Kunlik bonuslar dan oling');
+        }
+      }).catch(() => {});
+    }
   }
 }
 
@@ -631,6 +639,20 @@ document.addEventListener('click', async (e) => {
       patchMatchState(m);
       toast('Taktika yangilandi ✅');
     } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
+
+  const rematchBtn = e.target.closest('#mmRematchBtn');
+  if (rematchBtn && MM.id) {
+    rematchBtn.disabled = true;
+    try {
+      const next = await api(`/mini-match/${MM.id}/rematch`, { method: 'POST', key: newKey() });
+      toast(next.status === 'live' ? 'Revanj boshlandi! ⚽' : 'Revanj taklifi yuborildi 🔁');
+      await openMiniMatch(next.id);
+    } catch (err) {
+      rematchBtn.disabled = false;
       toast(err.message);
     }
   }

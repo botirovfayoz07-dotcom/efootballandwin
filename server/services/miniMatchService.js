@@ -4,6 +4,7 @@ const MiniQueue = require('../models/MiniMatchQueue');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const Formation = require('../models/Formation');
+const Manager = require('../models/Manager');
 const Friendship = require('../models/Friendship');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
@@ -138,7 +139,7 @@ async function areFriends(a, b) {
 
 // Jamoa tarkibi: boshlang'ich (lineup, slot tartibida) + zaxira (qolgan o'yinchilar)
 async function buildSide(userId, minLineup = LINEUP_SIZE) {
-  const user = await User.findById(userId).select('lineup formation club isBot').lean();
+  const user = await User.findById(userId).select('lineup formation club isBot manager').lean();
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
   const lineup = [...(user.lineup || [])].sort((a, b) => a.slot - b.slot);
   const effectiveMin = user.isBot ? Math.min(minLineup, MIN_LINEUP) : minLineup;
@@ -147,13 +148,19 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
   }
   const formation = user.formation || '4-3-3';
   const lineupIds = lineup.map((e) => e.owned);
-  const [starterDocs, rawBenchDocs, formationDoc] = await Promise.all([
+  const [starterDocs, rawBenchDocs, formationDoc, mgrDoc] = await Promise.all([
     OwnedPlayer.find({ _id: { $in: lineupIds }, owner: userId }).populate('player').lean(),
     OwnedPlayer.find({ owner: userId, _id: { $nin: lineupIds } }).sort({ createdAt: -1 }).limit(BENCH_SIZE * 3).populate('player').lean(),
     typeof Formation?.findOne === 'function'
       ? Formation.findOne({ key: formation }).select('slots').lean()
       : Promise.resolve(null),
+    user.manager && typeof Manager?.findById === 'function'
+      ? Manager.findById(user.manager).select('specialBonus isActive').lean()
+      : Promise.resolve(null),
   ]);
+  const mgrBoost = mgrDoc && mgrDoc.isActive !== false
+    ? Math.max(0, Math.min(10, Number(mgrDoc.specialBonus) || 0))
+    : 0;
   const customSlots = Array.isArray(formationDoc?.slots) && formationDoc.slots.length === LINEUP_SIZE ? formationDoc.slots : null;
   const byId = new Map(starterDocs.filter((o) => o.player).map((o) => [String(o._id), o]));
   const slotCodes = positionCodes(formation, customSlots);
@@ -162,8 +169,8 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
     const pl = mergePlayerExtraPositions(o.player, o.extraPositions);
     const slotCode = slot !== null ? (slotCodes[slot] || pl?.position || 'CMF') : (pl?.position || 'CMF');
     const pen = slot !== null ? positionPenalty(pl?.position || 'CM', formation, slot, customSlots, pl?.additionalPositions) : 0;
-    const effRating = resolveSlotRating(pl, slotCode, bonus, pen);
-    const stats = effectiveStats(pl, bonus, pen);
+    const effRating = resolveSlotRating(pl, slotCode, bonus, pen, mgrBoost);
+    const stats = effectiveStats(pl, bonus, pen, mgrBoost);
     return {
       id: String(o._id),
       catalogPlayerId: pl?._id ? String(pl._id) : '',
@@ -622,6 +629,35 @@ async function createChallenge({ homeUserId, awayUserId }) {
   notifyUser(awayUserId, `⚽ <b>${esc(from)}</b> sizni Online Matchga taklif qildi. Qabul qilish uchun ilovani oching.`, matchButton(String(doc._id)));
   notifyUsers([awayUserId], 'mm:challenge', { matchId: String(doc._id), from: String(homeUserId) });
   return view(doc.toObject(), homeUserId);
+}
+
+// Tugagan Online Match raqibiga qayta o'ynash (Revanj) taklif qilish (bot bo'lsa darhol boshlanadi)
+async function createRematch(matchId, userId) {
+  const prev = await MiniMatch.findById(matchId).lean();
+  if (!prev) throw new AppError(404, "O'yin topilmadi");
+  const side = sideOf(prev, userId);
+  if (side < 0) throw new AppError(403, "Bu o'yin sizniki emas");
+  if (prev.status !== 'finished') throw new AppError(400, "Faqat tugagan o'yin uchun revanj mumkin");
+  const opponentId = side === 0 ? prev.awayUser : prev.homeUser;
+  if (String(opponentId) === String(userId)) throw new AppError(400, "O'zingiz bilan o'ynab bo'lmaydi");
+
+  const opp = await User.findById(opponentId).select('isBot').lean();
+  const doc = await MiniMatch.create({
+    homeUser: userId,
+    awayUser: opponentId,
+    status: 'invited',
+    isRanked: !!prev.isRanked,
+  });
+
+  if (opp?.isBot) {
+    const newId = await beginMatch(doc.toObject());
+    return getMatch(newId, userId);
+  }
+
+  const from = await nameOf(userId);
+  notifyUser(opponentId, `🔁 <b>${esc(from)}</b> sizga revanj (qayta o'yin) taklif qildi!`, matchButton(String(doc._id)));
+  notifyUsers([opponentId], 'mm:challenge', { matchId: String(doc._id), from: String(userId) });
+  return view(doc.toObject(), userId);
 }
 
 // Matchni shu paytdagi tarkib va joriy admin sozlamasi bilan boshlash
@@ -1189,6 +1225,7 @@ module.exports = {
   getSettings,
   saveSettings,
   createChallenge,
+  createRematch,
   acceptChallenge,
   declineChallenge,
   pendingChallenges,

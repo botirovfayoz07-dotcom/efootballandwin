@@ -7,7 +7,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get('/', asyncHandler(async (req, res) => {
-  res.json(await marketService.listActive(req.query));
+  res.json(await marketService.listActive(req.query, req.user._id));
 }));
 
 router.post('/:listingId/buy', asyncHandler(async (req, res) => {

@@ -38,10 +38,13 @@
 .search { display: flex; gap: 8px; margin-bottom: 12px; }
 .search input { flex: 1; min-width: 0; background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
 
+.pl-head { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 8px; font-size: 11px; color: var(--muted); font-weight: 700; }
 .pl-list { display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow-y: auto; padding-right: 4px; }
 .pl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(0,0,0,.25); border-radius: 10px; padding: 6px 8px; }
-.pl-row .check { font-size: 13px; }
-.pl-row input.w { width: 80px; background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px; font-size: 13px; }
+.pl-row .check { font-size: 13px; min-width: 0; }
+.pl-weights { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
+.pl-weights small { width: 56px; text-align: center; }
+.pl-row input.w { width: 56px; background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 4px; font-size: 12px; text-align: center; }
 
 .danger-zone { background: rgba(255,80,80,.08); border: 1px solid rgba(255,107,107,.4); border-radius: 16px; padding: 16px; }
 .danger-zone p { margin: 6px 0 12px; }

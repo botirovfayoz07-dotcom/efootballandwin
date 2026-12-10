@@ -1,6 +1,7 @@
 const Formation = require('../models/Formation');
 const Manager = require('../models/Manager');
 const { positionCodes } = require('./formationLayout');
+const { mediaUrl } = require('./mediaService');
 
 // Birinchi ishga tushirishda standart taktikalar (admin keyin o'zgartiradi)
 const DEFAULT_FORMATIONS = [
@@ -23,7 +24,7 @@ async function ensureDefaults() {
 async function listOptions() {
   const [formations, managers] = await Promise.all([
     Formation.find({ isActive: true }).sort({ key: 1 }).lean(),
-    Manager.find({ isActive: true }).sort({ power: -1 }).lean(),
+    Manager.find({ isActive: true }).sort({ specialBonus: -1, power: -1 }).lean(),
   ]);
 
   return {
@@ -37,7 +38,7 @@ async function listOptions() {
     managers: managers.map((m) => ({
       id: String(m._id),
       name: m.name,
-      imageUrl: m.imageUrl,
+      imageUrl: mediaUrl('manager', m._id, m.imageUrl),
       rating: m.rating,
       power: m.power,
       specialBonus: m.specialBonus,

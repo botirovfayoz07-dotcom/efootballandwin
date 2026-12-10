@@ -41,6 +41,7 @@ const playerSchema = new Schema(
   { timestamps: true }
 );
 
+playerSchema.statics = playerSchema.statics || {};
 playerSchema.statics.POSITIONS = POSITIONS;
 playerSchema.statics.MOODS = MOODS;
 

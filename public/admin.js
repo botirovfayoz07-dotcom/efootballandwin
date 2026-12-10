@@ -73,7 +73,7 @@ const ADMIN_GROUPS = [
   ['Turnirlar', ['tournaments']],
   ['Switch Klub', ['botClubs']],
   ['Kayfiyat', ['moods']],
-  ['Bonuslar', ['referral', 'general', 'hozir']],
+  ['Bonuslar', ['referral', 'general', 'hozir', 'dailyBonus']],
   ['Audit log', ['logs']],
 ];
 
@@ -216,7 +216,7 @@ const PACK_MIN_PLAYERS = 6;
 const PACK_MAX_PLAYERS = 150;
 
 function packForm(pack = {}) {
-  const current = new Map((pack.entries || []).map((e) => [e.playerId, e.weight]));
+  const current = new Map((pack.entries || []).map((e) => [e.playerId, e]));
   const players = (ADMIN.data.players || []).filter((p) => p.isActive);
   openSheet(`
     <h3>${pack.id ? 'Packni tahrirlash' : 'Yangi pack'}</h3>
@@ -230,22 +230,47 @@ function packForm(pack = {}) {
       <p class="muted">Valyuta: standart (box) packlar — 🪙 coin, qolgan turlar — 🥇 oltin coin (avtomatik). Ochish narxlari shu valyutada.</p>
       ${textArea('description', 'Tavsif', pack.description)}
       ${check('isActive', `Faol (faol packda ${PACK_MIN_PLAYERS}–${PACK_MAX_PLAYERS} o'yinchi bo'lishi kerak)`, pack.id ? pack.isActive : true)}
-      <h4>O'yinchilar (tanlangan: <span id="packSelCount">${current.size}</span> / ${PACK_MAX_PLAYERS}) — ehtimolni qo'lda berish ixtiyoriy</h4>
+      <h4>O'yinchilar (tanlangan: <span id="packSelCount">${current.size}</span> / ${PACK_MAX_PLAYERS}) — 1x va 5x vazni ixtiyoriy</h4>
+      <div class="search" style="margin-bottom:6px">
+        <input id="packPlayerSearch" type="search" placeholder="O'yinchi ismi, kodi yoki pozitsiya…">
+      </div>
+      ${check('packSelectedOnly', 'Faqat tanlanganlarni ko\'rsatish', false)}
+      <div class="pl-head"><span>O'yinchi</span><div class="pl-weights"><small>1x/3x</small><small>5x</small></div></div>
       <div class="pl-list">
-        ${players.map((p) => `
-          <div class="pl-row">
-            <label class="check"><input type="checkbox" name="pl" value="${p.id}" ${current.has(p.id) ? 'checked' : ''}> #${p.code} ${esc(p.name)} · ${p.rating}</label>
-            <input class="w" type="number" min="1" name="w_${p.id}" placeholder="auto" value="${current.get(p.id) ?? ''}">
-          </div>`).join('')}
+        ${players.map((p) => {
+          const entry = current.get(p.id);
+          const hay = `${p.code} ${p.name} ${p.position} ${p.rating}`.toLowerCase();
+          return `<div class="pl-row" data-hay="${esc(hay)}">
+            <label class="check"><input type="checkbox" name="pl" value="${p.id}" ${entry ? 'checked' : ''}> #${p.code} ${esc(p.name)} · ${esc(p.position)} · ${p.rating}</label>
+            <div class="pl-weights">
+              <input class="w" type="number" min="1" name="w_${p.id}" placeholder="1x" title="1x va 3x ochish vazni" value="${entry?.weight ?? ''}">
+              <input class="w" type="number" min="1" name="w5_${p.id}" placeholder="5x" title="5x ochish vazni (bo'sh = 1x bilan bir xil)" value="${entry?.weight5x ?? ''}">
+            </div>
+          </div>`;
+        }).join('')}
       </div>
       <button class="btn full" type="submit">Saqlash</button>
     </form>`);
   const sheet = document.getElementById('sheet');
-  sheet?.querySelector('form')?.addEventListener('change', (e) => {
+  const formEl = sheet?.querySelector('form');
+  const applyPackFilter = () => {
+    const q = String(document.getElementById('packPlayerSearch')?.value || '').trim().toLowerCase();
+    const onlySel = !!formEl?.querySelector('input[name="packSelectedOnly"]')?.checked;
+    formEl?.querySelectorAll('.pl-row').forEach((row) => {
+      const checked = !!row.querySelector('input[name="pl"]')?.checked;
+      const hay = row.dataset.hay || '';
+      const show = (!onlySel || checked) && (!q || hay.includes(q));
+      row.style.display = show ? '' : 'none';
+    });
+  };
+  document.getElementById('packPlayerSearch')?.addEventListener('input', applyPackFilter);
+  formEl?.addEventListener('change', (e) => {
+    if (e.target.name === 'packSelectedOnly') return applyPackFilter();
     if (e.target.name !== 'pl') return;
     const cnt = sheet.querySelectorAll('input[name="pl"]:checked').length;
     const el = document.getElementById('packSelCount');
     if (el) el.textContent = String(cnt);
+    if (formEl.querySelector('input[name="packSelectedOnly"]')?.checked) applyPackFilter();
   });
 }
 
@@ -574,6 +599,7 @@ const FORMS = {
     const entries = [...form.querySelectorAll('input[name="pl"]:checked')].map((cb) => ({
       playerId: cb.value,
       weight: f[`w_${cb.value}`] ?? null,
+      weight5x: f[`w5_${cb.value}`] ?? null,
     }));
     if (f.isActive && (entries.length < PACK_MIN_PLAYERS || entries.length > PACK_MAX_PLAYERS)) {
       return toast(`Faol packda ${PACK_MIN_PLAYERS}–${PACK_MAX_PLAYERS} o'yinchi bo'lishi kerak`);

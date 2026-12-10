@@ -26,7 +26,7 @@ const num = (v) => (v === undefined || v === '' || v === null ? null : Number(v)
  * avval status/narx/valyuta bo'yicha indeks, keyin o'yinchi bilan birlashtirib reyting/pozitsiya/nom filtri.
  * query: { page, position, currency, minPrice, maxPrice, minRating, maxRating, q, sort }
  */
-async function listActive(query = {}) {
+async function listActive(query = {}, userId = null) {
   const page = Math.max(1, Math.floor(Number(query.page)) || 1);
   const sort = SORTS[query.sort] || SORTS.new;
 
@@ -71,6 +71,12 @@ async function listActive(query = {}) {
   ]);
 
   const total = res.total[0]?.n || 0;
+  let ownedSet = new Set();
+  if (userId && res.items.length && typeof OwnedPlayer?.find === 'function') {
+    const pids = res.items.map((l) => l.player?._id).filter(Boolean);
+    const ownedRows = await OwnedPlayer.find({ owner: userId, player: { $in: pids } }).select('player').lean();
+    ownedSet = new Set(ownedRows.map((o) => String(o.player)));
+  }
   return {
     page,
     pageSize: PAGE_SIZE,
@@ -80,6 +86,7 @@ async function listActive(query = {}) {
       id: String(l._id),
       price: l.price,
       currency: l.currency || 'coin',
+      owned: ownedSet.has(String(l.player?._id)),
       player: serializePlayer(l.player),
     })),
   };

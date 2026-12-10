@@ -234,12 +234,16 @@ router.delete('/players/:id', asyncHandler(async (req, res) => {
 /* ----- Packlar ----- */
 router.get('/packs', asyncHandler(async (req, res) => {
   const packs = await Pack.find().sort({ createdAt: -1 }).lean();
-  res.json(packs.map((p) => ({ ...p, id: String(p._id), entries: p.entries.map((e) => ({ playerId: String(e.player), weight: e.weight })) })));
+  res.json(packs.map((p) => ({
+    ...p,
+    id: String(p._id),
+    entries: p.entries.map((e) => ({ playerId: String(e.player), weight: e.weight, weight5x: e.weight5x ?? null })),
+  })));
 }));
 
 function normalizeEntries(entries) {
   if (!Array.isArray(entries)) return [];
-  return entries.map((e) => ({ player: e.playerId, weight: e.weight ?? null }));
+  return entries.map((e) => ({ player: e.playerId, weight: e.weight ?? null, weight5x: e.weight5x ?? null }));
 }
 
 router.post('/packs', asyncHandler(async (req, res) => {

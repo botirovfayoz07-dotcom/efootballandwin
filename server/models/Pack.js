@@ -18,7 +18,8 @@ const packSchema = new Schema(
         {
           _id: false,
           player: { type: Schema.Types.ObjectId, ref: 'Player', required: true },
-          weight: { type: Number, min: 1, default: null }, // null = server hisoblaydi
+          weight: { type: Number, min: 1, default: null }, // 1x/3x vazni (null = server hisoblaydi)
+          weight5x: { type: Number, min: 1, default: null }, // 5x vazni (null = weight / server hisoblaydi)
         },
       ],
       default: [],

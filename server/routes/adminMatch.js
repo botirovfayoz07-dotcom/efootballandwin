@@ -6,6 +6,9 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { AppError } = require('../errors');
 const { positionCodes, validateFormationSlots } = require('../services/formationLayout');
+const { isMediaUrl, mediaUrl } = require('../services/mediaService');
+const { saveImage } = require('../services/photoStore');
+const tgPhotos = require('../services/tgPhotoStore');
 
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
@@ -69,29 +72,60 @@ router.delete('/formations/:id', asyncHandler(async (req, res) => {
 }));
 
 /* ----- Murabbiylar (Manager) ----- */
+const MANAGER_FIELDS = ['name', 'imageUrl', 'rating', 'power', 'specialBonus', 'isActive'];
+
+const serializeAdminManager = (m) => ({
+  ...m,
+  id: String(m._id),
+  imageUrl: mediaUrl('manager', m._id, m.imageUrl),
+});
+
+async function managerBody(body) {
+  const b = { ...(body || {}) };
+  if (b.specialBonus !== undefined) {
+    const sb = Math.floor(Number(b.specialBonus) || 0);
+    if (sb < 0 || sb > 10) throw new AppError(400, "Murabbiy bonusi 0 dan 10 gacha bo'lsin");
+    b.specialBonus = sb;
+  }
+  if (b.imageUrl !== undefined) {
+    const raw = String(b.imageUrl || '').trim();
+    if (isMediaUrl(raw)) delete b.imageUrl; // mavjud havola o'zgarmagan
+    else if (!raw) b.imageUrl = '';
+    else if (tgPhotos.isTgRef(raw)) b.imageUrl = raw;
+    else if (tgPhotos.isEnabled() && /^data:image\//.test(raw)) b.imageUrl = await tgPhotos.uploadToChannel(raw);
+    else b.imageUrl = saveImage('manager', raw);
+  }
+  return b;
+}
+
 router.get('/managers', asyncHandler(async (req, res) => {
-  res.json(await Manager.find().sort({ power: -1 }).lean());
+  const list = await Manager.find().sort({ specialBonus: -1, power: -1 }).lean();
+  res.json(list.map(serializeAdminManager));
 }));
 
 router.post('/managers', asyncHandler(async (req, res) => {
-  const m = await Manager.create({
-    ...pick(req.body, ['name', 'imageUrl', 'rating', 'power', 'specialBonus', 'isActive']),
-  });
-  res.status(201).json(m);
+  const body = await managerBody(req.body);
+  const m = await Manager.create(pick(body, MANAGER_FIELDS));
+  res.status(201).json(serializeAdminManager(m.toObject()));
 }));
 
 router.put('/managers/:id', asyncHandler(async (req, res) => {
   const m = await Manager.findById(req.params.id);
   if (!m) throw new AppError(404, 'Murabbiy topilmadi');
-  Object.assign(m, pick(req.body, ['name', 'imageUrl', 'rating', 'power', 'specialBonus', 'isActive']));
+  const oldImg = m.imageUrl;
+  const body = await managerBody(req.body);
+  Object.assign(m, pick(body, MANAGER_FIELDS));
   await m.save();
-  res.json(m);
+  if (oldImg && oldImg !== m.imageUrl) await tgPhotos.deleteFromChannel(oldImg);
+  res.json(serializeAdminManager(m.toObject()));
 }));
 
 router.delete('/managers/:id', asyncHandler(async (req, res) => {
   const id = req.params.id;
+  const old = await Manager.findById(id).select('imageUrl').lean();
   await Manager.findByIdAndDelete(id);
   await User.updateMany({ manager: id }, { $set: { manager: null } });
+  if (old?.imageUrl) await tgPhotos.deleteFromChannel(old.imageUrl);
   res.json({ deleted: true });
 }));
 

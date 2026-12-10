@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Player = require('../models/Player');
 const Country = require('../models/Country');
+const Manager = require('../models/Manager');
 const { DATA_RE } = require('../services/mediaService');
 const { asyncHandler } = require('../utils/asyncHandler');
 const tgPhotos = require('../services/tgPhotoStore');
@@ -41,6 +42,12 @@ router.get('/flag/:id', asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).end();
   const c = await Country.findById(req.params.id).select('flagUrl').lean();
   return send(res, c?.flagUrl);
+}));
+
+router.get('/manager/:id', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).end();
+  const m = await Manager.findById(req.params.id).select('imageUrl').lean();
+  return send(res, m?.imageUrl);
 }));
 
 module.exports = router;
