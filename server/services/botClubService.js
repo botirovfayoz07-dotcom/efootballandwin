@@ -7,7 +7,7 @@ const Tournament = require('../models/Tournament');
 const TournamentParticipant = require('../models/TournamentParticipant');
 const { AppError } = require('../errors');
 const { serializePlayer } = require('./serializers');
-const { computePositionRatings } = require('../utils/efhubEngine');
+const { computePositionRatings, mergePlayerExtraPositions } = require('../utils/efhubEngine');
 const { normalizePlayerName, MIN_LINEUP, LINEUP_SIZE } = require('./clubService');
 const { positionCodes, positionPenalty, canonicalPos } = require('./formationLayout');
 const { ROLE: POSITION_ROLE } = require('../utils/positions');
@@ -28,14 +28,15 @@ function serializeBotClub(u, ownedDocs = [], formationSlotsMap = new Map()) {
   for (const o of ownedDocs) {
     if (!o.player) continue;
     const bonus = o.ratingBonus || 0;
+    const merged = mergePlayerExtraPositions(o.player, o.extraPositions);
     byOwned.set(String(o._id), {
       ownedId: String(o._id),
       boost: bonus,
       player: {
-        ...serializePlayer({ ...o.player, rating: o.player.rating + bonus }),
-        baseRating: o.player.rating,
+        ...serializePlayer({ ...merged, rating: merged.rating + bonus }),
+        baseRating: merged.rating,
         boost: bonus,
-        positionRatings: computePositionRatings(o.player, bonus),
+        positionRatings: computePositionRatings(merged, bonus),
       },
     });
   }

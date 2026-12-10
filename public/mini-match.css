@@ -235,3 +235,15 @@
 }
 .mm-hist-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mm-hist-info small { color: var(--muted); font-size: 11px; }
+
+.mm-top-right { display: flex; align-items: center; gap: 8px; }
+.mm-sfx-btn {
+  all: unset; cursor: pointer; font-size: 14px; padding: 4px 8px; border-radius: 999px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+}
+.mm-tactic-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mm-tac-btn {
+  padding: 8px 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16);
+  background: rgba(0,0,0,.28); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.mm-tac-btn.on { background: rgba(245,197,66,.22); border-color: var(--gold); color: var(--gold); }

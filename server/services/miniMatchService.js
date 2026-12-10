@@ -14,6 +14,8 @@ const { runIdempotent } = require('./idempotency');
 const ratingService = require('./ratingService');
 const { recalcUsers } = require('./pointsService');
 const { effectiveStats, resolveSlotRating } = require('./playerStats');
+const { mergePlayerExtraPositions } = require('../utils/efhubEngine');
+const rewardsService = require('./rewardsService');
 const { positionPenalty, positionCodes } = require('./formationLayout');
 const { normalizePlayerName, MIN_LINEUP } = require('./clubService');
 const { mediaUrl } = require('./mediaService');
@@ -157,17 +159,18 @@ async function buildSide(userId, minLineup = LINEUP_SIZE) {
   const slotCodes = positionCodes(formation, customSlots);
   const toPlayer = (o, slot = null) => {
     const bonus = o.ratingBonus || 0;
-    const slotCode = slot !== null ? (slotCodes[slot] || o.player?.position || 'CMF') : (o.player?.position || 'CMF');
-    const pen = slot !== null ? positionPenalty(o.player?.position || 'CM', formation, slot, customSlots, o.player?.additionalPositions) : 0;
-    const effRating = resolveSlotRating(o.player, slotCode, bonus, pen);
-    const stats = effectiveStats(o.player, bonus, pen);
+    const pl = mergePlayerExtraPositions(o.player, o.extraPositions);
+    const slotCode = slot !== null ? (slotCodes[slot] || pl?.position || 'CMF') : (pl?.position || 'CMF');
+    const pen = slot !== null ? positionPenalty(pl?.position || 'CM', formation, slot, customSlots, pl?.additionalPositions) : 0;
+    const effRating = resolveSlotRating(pl, slotCode, bonus, pen);
+    const stats = effectiveStats(pl, bonus, pen);
     return {
       id: String(o._id),
-      catalogPlayerId: o.player?._id ? String(o.player._id) : '',
-      photoUrl: o.player?._id ? mediaUrl('player', o.player._id, o.player.photoUrl) : '',
-      name: o.player?.name || '?',
-      position: o.player?.position || 'CM',
-      mood: o.player?.mood || 'Normal',
+      catalogPlayerId: pl?._id ? String(pl._id) : '',
+      photoUrl: pl?._id ? mediaUrl('player', pl._id, pl.photoUrl) : '',
+      name: pl?.name || '?',
+      position: pl?.position || 'CM',
+      mood: pl?.mood || 'Normal',
       rating: effRating,
       stats,
       slot,
@@ -424,6 +427,9 @@ async function onOnlineMatchFinished(doc) {
   const reward = await grantWinReward(doc._id, doc);
   if (reward && doc.result) doc.result.reward = reward;
   await applyMatchRanking(doc).catch((e) => console.error('applyMatchRanking:', e.message));
+  const sc = doc.result?.score || [0, 0];
+  rewardsService.recordMatchProgress(doc.homeUser, { played: 1, goals: Number(sc[0]) || 0 }).catch(() => {});
+  rewardsService.recordMatchProgress(doc.awayUser, { played: 1, goals: Number(sc[1]) || 0 }).catch(() => {});
   if (doc.tournamentMatch) {
     require('./tournamentService').onMatchFinished(doc).catch((e) => console.error('tournament onMatchFinished:', e.message));
   }
@@ -918,6 +924,45 @@ async function substitute(matchId, userId, body = {}, idempotencyKey = '') {
   });
 }
 
+async function setTactic(matchId, userId, tactic = 'balanced') {
+  const mode = ['attacking', 'balanced', 'defensive'].includes(tactic) ? tactic : null;
+  if (!mode) throw new AppError(400, "Taktika noto'g'ri");
+
+  return withMatchLock(matchId, async () => {
+    const doc = await MiniMatch.findById(matchId).lean();
+    if (!doc) throw new AppError(404, "O'yin topilmadi");
+    const side = sideOf(doc, userId);
+    if (side < 0) throw new AppError(403, "Bu o'yin sizniki emas");
+    if (doc.status !== 'live') throw new AppError(400, "Taktika faqat jonli o'yinda o'zgartiriladi");
+
+    const clock = computeClock(doc, Date.now());
+    const state = doc.liveState;
+    if (!state) throw new AppError(400, "O'yin holati topilmadi");
+    if (clock.phase === 'finished') throw new AppError(400, "O'yin yakunlanmoqda");
+
+    syncStateToClock(state, clock, doc.seed, doc.matchRules);
+    state.teams[side].tactic = mode;
+
+    const updated = await MiniMatch.findOneAndUpdate(
+      { _id: doc._id, version: doc.version, status: 'live' },
+      {
+        $set: {
+          simulatedMinute: state.simulatedMinute,
+          halftimeEmitted: !!state.halftimeEmitted,
+          fulltimeEmitted: !!state.fulltimeEmitted,
+          liveState: state,
+        },
+        $inc: { version: 1 },
+      },
+      { new: true }
+    ).lean();
+    if (!updated) throw new AppError(409, "Holat o'zgargan, qayta urinib ko'ring");
+
+    emitMatchUpdate(updated);
+    return view(updated, userId);
+  });
+}
+
 // Foydalanuvchining tugagan o'yinlari (eng yangilari birinchi, raqib nomi va to'liq statistika bilan)
 async function history(userId) {
   const rows = await MiniMatch.find({
@@ -1150,6 +1195,7 @@ module.exports = {
   getMatch,
   getActiveMatch,
   substitute,
+  setTactic,
   areFriends,
   onlineJoin,
   onlineStatus,

@@ -124,7 +124,7 @@ const refreshMe = async () => {
 const bonusCount = (cats) => cats.reduce((n, c) => n + ((state.me?.bonusByCategory || {})[c] || 0), 0);
 const bonusDot = (n) => (n > 0 ? `<span class="sec-dot">${n}</span>` : '');
 function applyDrawBadge() {
-  const n = bonusCount(['box', 'icon', 'potw', 'selection']);
+  const n = bonusCount(['box', 'icon', 'potw', 'selection']) + (state.me?.rewardsClaimable || 0);
   document.querySelectorAll('.draw-badge').forEach((b) => {
     b.textContent = n > 99 ? '99+' : String(n);
     b.hidden = !(n > 0);
@@ -218,7 +218,59 @@ function miniCard(p) {
   </div>`;
 }
 
+let LAST_PINFO = null;
+
+function estimateReleaseCoins(p) {
+  const rating = Number(p?.rating) || 70;
+  const cat = String(p?.category || 'box').toLowerCase();
+  const base = Math.max(250, Math.round((rating - 58) * 60));
+  const mult = cat === 'icon' ? 2.2 : (cat === 'selection' || cat === 'potw') ? 1.5 : 1;
+  return Math.round(base * mult);
+}
+
+function statBarsHtml(p) {
+  const st = p?.stats;
+  if (!st || typeof st !== 'object') return '';
+  const avgK = (keys) => {
+    const vals = keys.map((k) => Number(st[k])).filter((n) => Number.isFinite(n) && n > 0);
+    return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  };
+  const isGk = String(p.position || '').toUpperCase() === 'GK';
+  const rows = (isGk
+    ? [
+        ['Refleks', avgK(['gkReflexes'])],
+        ['Tutish', avgK(['gkCatching'])],
+        ['Qaytarish', avgK(['gkParrying'])],
+        ['Pozitsiya', avgK(['gkAwareness'])],
+        ['Yetish', avgK(['gkReach'])],
+        ['Sakrash', avgK(['jumping', 'kickingPower'])],
+      ]
+    : [
+        ['Tezlik', avgK(['speed', 'acceleration'])],
+        ['Zarba', avgK(['finishing', 'kickingPower', 'attAwareness'])],
+        ['Pas', avgK(['lowPass', 'loftedPass', 'curl'])],
+        ['Dribling', avgK(['ballControl', 'dribbling', 'tightPossession'])],
+        ['Himoya', avgK(['defAwareness', 'tackling', 'defEngage', 'aggression'])],
+        ['Jismoniy', avgK(['physicalContact', 'stamina', 'jumping', 'balance'])],
+      ]
+  ).filter(([, v]) => v !== null);
+  if (!rows.length) return '';
+  return `<div class="pinfo-stats">
+    <small class="muted" style="display:block;margin-bottom:6px">Asosiy ko'rsatkichlar</small>
+    <div class="pstat-grid">
+      ${rows.map(([lbl, val]) => {
+        const col = val >= 88 ? '#22c55e' : val >= 78 ? '#eab308' : '#64748b';
+        return `<div class="pstat-row">
+          <div class="pstat-head"><span>${lbl}</span><b>${val}</b></div>
+          <div class="pstat-track"><i style="width:${Math.min(100, val)}%;background:${col}"></i></div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
 function openPlayerInfo(p) {
+  LAST_PINFO = p;
   const addList = Array.isArray(p.additionalPositions) ? p.additionalPositions : [];
   const pRatings = p.positionRatings && typeof p.positionRatings === 'object' ? p.positionRatings : null;
   let addHtml = '';
@@ -271,6 +323,12 @@ function openPlayerInfo(p) {
       </div>
     </div>`;
   }
+  const ownedActions = p._ownedId
+    ? `<div class="pinfo-actions">
+        ${String(p.position || '').toUpperCase() !== 'GK' ? `<button class="btn small full" data-action="posTrainPick" data-id="${esc(p._ownedId)}">📍 Pozitsiya o'rgatish</button>` : ''}
+        ${!p._inLineup ? `<button class="btn small danger full" data-action="releasePlayer" data-id="${esc(p._ownedId)}">💸 Chiqarish (+${estimateReleaseCoins(p).toLocaleString('uz-UZ')} 🪙)</button>` : ''}
+      </div>`
+    : '';
   openSheet(`<div class="sheet-head">
       <div class="pinfo-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : `<div class="pinfo-letter">${letter(p.name)}</div>`}</div>
       <h3>${esc(p.name)}</h3>
@@ -283,7 +341,60 @@ function openPlayerInfo(p) {
       <div><small>Davlat</small><b>${esc(p.country || '—')}</b></div>
       <div><small>Kod</small><b>#${esc(String(p.code || '—'))}</b></div>
       <div><small>Kategoriya</small><b>${esc(p.category || '—')}</b></div>
-    </div>${addHtml}`);
+    </div>${statBarsHtml(p)}${addHtml}${ownedActions}`);
+}
+
+async function openPosTrainSheet(ownedId) {
+  const p = LAST_PINFO && LAST_PINFO._ownedId === ownedId ? LAST_PINFO : null;
+  if (!p) return toast("O'yinchini qaytadan tanlang");
+  const rw = await api('/rewards');
+  const canonMap = { LCB: 'CB', RCB: 'CB', LWB: 'LB', RWB: 'RB', CDM: 'DMF', CM: 'CMF', CAM: 'AMF', LM: 'LMF', RM: 'RMF', LW: 'LWF', RW: 'RWF', ST: 'CF' };
+  const norm = (pos) => { const u = String(pos || '').toUpperCase(); return canonMap[u] || u; };
+  const prim = norm(p.position);
+  const fullSet = new Set((p.additionalPositions || []).filter((a) => Number(a.familiarity) >= 2).map((a) => norm(a.position || a)));
+  const targets = ['CF', 'SS', 'LWF', 'RWF', 'AMF', 'LMF', 'RMF', 'CMF', 'DMF', 'LB', 'RB', 'CB'].filter((pos) => pos !== prim && !fullSet.has(pos));
+  openSheet(`
+    <h3>📍 Pozitsiya o'rgatish — ${esc(p.name)}</h3>
+    <p class="muted" style="font-size:12px">Sizda: <b>${rw.positionTrainers}</b> ta pozitsiya tokeni · Tanlangan pozitsiya to'liq (★) ochiladi.</p>
+    ${rw.positionTrainers < 1
+      ? `<div class="empty">Token yetarli emas. Shop (Kuchaytirgichlar) yoki Kunlik bonusdan oling!</div>`
+      : `<div class="pos-train-grid">
+          ${targets.map((pos) => {
+            const ovr = p.positionRatings?.[pos] ?? p.rating;
+            return `<button class="pick-opt" data-action="posTrainApply" data-id="${esc(ownedId)}" data-pos="${pos}">
+              <b>${pos}</b>
+              <small>Reyting: ${ovr}</small>
+            </button>`;
+          }).join('') || '<div class="muted">Barcha maydon pozitsiyalari ochilgan!</div>'}
+        </div>`}`);
+}
+
+async function applyPosTrain(ownedId, targetPosition) {
+  const r = await api('/rewards/position-trainer/apply', {
+    method: 'POST',
+    body: { ownedId, targetPosition },
+    key: newKey(),
+  });
+  await refreshMe();
+  closeSheet();
+  toast(`${r.targetPosition} pozitsiyasi o'rgatildi ✅`);
+  const activeTab = document.querySelector('.tab.active')?.dataset?.tab;
+  if (activeTab === 'club' && typeof renderClub === 'function') renderClub();
+  else if (typeof renderUpgrade === 'function') renderUpgrade();
+}
+
+async function releaseOwnedPlayer(ownedId) {
+  const p = LAST_PINFO && LAST_PINFO._ownedId === ownedId ? LAST_PINFO : null;
+  const est = p ? estimateReleaseCoins(p) : 300;
+  const ok = await confirmDialog(`${p ? p.name : "O'yinchini"} klubdan chiqarib +${est.toLocaleString('uz-UZ')} coin olasizmi?`);
+  if (!ok) return;
+  const r = await api('/rewards/release', { method: 'POST', body: { ownedId }, key: newKey() });
+  await refreshMe();
+  closeSheet();
+  toast(`Chiqarildi · +${Number(r.earnedCoins).toLocaleString('uz-UZ')} coin ✅`);
+  const activeTab = document.querySelector('.tab.active')?.dataset?.tab;
+  if (activeTab === 'club' && typeof renderClub === 'function') renderClub();
+  else if (typeof renderUpgrade === 'function') renderUpgrade();
 }
 
 // Uzoq bosish (~0.45 s): karta ma'lumoti ochiladi, keyingi "click" e'tiborsiz qoldiriladi
@@ -342,9 +453,70 @@ async function renderProfile() {
         <span class="sec-ico">⭐</span><b>Special Players Pack</b><small>Gold coin bilan oching</small>
       </button>
       <button class="sec-card upgrade" data-action="section" data-id="upgrade">
-        <span class="sec-ico">🔧</span><b>Training</b><small>Training token bilan reyting oshiring</small>
+        <span class="sec-ico">🔧</span><b>Training</b><small>Reyting va pozitsiya oshiring</small>
+      </button>
+      <button class="sec-card" data-action="rewards">${bonusDot(me.rewardsClaimable || 0)}
+        <span class="sec-ico">🎁</span><b>Kunlik bonus va Topshiriqlar</b><small>7 kunlik seriya · vazifalar</small>
       </button>
     </section>`);
+}
+
+async function renderRewards() {
+  await refreshMe();
+  const rw = await api('/rewards');
+  const { daily, quests } = rw;
+  setView(`
+    <header class="page-head">
+      <button class="back" data-action="back">‹</button>
+      <h2>Kunlik bonuslar</h2>
+      ${balancePill()}
+    </header>
+
+    <div class="rw-card">
+      <div class="rw-head">
+        <b>🔥 7 kunlik seriya (${daily.streakCount} kun)</b>
+        <span class="muted">📍 Poz. token: <b>${rw.positionTrainers}</b></span>
+      </div>
+      <div class="rw-days">
+        ${daily.days.map((d) => {
+          const isCur = d.day === daily.nextDay;
+          const isDone = daily.claimedToday ? d.day <= daily.nextDay : d.day < daily.nextDay;
+          return `<div class="rw-day ${isDone ? 'done' : ''} ${isCur && !daily.claimedToday ? 'cur' : ''}">
+            <small>${d.day}-kun</small>
+            <b>${d.goldCoins ? `🥇${d.goldCoins}` : `🪙${d.coins}`}</b>
+            ${d.trainers ? `<span>📍+${d.trainers}</span>` : d.goldCoins ? `<span>🪙${d.coins}</span>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+      <button class="btn full" data-action="claimDaily" ${daily.claimedToday ? 'disabled' : ''}>
+        ${daily.claimedToday ? '✅ Bugungi bonus olingan' : `🎁 ${daily.nextDay}-kun bonusini olish`}
+      </button>
+    </div>
+
+    <h3 class="section-title">📋 Kunlik topshiriqlar</h3>
+    <div class="list">
+      ${quests.map((q) => {
+        const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+        const rewTxt = [
+          q.coins ? `🪙 ${q.coins}` : '',
+          q.goldCoins ? `🥇 ${q.goldCoins}` : '',
+          q.trainers ? `📍 ${q.trainers}` : '',
+        ].filter(Boolean).join(' · ');
+        return `<div class="rw-quest">
+          <div class="rw-q-top">
+            <b>${esc(q.title)}</b>
+            <span>${q.progress}/${q.target}</span>
+          </div>
+          <div class="pstat-track" style="margin:6px 0"><i style="width:${pct}%;background:${q.done ? '#22c55e' : '#eab308'}"></i></div>
+          <div class="rw-q-bot">
+            <small class="muted">Mukofot: ${rewTxt}</small>
+            <button class="btn small" data-action="claimQuest" data-id="${esc(q.id)}" ${!q.done || q.claimed ? 'disabled' : ''}>
+              ${q.claimed ? 'Olingan ✅' : q.done ? 'Olish 🎁' : 'Jarayonda'}
+            </button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`);
 }
 
 // Special pack: gold coin bilan ochiladigan barcha turlar (Icon, POTW, Selection)
@@ -398,7 +570,7 @@ function packCard(p) {
       <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone ? 'disabled' : ''}>
         ${btnText}</button>
       ${can3 ? `<button class="btn small" data-action="open3" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 3x' : `${icon} ${(Number(p.price) * 3).toLocaleString('uz-UZ')} · 3x`}</button>` : ''}
-      ${can5 ? `<button class="btn small" data-action="open5" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}" title="5x ochishda 1–2% kuchli o'yinchilar tushish ehtimoli oshadi">${free ? '🎁 5x ⭐' : `${icon} ${(Number(p.price) * 5).toLocaleString('uz-UZ')} · 5x ⭐`}</button>` : ''}
+      ${can5 ? `<button class="btn small" data-action="open5" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}" title="5x ochishda kuchli o'yinchilar tushish ehtimoli +0.5% oshadi">${free ? '🎁 5x ⭐' : `${icon} ${(Number(p.price) * 5).toLocaleString('uz-UZ')} · 5x ⭐`}</button>` : ''}
     </div>
   </article>`;
 }
@@ -518,7 +690,26 @@ function flipCardHtml(p, idx, isSingle = false) {
   </div>`;
 }
 
-// Bosqichlar (eng kuchli o'yinchi uchun tunnel ko'rsatkichlari, oxirgi bosqichda 3D card flip).
+const PITCH_POS_COORDS = {
+  GK: [10, 50],
+  LB: [24, 20], CB: [23, 50], RB: [24, 80],
+  DMF: [38, 50],
+  LMF: [50, 17], CMF: [50, 50], RMF: [50, 83],
+  AMF: [65, 50],
+  LWF: [78, 19], SS: [78, 50], RWF: [78, 81],
+  CF: [89, 50],
+};
+const PITCH_POS_ALIASES = {
+  LCB: 'CB', RCB: 'CB', LWB: 'LB', RWB: 'RB',
+  CDM: 'DMF', CM: 'CMF', CAM: 'AMF', LM: 'LMF', RM: 'RMF',
+  LW: 'LWF', RW: 'RWF', ST: 'CF',
+};
+function pitchCanonPos(pos) {
+  const up = String(pos || 'CMF').trim().toUpperCase();
+  return PITCH_POS_ALIASES[up] || (PITCH_POS_COORDS[up] ? up : 'CMF');
+}
+
+// Bosqichlar: maydon skaneri pozitsiyani topgach -> Davlat -> Klub -> 1x/3x/5x 3D card flip.
 function openingSteps(won, flags, all) {
   const isMulti = all.length > 1;
   const finalHtml = isMulti
@@ -528,12 +719,11 @@ function openingSteps(won, flags, all) {
   return [
     `<div class="rv-label">Davlat</div>${rvFlagBig(won, flags)}<div class="rv-country">${esc(won.country || '—')}</div>`,
     `<div class="rv-label">Klub</div><div class="rv-club">${esc(won.club || '—')}</div>`,
-    `<div class="rv-label">Pozitsiya</div><div class="rv-pos-badge">${esc(won.position)}</div>`,
     finalHtml,
   ];
 }
 
-// players — ochilgan o'yinchilar (rarity va reyting bo'yicha eng yaxshisi walkout qiladi)
+// players — ochilgan o'yinchilar (rarity va reyting bo'yicha eng yaxshisi maydon skanerini boshqaradi)
 function playOpening(players, pool, flags = {}) {
   return new Promise((resolve) => {
     const fx = ensureEl('fx');
@@ -552,8 +742,12 @@ function playOpening(players, pool, flags = {}) {
       return `<i class="op-spark" style="left:${left}%;--sd:${dur}s;--sdel:${del}s"></i>`;
     }).join('');
 
-    const CARD = 104; // 96px tayl + 8px oraliq
-    const items = [...Array.from({ length: 22 }, () => pool[Math.floor(Math.random() * pool.length)]), won];
+    const targetPos = pitchCanonPos(won.position);
+    const allPosKeys = Object.keys(PITCH_POS_COORDS);
+    const nodesHtml = allPosKeys.map((pos) => {
+      const [x, y] = PITCH_POS_COORDS[pos];
+      return `<span class="ps-node" data-pos="${pos}" style="left:${x}%;top:${y}%">${pos}</span>`;
+    }).join('');
 
     fx.innerHTML = `
       <div class="opening tier-${tierKey}">
@@ -566,11 +760,24 @@ function playOpening(players, pool, flags = {}) {
         ${meta.sparks ? `<div class="op-sparks">${sparksHtml}</div>` : ''}
         <div class="op-top-bar">
           <span class="op-tier-pill">${badgeText}</span>
-          <button class="op-skip-btn" id="fxSkip">O'tkazish ›</button>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="op-skip-btn" id="fxSfx" title="Ovoz">${window.SFX ? SFX.icon() : '🔊'}</button>
+            <button class="op-skip-btn" id="fxSkip">O'tkazish ›</button>
+          </div>
         </div>
-        <div class="reel-wrap" id="reelWrap">
-          <div class="reel-marker"></div>
-          <div class="reel" id="reel">${items.map((p) => flagTile(p, flags)).join('')}</div>
+        <div class="pitch-scan-wrap" id="pitchScanWrap">
+          <div class="ps-field">
+            <div class="ps-lines">
+              <div class="ps-midline"></div>
+              <div class="ps-circle"></div>
+              <div class="ps-box left"></div>
+              <div class="ps-box right"></div>
+            </div>
+            <div class="ps-sweep"></div>
+            ${nodesHtml}
+            <div class="ps-scanner" id="psScanner"></div>
+          </div>
+          <div class="ps-status" id="psStatus">🔍 Maydon bo'ylab izlanmoqda…</div>
         </div>
         <div class="reveal" id="reveal" hidden>
           <div class="rv-steps" id="rvSteps"></div>
@@ -578,15 +785,6 @@ function playOpening(players, pool, flags = {}) {
           <button class="btn" id="fxNext">Davom etish</button>
         </div>
       </div>`;
-
-    const reel = $('#reel');
-    const wrapWidth = reel.parentElement.clientWidth;
-    const offset = (items.length - 1) * CARD + CARD / 2 - wrapWidth / 2;
-
-    reel.style.transition = 'transform 2.35s cubic-bezier(.12,.7,.08,1)';
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      reel.style.transform = `translateX(${-offset}px)`;
-    }));
 
     if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred(tierKey === 'icon' || tierKey === 'special' ? 'heavy' : 'medium');
 
@@ -615,6 +813,7 @@ function playOpening(players, pool, flags = {}) {
       if (!card || card.classList.contains('flipped')) return;
       card.classList.add('flipped');
       const t = card.dataset.tier || 'low';
+      if (window.SFX) SFX.play('flip', t);
       if (tg?.HapticFeedback) {
         if (t === 'icon' || t === 'special') tg.HapticFeedback.notificationOccurred('success');
         else if (t === 'high') tg.HapticFeedback.impactOccurred('medium');
@@ -631,7 +830,7 @@ function playOpening(players, pool, flags = {}) {
       const last = i === steps.length - 1;
       $('#rvTitle').hidden = !last;
       if ($('#fxSkip')) $('#fxSkip').hidden = last;
-      if ($('#reelWrap')) $('#reelWrap').hidden = last;
+      if ($('#pitchScanWrap')) $('#pitchScanWrap').hidden = last;
       if (last) {
         if (isMulti) {
           box.querySelectorAll('.flip-card').forEach((card) => {
@@ -647,17 +846,68 @@ function playOpening(players, pool, flags = {}) {
       syncFinalBtn();
     };
 
+    let revealTimer = null;
     const startReveal = (jumpToEnd = false) => {
       if (!$('#reveal')) return;
       $('#reveal').hidden = false;
-      if (jumpToEnd && $('#reelWrap')) $('#reelWrap').hidden = true;
+      if (jumpToEnd && $('#pitchScanWrap')) $('#pitchScanWrap').hidden = true;
       show(jumpToEnd ? steps.length - 1 : 0);
     };
 
-    const reelTimer = setTimeout(() => startReveal(false), 2450);
+    // Pozitsiyalar bo'ylab radar skaneri: 7 ta nuqtadan o'tib o'yinchining pozitsiyasida to'xtaydi
+    const otherPos = allPosKeys.filter((k) => k !== targetPos);
+    const route = Array.from({ length: 7 }, (_, stepIdx) => {
+      const pick = otherPos[(stepIdx * 5 + Math.floor(Math.random() * otherPos.length)) % otherPos.length];
+      return pick;
+    });
+    route.push(targetPos);
+
+    let hop = 0;
+    const scanStep = () => {
+      const wrap = $('#pitchScanWrap');
+      const scanner = $('#psScanner');
+      const status = $('#psStatus');
+      if (!wrap || !scanner) return;
+      wrap.querySelectorAll('.ps-node.ping').forEach((n) => n.classList.remove('ping'));
+      const pos = route[hop];
+      const [x, y] = PITCH_POS_COORDS[pos] || [50, 50];
+      scanner.style.left = `${x}%`;
+      scanner.style.top = `${y}%`;
+      const node = wrap.querySelector(`.ps-node[data-pos="${pos}"]`);
+      const isFinalHop = hop === route.length - 1;
+      if (isFinalHop) {
+        clearInterval(scanInterval);
+        wrap.classList.add('locked');
+        if (node) {
+          node.textContent = String(won.position || pos).toUpperCase();
+          node.classList.add('found');
+        }
+        if (status) status.textContent = `📍 Pozitsiya aniqlandi: ${won.position || pos}`;
+        if (window.SFX) SFX.play('lock');
+        if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+        revealTimer = setTimeout(() => startReveal(false), 520);
+      } else {
+        if (node) node.classList.add('ping');
+        if (status) status.textContent = `🔍 Qidirilmoqda: ${pos}…`;
+        if (window.SFX) SFX.play('scan');
+        hop += 1;
+      }
+    };
+
+    requestAnimationFrame(() => scanStep());
+    const scanInterval = setInterval(scanStep, 195);
+
+    if ($('#fxSfx')) {
+      $('#fxSfx').onclick = () => {
+        if (!window.SFX) return;
+        SFX.toggle();
+        $('#fxSfx').textContent = SFX.icon();
+      };
+    }
 
     $('#fxSkip').onclick = () => {
-      clearTimeout(reelTimer);
+      clearInterval(scanInterval);
+      clearTimeout(revealTimer);
       startReveal(true);
     };
 
@@ -671,6 +921,8 @@ function playOpening(players, pool, flags = {}) {
         unflipped.forEach((card, k) => setTimeout(() => flipOne(card), k * 75));
         return;
       }
+      clearInterval(scanInterval);
+      clearTimeout(revealTimer);
       fx.innerHTML = '';
       resolve();
     };
@@ -816,6 +1068,20 @@ document.addEventListener('click', async (e) => {
   try {
     switch (action) {
       case 'special': return renderSpecial();
+      case 'rewards': return renderRewards();
+      case 'claimDaily': {
+        const r = await api('/rewards/daily/claim', { method: 'POST', key: newKey() });
+        toast(`+${r.reward?.label || 'Bonus'} olindi ✅`);
+        return renderRewards();
+      }
+      case 'claimQuest': {
+        await api(`/rewards/quests/${encodeURIComponent(id)}/claim`, { method: 'POST', key: newKey() });
+        toast('Topshiriq mukofoti olindi ✅');
+        return renderRewards();
+      }
+      case 'posTrainPick': return openPosTrainSheet(id);
+      case 'posTrainApply': return applyPosTrain(id, el.dataset.pos);
+      case 'releasePlayer': return releaseOwnedPlayer(id);
       case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
       case 'preview': return showPreview(id);

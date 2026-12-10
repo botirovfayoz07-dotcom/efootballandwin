@@ -64,4 +64,9 @@ router.post('/:id/sub', asyncHandler(async (req, res) => {
   res.json(await miniMatch.substitute(req.params.id, req.user._id, req.body || {}, idempotencyKey(req) || ''));
 }));
 
+// Jonli taktika: body { tactic: 'attacking' | 'balanced' | 'defensive' }
+router.post('/:id/tactic', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.setTactic(req.params.id, req.user._id, req.body?.tactic));
+}));
+
 module.exports = router;

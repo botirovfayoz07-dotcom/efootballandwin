@@ -223,12 +223,96 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 }
 .op-skip-btn[hidden] { display: none; }
 
-.reel-wrap { position: relative; z-index: 2; width: 100%; max-width: 560px; overflow: hidden; padding: 14px 0; }
-.reel-marker { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--gold); box-shadow: 0 0 14px var(--gold); z-index: 3; }
-.tier-special .reel-marker { background: #38bdf8; box-shadow: 0 0 16px #38bdf8; }
-.tier-icon .reel-marker { background: #ffd700; box-shadow: 0 0 18px #ffd700, 0 0 28px #e879f9; }
-.reel { display: flex; gap: 8px; width: max-content; padding-left: 0; will-change: transform; }
-.reel .pcard { width: 96px; flex-shrink: 0; }
+/* Maydon skaneri (4 darajali stadion maydoni + pozitsiya qidirish) */
+.pitch-scan-wrap {
+  position: relative; z-index: 2; width: min(350px, 92vw);
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+.pitch-scan-wrap[hidden] { display: none; }
+.ps-field {
+  position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden;
+  border: 2px solid rgba(255,255,255,.55);
+  background: repeating-linear-gradient(90deg, #134227 0 12.5%, #0f3620 12.5% 25%);
+  box-shadow: inset 0 0 36px rgba(0,0,0,.5), 0 12px 28px rgba(0,0,0,.55);
+}
+.tier-high .ps-field {
+  background: repeating-linear-gradient(90deg, #1a5c34 0 12.5%, #144a29 12.5% 25%);
+  border-color: rgba(245,197,66,.75); box-shadow: inset 0 0 36px rgba(0,0,0,.45), 0 0 24px rgba(245,197,66,.28);
+}
+.tier-special .ps-field {
+  background: repeating-linear-gradient(90deg, #0b3c5d 0 12.5%, #082d47 12.5% 25%);
+  border-color: rgba(56,189,248,.85); box-shadow: inset 0 0 40px rgba(0,0,0,.5), 0 0 28px rgba(56,189,248,.38);
+}
+.tier-icon .ps-field {
+  background: repeating-linear-gradient(90deg, #3b136b 0 12.5%, #2b0c52 12.5% 25%);
+  border-color: #ffd700; box-shadow: inset 0 0 44px rgba(17,4,36,.65), 0 0 34px rgba(255,215,0,.48), 0 0 48px rgba(217,70,239,.32);
+}
+
+/* Maydon chiziqlari */
+.ps-lines { position: absolute; inset: 5%; border: 1.5px solid rgba(255,255,255,.45); border-radius: 6px; pointer-events: none; }
+.tier-high .ps-lines { border-color: rgba(253,224,71,.58); }
+.tier-special .ps-lines { border-color: rgba(125,211,252,.65); }
+.tier-icon .ps-lines { border-color: rgba(255,215,0,.78); }
+.ps-midline { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1.5px solid inherit; }
+.ps-circle { position: absolute; left: 50%; top: 50%; width: 24%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 1.5px solid; border-color: inherit; border-radius: 50%; }
+.ps-box { position: absolute; top: 22%; bottom: 22%; width: 15%; border: 1.5px solid; border-color: inherit; }
+.ps-box.left { left: 0; border-left: none; }
+.ps-box.right { right: 0; border-right: none; }
+
+/* Skaner nuri (sweep) */
+.ps-sweep {
+  position: absolute; top: 0; bottom: 0; left: -30%; width: 32%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.2), transparent);
+  animation: psSweep 1.3s ease-in-out infinite;
+}
+.tier-high .ps-sweep { background: linear-gradient(90deg, transparent, rgba(253,224,71,.28), transparent); }
+.tier-special .ps-sweep { background: linear-gradient(90deg, transparent, rgba(56,189,248,.38), transparent); }
+.tier-icon .ps-sweep { background: linear-gradient(90deg, transparent, rgba(255,215,0,.45), transparent); }
+.pitch-scan-wrap.locked .ps-sweep { opacity: 0; animation: none; }
+@keyframes psSweep { from { left: -35%; } to { left: 105%; } }
+
+/* 13 ta pozitsiya nuqtalari */
+.ps-node {
+  position: absolute; transform: translate(-50%, -50%);
+  width: 24px; height: 24px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 7px; font-weight: 900; color: rgba(255,255,255,.45);
+  background: rgba(0,0,0,.32); border: 1px solid rgba(255,255,255,.22);
+  transition: transform .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+.ps-node.ping {
+  transform: translate(-50%, -50%) scale(1.25); color: #fff;
+  background: rgba(255,255,255,.28); border-color: #fff;
+}
+.ps-node.found {
+  transform: translate(-50%, -50%) scale(1.42); z-index: 4; color: #0b1116;
+  background: #fde047; border-color: #fff; font-size: 8px;
+  box-shadow: 0 0 18px rgba(253,224,71,.95), 0 0 32px rgba(255,255,255,.7);
+  animation: posPop .45s cubic-bezier(.2,1.5,.4,1);
+}
+.tier-special .ps-node.found { background: #38bdf8; box-shadow: 0 0 20px #38bdf8, 0 0 34px rgba(186,230,253,.85); }
+.tier-icon .ps-node.found { background: linear-gradient(135deg, #ffd700, #fef08a); box-shadow: 0 0 24px #ffd700, 0 0 38px #e879f9; }
+@keyframes posPop { 0% { transform: translate(-50%, -50%) scale(.7); } 60% { transform: translate(-50%, -50%) scale(1.65); } 100% { transform: translate(-50%, -50%) scale(1.42); } }
+
+/* Harakatlanuvchi radar nishoni */
+.ps-scanner {
+  position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; z-index: 3;
+  transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  border: 2px solid #fff; box-shadow: 0 0 14px rgba(255,255,255,.7);
+  transition: left .17s cubic-bezier(.2,.8,.3,1), top .17s cubic-bezier(.2,.8,.3,1), transform .2s ease;
+}
+.tier-high .ps-scanner { border-color: #fde047; box-shadow: 0 0 16px rgba(253,224,71,.85); }
+.tier-special .ps-scanner { border-color: #38bdf8; box-shadow: 0 0 18px rgba(56,189,248,.9); }
+.tier-icon .ps-scanner { border-color: #ffd700; box-shadow: 0 0 22px #ffd700, 0 0 30px #d946ef; }
+.pitch-scan-wrap.locked .ps-scanner { transform: translate(-50%, -50%) scale(1.35); opacity: .9; }
+
+.ps-status {
+  font-size: 13px; font-weight: 900; letter-spacing: .5px; color: #fff;
+  text-shadow: 0 2px 8px rgba(0,0,0,.6); min-height: 20px;
+}
+.tier-high .ps-status { color: #fde68a; }
+.tier-special .ps-status { color: #bae6fd; }
+.tier-icon .ps-status { color: #fef08a; text-shadow: 0 0 14px rgba(255,215,0,.75); }
 .reveal { position: relative; z-index: 2; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; animation: pop .55s cubic-bezier(.2,1.4,.4,1); }
 .reveal[hidden] { display: none; }
 @keyframes pop { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -419,3 +503,41 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 /* Market sahifalash */
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 6px; }
 .pager .btn[disabled] { opacity: .4; pointer-events: none; }
+
+/* Game Plan: jamoa kuchi, murabbiy, zaxira qidiruvi */
+.gp-power-bar, .gp-mgr-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  padding: 9px 12px; margin-bottom: 10px;
+}
+.gp-power-stats { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; }
+.gp-power-stats b { color: var(--gold-2); }
+.gp-mgr-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gp-mgr-info > div { display: flex; flex-direction: column; min-width: 0; }
+.gp-mgr-info b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp-mgr-img { width: 34px; height: 34px; border-radius: 10px; object-fit: cover; border: 1px solid var(--gold); flex-shrink: 0; }
+.gp-mgr-ico { width: 34px; height: 34px; border-radius: 10px; background: rgba(255,255,255,.08); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.gp-bench-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.gp-bench-search { display: flex; gap: 8px; align-items: center; }
+.gp-bench-search input { flex: 1; min-width: 0; background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+
+/* O'yinchi stat barlari, kunlik bonus va pozitsiya o'rgatish */
+.pinfo-stats { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pstat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.pstat-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+.pstat-head span { color: var(--muted); }
+.pstat-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden; }
+.pstat-track i { display: block; height: 100%; border-radius: 999px; transition: width .25s ease; }
+.pinfo-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pos-train-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+
+.rw-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.rw-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+.rw-days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.rw-day { background: rgba(0,0,0,.3); border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.rw-day small { color: var(--muted); font-size: 10px; }
+.rw-day.done { opacity: .55; border-color: #22c55e; }
+.rw-day.cur { border-color: var(--gold); box-shadow: 0 0 14px rgba(245,197,66,.35); background: rgba(245,197,66,.12); }
+.rw-quest { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.rw-q-top, .rw-q-bot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rw-q-top b { font-size: 13px; }

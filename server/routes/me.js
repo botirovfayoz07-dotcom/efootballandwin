@@ -11,6 +11,7 @@ const { serializeUser, serializePlayer, serializeClub } = require('../services/s
 const { getProfilePhoto } = require('../services/telegramService');
 const { LINEUP_SIZE, lineupIsValid } = require('../services/clubService');
 const { positionCodes } = require('../services/formationLayout');
+const { computeStatusSnapshot } = require('../services/rewardsService');
 
 const router = express.Router();
 
@@ -31,6 +32,7 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
     if (cat) bonusByCategory[cat] = (bonusByCategory[cat] || 0) + b.quantity;
   }
   const user = serializeUser(req.user);
+  const rw = computeStatusSnapshot(req.user);
   res.json({
     ...user,
     role: req.actorRole || user.role,
@@ -42,6 +44,8 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
     ownedCount,
     invited,
     bonusByCategory,
+    positionTrainers: rw.positionTrainers,
+    rewardsClaimable: rw.claimableCount,
     lineupSize: LINEUP_SIZE,
     lineupActive: lineupIsValid(req.user.lineup),
   });

@@ -47,6 +47,18 @@ const userSchema = new Schema(
     ],
     // Kuchaytirgichlar zaxirasi
     boosts: [{ _id: false, boost: { type: Schema.Types.ObjectId, ref: 'Boost' }, quantity: { type: Number, default: 0, min: 0 } }],
+    positionTrainers: { type: Number, default: 0, min: 0 }, // qo'shimcha pozitsiya o'rgatish tokeni
+    dailyStreak: {
+      count: { type: Number, default: 0, min: 0 },
+      lastClaimDay: { type: String, default: '' },
+    },
+    dailyQuests: {
+      day: { type: String, default: '' },
+      matchesPlayed: { type: Number, default: 0, min: 0 },
+      goalsScored: { type: Number, default: 0, min: 0 },
+      packsOpened: { type: Number, default: 0, min: 0 },
+      claimed: { type: [String], default: () => [] },
+    },
   },
   { timestamps: true }
 );

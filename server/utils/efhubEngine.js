@@ -323,6 +323,25 @@ function computePositionRatings(player, bonus = 0) {
   return ratings;
 }
 
+function mergePlayerExtraPositions(player, extraPositions) {
+  if (!player) return player;
+  const extras = Array.isArray(extraPositions) ? extraPositions : [];
+  if (!extras.length) return player;
+  const map = new Map();
+  (Array.isArray(player.additionalPositions) ? player.additionalPositions : []).forEach((a) => {
+    const pos = canon(a?.position || a);
+    if (pos) map.set(pos, { position: pos, familiarity: Number(a?.familiarity) === 1 ? 1 : 2 });
+  });
+  extras.forEach((e) => {
+    const pos = canon(e?.position || e);
+    if (!pos) return;
+    const prev = map.get(pos);
+    const fam = Number(e?.familiarity) === 1 ? 1 : 2;
+    map.set(pos, { position: pos, familiarity: prev ? Math.max(prev.familiarity, fam) : fam });
+  });
+  return { ...player, additionalPositions: [...map.values()] };
+}
+
 module.exports = {
   POSITION_COLUMN,
   WEIGHTS,
@@ -339,4 +358,5 @@ module.exports = {
   progressStatsByBonus,
   familiarityFor,
   computePositionRatings,
+  mergePlayerExtraPositions,
 };

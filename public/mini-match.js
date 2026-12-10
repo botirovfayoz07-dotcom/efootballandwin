@@ -190,7 +190,10 @@ function mountMatchShell(m, root) {
   root.innerHTML = `
     <div class="mm-topbar">
       <button class="mm-back-btn" data-mm-back>← Orqaga</button>
-      <span class="mm-dur-pill">⏱ 90 daq (${dur} min)</span>
+      <div class="mm-top-right">
+        <button type="button" class="mm-sfx-btn" id="mmSfxBtn" title="Ovoz">${window.SFX ? SFX.icon() : '🔊'}</button>
+        <span class="mm-dur-pill">⏱ 90 daq (${dur} min)</span>
+      </div>
     </div>
 
     <section class="mm-board">
@@ -225,6 +228,7 @@ function mountMatchShell(m, root) {
       </section>
     </div>
 
+    <section class="mm-card" id="mmTacticWrap" hidden></section>
     <section class="mm-card" id="mmStats"></section>
     <section class="mm-card" id="mmSummary"></section>
     <section class="mm-card" id="mmSubs"></section>`;
@@ -244,6 +248,11 @@ function mountMatchShell(m, root) {
           EventFeed.appendBatch(feedEl, [ev], curNames, ev.seq);
           EventFeed.highlightSeq(feedEl, ev.seq);
         }
+        if (window.SFX && !MM.replaying) {
+          if (ev.type === 'halftime' || ev.type === 'fulltime') SFX.play('whistle');
+          else if (ev.type === 'yellow_card' || ev.type === 'red_card') SFX.play('card');
+          else if (ev.type === 'shot' || ev.type === 'free_kick' || ev.type === 'penalty' || ev.type === 'corner') SFX.play('kick');
+        }
         if (MM.replaying && ev.minute) {
           const minEl = document.getElementById('mmMinute');
           if (minEl) minEl.textContent = `${ev.minute}'`;
@@ -251,6 +260,7 @@ function mountMatchShell(m, root) {
       },
       onEventEffect(ev) {
         if (ev.type === 'goal' && Array.isArray(ev.score)) {
+          if (window.SFX) SFX.play('goal');
           MM.displayedScore = [...ev.score];
           setScoreDom(MM.displayedScore);
           const scoreBox = document.getElementById('mmScore');
@@ -373,7 +383,24 @@ function patchMatchState(m) {
   const replayBtn = document.getElementById('mmReplayBtn');
   if (replayBtn) replayBtn.hidden = m.status !== 'finished' || !events.length;
 
-  // Statistika, Hisobot va Zamenalar
+  // Statistika, Hisobot, Taktika va Zamenalar
+  const tacWrap = document.getElementById('mmTacticWrap');
+  if (tacWrap) {
+    const mine = m.teams?.[m.mySide];
+    if (!m.spectator && m.status === 'live' && mine) {
+      const curTac = mine.tactic || 'balanced';
+      tacWrap.hidden = false;
+      tacWrap.innerHTML = `
+        <div class="mm-sec-head" style="margin-bottom:6px"><span>🎯 Jonli taktika</span><small class="muted">${curTac === 'attacking' ? 'Hujum +10% · Himoya -10%' : curTac === 'defensive' ? 'Himoya +12% · Hujum -10%' : 'Muvozanat'}</small></div>
+        <div class="mm-tactic-bar">
+          <button type="button" class="mm-tac-btn ${curTac === 'defensive' ? 'on' : ''}" data-mm-tactic="defensive">🛡 Himoya</button>
+          <button type="button" class="mm-tac-btn ${curTac === 'balanced' ? 'on' : ''}" data-mm-tactic="balanced">⚖️ Muvozanat</button>
+          <button type="button" class="mm-tac-btn ${curTac === 'attacking' ? 'on' : ''}" data-mm-tactic="attacking">⚔️ Hujum</button>
+        </div>`;
+    } else {
+      tacWrap.hidden = true;
+    }
+  }
   if (window.MatchStats && m.stats) {
     MatchStats.render(document.getElementById('mmStats'), m.stats, names);
   }
@@ -581,6 +608,28 @@ document.addEventListener('click', async (e) => {
       const r = await api(`/mini-match/${MM.id}/${acc ? 'accept' : 'decline'}`, { method: 'POST', key: newKey() });
       if (acc) patchMatchState(r);
       else go('match');
+    } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
+
+  const sfxBtn = e.target.closest('#mmSfxBtn');
+  if (sfxBtn && window.SFX) {
+    SFX.toggle();
+    sfxBtn.textContent = SFX.icon();
+    return;
+  }
+
+  const tacBtn = e.target.closest('[data-mm-tactic]');
+  if (tacBtn && MM.id) {
+    try {
+      const m = await api(`/mini-match/${MM.id}/tactic`, {
+        method: 'POST',
+        body: { tactic: tacBtn.dataset.mmTactic },
+      });
+      patchMatchState(m);
+      toast('Taktika yangilandi ✅');
     } catch (err) {
       toast(err.message);
     }

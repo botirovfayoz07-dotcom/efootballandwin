@@ -225,10 +225,14 @@
         const existingMap = new Map(this.teams[side].players.map((p) => [String(p.id), p]));
 
         const onField = Array.isArray(td.onField) ? td.onField : [];
+        const tactic = td.tactic || 'balanced';
+        const tacShift = tactic === 'attacking' ? 4.5 : tactic === 'defensive' ? -4.5 : 0;
         const nextPlayers = onField.map((raw, idx) => {
           const id = String(raw.id);
           const slot = Number.isFinite(raw.slot) ? raw.slot : idx;
           const anchor = anchors[slot] || anchors[idx] || { x: side === 0 ? 28 : 72, y: 50, role: 'MID' };
+          const isGk = !!raw.isGk || slot === 0;
+          const bx = isGk ? anchor.x : Math.max(8, Math.min(92, anchor.x + (side === 0 ? tacShift : -tacShift)));
           const prev = existingMap.get(id);
           return {
             id,
@@ -238,15 +242,15 @@
             role: anchor.role,
             slot,
             number: raw.number || STARTER_NUMS[slot] || (idx + 1),
-            isGk: !!raw.isGk || slot === 0,
+            isGk,
             energy: raw.energy ?? 100,
             yellowCards: raw.yellowCards ?? 0,
             redCard: false,
-            baseX: anchor.x,
+            baseX: bx,
             baseY: anchor.y,
-            x: prev ? prev.x : anchor.x,
+            x: prev ? prev.x : bx,
             y: prev ? prev.y : anchor.y,
-            targetX: anchor.x,
+            targetX: bx,
             targetY: anchor.y,
             cardPopup: prev ? prev.cardPopup : null,
             phaseSeed: ((idx + 1) * 1.37 + side * 2.1),

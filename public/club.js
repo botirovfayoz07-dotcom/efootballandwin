@@ -70,6 +70,7 @@ function slotsFor(formation) {
 }
 
 let CLUB = null; // { data, byId, options, formation, slots }
+const CLUB_UI = { role: 'ALL', q: '', sort: 'rating' };
 
 // Xato / bo'sh holatlar uchun tushunarli ekran
 function clubErrorView(message) {
@@ -194,7 +195,7 @@ function slotHtml(s, i, o) {
     oop = `<span class="oop-badge" title="${code} qo'shimcha pozitsiyasi (${fLbl}): reyting ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:${fbg};color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
   }
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
-    ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
+    ${miniCard({ ...o.player, _ownedId: o.ownedId, _inLineup: true })}${oop}<span class="slot-role">${last}</span></button>`;
 }
 
 // Saqlash shartlari: kamida MIN_LINEUP (6) ta o'yinchi va 0-o'rin (darvozabon o'rni) to'ldirilgan. Pozitsiya cheklovi yo'q.
@@ -218,6 +219,89 @@ function starterHasSameName(ownedId, excludeSlot = -1) {
   });
 }
 
+function calcTeamStrength(slots, byId, formation, manager = null) {
+  const layout = slotsFor(formation);
+  const codes = positionCodes(formation);
+  let sum = 0;
+  let count = 0;
+  slots.forEach((id, i) => {
+    const o = id && byId[id];
+    if (!o) return;
+    sum += slotMatchRating(o.player, layout[i].role, codes[i]);
+    count += 1;
+  });
+  const avgOvr = count ? Math.round(sum / count) : 0;
+  const mgrBoost = manager ? Math.round((Number(manager.power) || 0) * 4 + (Number(manager.specialBonus) || 0) * 15) : 0;
+  const teamPower = count ? Math.round(sum * 3.1 + mgrBoost) : 0;
+  return { count, avgOvr, teamPower };
+}
+
+function buildBestLineup(players, formation) {
+  const layout = slotsFor(formation);
+  const codes = positionCodes(formation);
+  // Bir xil ismli kartalardan eng kuchlisini qoldirish
+  const byName = new Map();
+  const anon = [];
+  (players || []).forEach((o) => {
+    const k = playerNameKey(o.player?.name);
+    if (!k) return anon.push(o);
+    const prev = byName.get(k);
+    if (!prev || (o.player?.rating || 0) > (prev.player?.rating || 0)) byName.set(k, o);
+  });
+  const pool = [...byName.values(), ...anon];
+
+  const pairs = [];
+  layout.forEach((s, i) => {
+    pool.forEach((o) => {
+      const pen = slotPenalty(o.player, s.role, codes[i]);
+      const eff = slotMatchRating(o.player, s.role, codes[i]);
+      const isGkSlot = i === 0;
+      const isGkPlayer = canonicalPos(o.player?.position) === 'GK';
+      const gkBonus = isGkSlot && isGkPlayer ? 5000 : (!isGkSlot && isGkPlayer ? -2000 : 0);
+      const fitBonus = pen === 0 ? 1000 : -pen * 45;
+      pairs.push({ slot: i, ownedId: o.ownedId, score: gkBonus + fitBonus + eff });
+    });
+  });
+  pairs.sort((a, b) => b.score - a.score);
+
+  const next = Array(11).fill(null);
+  const usedOwned = new Set();
+  for (const pair of pairs) {
+    if (next[pair.slot] || usedOwned.has(pair.ownedId)) continue;
+    next[pair.slot] = pair.ownedId;
+    usedOwned.add(pair.ownedId);
+    if (usedOwned.size >= Math.min(11, pool.length)) break;
+  }
+  return next;
+}
+
+function filteredBenchItems(bench) {
+  const q = String(CLUB_UI.q || '').trim().toLowerCase();
+  const list = bench.filter((o) => {
+    if (CLUB_UI.role !== 'ALL') {
+      const r = ROLE_OF[canonicalPos(o.player.position)] || 'MID';
+      if (r !== CLUB_UI.role) return false;
+    }
+    if (q && !String(o.player.name || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (CLUB_UI.sort === 'rating') {
+    list.sort((a, b) => (b.player?.rating || 0) - (a.player?.rating || 0));
+  }
+  return list;
+}
+
+function renderBenchGridHtml(bench, starterNames) {
+  const list = filteredBenchItems(bench);
+  return list.map((o) => {
+    const dup = starterNames.has(playerNameKey(o.player.name));
+    const cardData = { ...o.player, _ownedId: o.ownedId, _inLineup: false };
+    return `<div class="pick ${dup ? 'dup-off' : ''}" data-club="bench" data-id="${o.ownedId}" style="${dup ? 'opacity:.5' : ''}">
+      ${miniCard(cardData)}${dup ? '<small style="color:var(--muted)">Tarkibda bor</small>' : ''}
+    </div>`;
+  }).join('') || '<div class="empty" style="grid-column:1/-1">Mos o\'yinchi topilmadi.</div>';
+}
+
 function paintClub() {
   const { data, byId, options, formation, slots } = CLUB;
   const layout = slotsFor(formation);
@@ -227,6 +311,8 @@ function paintClub() {
   );
   const bench = data.players.filter((o) => !used.has(o.ownedId));
   const st = lineupStatus();
+  const activeMgr = (options.managers || []).find((m) => m.id === data.manager) || null;
+  const str = calcTeamStrength(slots, byId, formation, activeMgr);
 
   const formations = options.formations.map((f) => f.key);
   if (!formations.includes(formation)) formations.push(formation);
@@ -247,6 +333,26 @@ function paintClub() {
       <button class="btn small" type="submit">Saqlash</button>
     </form>
 
+    <div class="gp-power-bar">
+      <div class="gp-power-stats">
+        <span>⚡ Jamoa kuchi: <b>${str.teamPower}</b></span>
+        <span>⭐ O'rtacha: <b>${str.avgOvr || '—'}</b></span>
+      </div>
+      <button class="btn small" type="button" data-club="autopick">⚡ Avto-tarkib</button>
+    </div>
+
+    <div class="gp-mgr-bar">
+      <div class="gp-mgr-info">
+        ${activeMgr?.imageUrl ? `<img class="gp-mgr-img" src="${esc(activeMgr.imageUrl)}" alt="">` : '<span class="gp-mgr-ico">👔</span>'}
+        <div>
+          <small class="muted">Murabbiy</small>
+          <b>${esc(activeMgr ? activeMgr.name : 'Tanlanmagan')}</b>
+          ${activeMgr ? `<small class="muted"> · Kuch ${activeMgr.power}${activeMgr.specialBonus ? ` · +${activeMgr.specialBonus}` : ''}</small>` : ''}
+        </div>
+      </div>
+      <button class="btn small" type="button" data-club="mgrPick">Tanlash</button>
+    </div>
+
     <div class="chips formation-chips">
       ${formations.map((f) => `<button class="chip ${f === formation ? 'on' : ''}" data-club="formation" data-id="${f}">${f}</button>`).join('')}
     </div>
@@ -264,17 +370,30 @@ function paintClub() {
     </div>
 
     <h3 class="section-title">Zaxira (${bench.length}) — bosib o'ringa qo'ying</h3>
-    <div class="grid">
-      ${bench.map((o) => {
-        const dup = starterNames.has(playerNameKey(o.player.name));
-        return `<div class="pick ${dup ? 'dup-off' : ''}" data-club="bench" data-id="${o.ownedId}" style="${dup ? 'opacity:.5' : ''}">
-          ${miniCard(o.player)}${dup ? '<small style="color:var(--muted)">Tarkibda bor</small>' : ''}
-        </div>`;
-      }).join('')
-        || '<div class="empty" style="grid-column:1/-1">Zaxirada o\'yinchi yo\'q. Box Draw dan pack oching.</div>'}
+    <div class="gp-bench-tools">
+      <div class="chips">
+        ${[['ALL', 'Hammasi'], ['GK', 'GK'], ['DEF', 'DEF'], ['MID', 'MID'], ['FWD', 'FWD']].map(([k, l]) =>
+          `<button class="chip ${CLUB_UI.role === k ? 'on' : ''}" data-club="benchFilter" data-id="${k}">${l}</button>`).join('')}
+      </div>
+      <div class="gp-bench-search">
+        <input id="gpSearch" placeholder="O'yinchi qidirish…" value="${esc(CLUB_UI.q)}" />
+        <button class="chip ${CLUB_UI.sort === 'rating' ? 'on' : ''}" type="button" data-club="benchSort" data-id="${CLUB_UI.sort === 'rating' ? 'new' : 'rating'}">${CLUB_UI.sort === 'rating' ? 'Reyting ↓' : 'Yangi ↓'}</button>
+      </div>
+    </div>
+    <div class="grid" id="gpBenchGrid">
+      ${renderBenchGridHtml(bench, starterNames)}
     </div>`);
 
   if (typeof applyNewsBadge === 'function') applyNewsBadge();
+
+  const searchEl = $('#gpSearch');
+  if (searchEl) {
+    searchEl.oninput = (ev) => {
+      CLUB_UI.q = ev.target.value;
+      const g = $('#gpBenchGrid');
+      if (g) g.innerHTML = renderBenchGridHtml(bench, starterNames);
+    };
+  }
 
   $('#nameForm').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -433,6 +552,38 @@ function autoSave() {
   return SAVE_CHAIN;
 }
 
+function runAutoPick() {
+  if (!CLUB.data.players.length) return toast("Avval o'yinchilar yig'ing");
+  CLUB.slots = buildBestLineup(CLUB.data.players, CLUB.formation);
+  paintClub();
+  autoSave();
+  toast('Eng kuchli tarkib tuzildi ⚡');
+}
+
+function openManagerSheet() {
+  const list = CLUB.options.managers || [];
+  openSheet(`
+    <h3>👔 Murabbiy tanlash</h3>
+    <div class="list" style="margin-top:10px">
+      <button class="pick-opt ${!CLUB.data.manager ? 'on' : ''}" data-club="mgrSet" data-id="">
+        <span>Murabbiysiz</span><small>Oddiy rejim</small>
+      </button>
+      ${list.map((m) => `
+        <button class="pick-opt ${CLUB.data.manager === m.id ? 'on' : ''}" data-club="mgrSet" data-id="${esc(m.id)}">
+          <span>${m.imageUrl ? `<img src="${esc(m.imageUrl)}" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px;object-fit:cover">` : '👔 '}<b>${esc(m.name)}</b></span>
+          <small>Kuch ${m.power}${m.specialBonus ? ` · +${m.specialBonus}` : ''}</small>
+        </button>`).join('') || '<div class="muted">Faol murabbiylar hali yo\'q</div>'}
+    </div>`);
+}
+
+async function chooseManager(managerId) {
+  const r = await api('/club/manager', { method: 'PUT', body: { managerId: managerId || null } });
+  CLUB.data.manager = r.manager;
+  closeSheet();
+  paintClub();
+  toast(managerId ? 'Murabbiy tanlandi ✅' : 'Murabbiy olib tashlandi');
+}
+
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-club]');
   if (!el || !CLUB) return;
@@ -444,6 +595,11 @@ document.addEventListener('click', async (e) => {
       case 'place': return placeAt(Number(el.dataset.index), id);
       case 'remove': CLUB.slots[Number(id)] = null; closeSheet(); paintClub(); return autoSave();
       case 'bench': return benchQuickPlace(id);
+      case 'autopick': return runAutoPick();
+      case 'mgrPick': return openManagerSheet();
+      case 'mgrSet': return await chooseManager(id);
+      case 'benchFilter': CLUB_UI.role = id; paintClub(); return;
+      case 'benchSort': CLUB_UI.sort = id; paintClub(); return;
     }
   } catch (err) {
     toast(err.message);

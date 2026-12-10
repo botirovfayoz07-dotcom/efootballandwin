@@ -5,7 +5,7 @@ const Formation = require('../models/Formation');
 const Manager = require('../models/Manager');
 const { AppError } = require('../errors');
 const { serializePlayer, serializeClub } = require('./serializers');
-const { computePositionRatings } = require('../utils/efhubEngine');
+const { computePositionRatings, mergePlayerExtraPositions } = require('../utils/efhubEngine');
 
 const MAX_LINEUP = 11;
 // Asosiy tarkib: kamida 6 ta, ko'pi bilan 11 ta o'yinchi. Darvozabon (GK) majburiy.
@@ -37,17 +37,18 @@ async function listOwned(userId) {
     .filter((o) => o.player)
     .map((o) => {
       const bonus = o.ratingBonus || 0;
+      const merged = mergePlayerExtraPositions(o.player, o.extraPositions);
       return {
         ownedId: String(o._id),
         acquiredFrom: o.source,
         boost: bonus,
         // reyting = bazaviy + boost; karta "80+1" ko'rinishi uchun bazaviy va boost alohida ham ketadi
         player: {
-          ...serializePlayer({ ...o.player, rating: o.player.rating + bonus }),
-          baseRating: o.player.rating,
+          ...serializePlayer({ ...merged, rating: merged.rating + bonus }),
+          baseRating: merged.rating,
           boost: bonus,
-          maxRating: o.player.maxRating || 120,
-          positionRatings: computePositionRatings(o.player, bonus),
+          maxRating: merged.maxRating || 120,
+          positionRatings: computePositionRatings(merged, bonus),
         },
       };
     });

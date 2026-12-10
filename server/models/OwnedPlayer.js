@@ -9,6 +9,10 @@ const ownedPlayerSchema = new Schema(
     source: { type: String, enum: ['pack', 'bonus', 'market', 'admin'], required: true },
     sourceRef: { type: String, default: '' },
     ratingBonus: { type: Number, default: 0, min: 0 }, // kuchaytirgichlardan qo'shilgan reyting
+    extraPositions: {
+      type: [{ _id: false, position: String, familiarity: { type: Number, default: 2 } }],
+      default: [],
+    },
   },
   { timestamps: true }
 );

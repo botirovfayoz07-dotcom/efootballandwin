@@ -241,6 +241,7 @@ function buildTeamState(team, index) {
     name: team.name || `Klub ${index + 1}`,
     formation: team.formation || '4-3-3',
     customSlots: Array.isArray(team.customSlots) && team.customSlots.length === 11 ? team.customSlots : null,
+    tactic: team.tactic || 'balanced',
     subsMade: 0,
     onField,
     bench,
@@ -280,12 +281,16 @@ function teamStrength(team) {
   });
   const gk = gkEntry ? gkEntry.profile.gk * factor(gkEntry) : 45;
 
-  // Qizil kartochka o'yinchi sonini kamaytirganda jamoa kuchi pasayadi
+  // Qizil kartochka o'yinchi sonini kamaytirganda jamoa kuchi pasayadi; jonli taktika balansni o'zgartiradi
+  const tactic = team.tactic || 'balanced';
+  const tAtt = tactic === 'attacking' ? 1.10 : tactic === 'defensive' ? 0.90 : 1.0;
+  const tMid = tactic === 'attacking' ? 1.02 : tactic === 'defensive' ? 0.98 : 1.0;
+  const tDef = tactic === 'attacking' ? 0.90 : tactic === 'defensive' ? 1.12 : 1.0;
   const countFactor = Math.pow(clamp(field.length, 6, 11) / 11, 0.85);
   return {
-    att: att * countFactor,
-    mid: mid * countFactor,
-    def: def * countFactor,
+    att: att * countFactor * tAtt,
+    mid: mid * countFactor * tMid,
+    def: def * countFactor * tDef,
     gk,
   };
 }
@@ -801,10 +806,11 @@ function simulateMinute(state, minute, seed) {
   const rnd = minuteRng(seed || state.seed, minute);
   const newEvents = [];
 
-  // Charchash: maydondagi har bir o'yinchining energiyasi kamayadi
+  // Charchash: maydondagi har bir o'yinchining energiyasi kamayadi (hujumkor uslub ko'proq charchatadi)
   for (const t of state.teams) {
+    const drainMult = t.tactic === 'attacking' ? 1.12 : t.tactic === 'defensive' ? 0.90 : 1.0;
     for (const p of t.onField) {
-      p.energy = Math.max(25, p.energy - p.profile.drain);
+      p.energy = Math.max(25, p.energy - p.profile.drain * drainMult);
     }
   }
 
@@ -1435,6 +1441,7 @@ function teamsSnapshot(state) {
     name: t.name,
     formation: t.formation || '4-3-3',
     customSlots: t.customSlots || null,
+    tactic: t.tactic || 'balanced',
     subsMade: t.subsMade,
     onField: t.onField.map((p, idx) => ({
       id: p.id,

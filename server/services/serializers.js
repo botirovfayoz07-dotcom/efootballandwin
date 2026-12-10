@@ -20,6 +20,7 @@ function serializePlayer(p) {
     price: p.price,
     mood: p.mood,
     category: p.category,
+    stats: p.stats && typeof p.stats === 'object' ? p.stats : null,
     positionRatings: computePositionRatings(p, 0),
   };
 }

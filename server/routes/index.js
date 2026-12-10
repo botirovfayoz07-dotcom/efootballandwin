@@ -11,6 +11,7 @@ const adminMatchRoutes = require('./adminMatch');
 const adminBotClubRoutes = require('./adminBotClubs');
 const adminListRoutes = require('./adminLists');
 const boostRoutes = require('./boost');
+const rewardsRoutes = require('./rewards');
 const adminBoostRoutes = require('./adminBoost');
 const adminRoutes = require('./admin');
 const friendRoutes = require('./friends');
@@ -35,6 +36,7 @@ router.use('/friends', friendRoutes);
 router.use('/mini-match', miniMatchRoutes);
 router.use('/tournaments', tournamentRoutes);
 router.use('/boost', boostRoutes);
+router.use('/rewards', rewardsRoutes);
 router.use('/admin', auditAdmin); // barcha admin o'zgartirishlari AdminLog ga yoziladi
 router.use('/admin/tournaments', adminTournamentRoutes);
 router.use('/admin/bot-clubs', adminBotClubRoutes);

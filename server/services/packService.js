@@ -13,6 +13,7 @@ const { recalcUsers } = require('./pointsService');
 const Country = require('../models/Country');
 const { spend, packCurrency } = require('./currency');
 const catchNews = require('./catchNewsService');
+const rewardsService = require('./rewardsService');
 
 // Server tomonida hisoblanadigan default og'irlik: reyting qancha yuqori bo'lsa, shuncha kam tushadi
 function dropWeight(p) {
@@ -138,26 +139,20 @@ function priceFor(pack) {
   return pack.price;
 }
 
-// 5x ochishda packdagi 1–2% (<= 2.5%) kam uchraydigan va yuqori reytingli kuchli o'yinchilar tushish vazni oshiriladi
+// 5x ochishda packdagi <= 2.5% kam uchraydigan va yuqori reytingli o'yinchilar tushish ehtimoli har biriga ~+0.5% oshiriladi
 function applyFiveXBoost(pool, fullTotalWeight, topTierCutoff) {
+  const scale = fullTotalWeight > 100000 ? 1 : 100;
+  const addW = Math.max(1, Math.round(0.005 * fullTotalWeight * scale));
   const hasRareTier = pool.some(
     (x) => ((x.weight / fullTotalWeight) * 100) <= 2.5 && (Number(x.player?.rating) || 0) >= topTierCutoff
   );
-  if (hasRareTier) {
-    return pool.map((x) => {
-      const basePct = (x.weight / fullTotalWeight) * 100;
-      const isBoosted = basePct <= 2.5 && (Number(x.player?.rating) || 0) >= topTierCutoff;
-      return {
-        player: x.player,
-        weight: Math.max(1, Math.round(x.weight * (isBoosted ? 3 : 1))),
-      };
-    });
-  }
   return pool.map((x) => {
+    const basePct = (x.weight / fullTotalWeight) * 100;
     const isTop = (Number(x.player?.rating) || 0) >= topTierCutoff;
+    const isBoosted = hasRareTier ? (basePct <= 2.5 && isTop) : isTop;
     return {
       player: x.player,
-      weight: Math.max(1, Math.round(x.weight * (isTop ? 3 : 2))),
+      weight: Math.max(1, Math.round(x.weight * scale) + (isBoosted ? addW : 0)),
     };
   });
 }
@@ -202,6 +197,7 @@ async function pickDrops(pack, userId, count, session) {
 async function openPack(args) {
   const result = await openPackTx(args);
   catchNews.publish(result.catchNewsIds);
+  rewardsService.recordPackOpen(args.userId, args.count || 1).catch(() => {});
   return result;
 }
 
