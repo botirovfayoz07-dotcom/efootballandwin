@@ -37,14 +37,19 @@ function slotPenalty(playerOrPos, slotRole, slotCode) {
 function slotPositionFit(player, slotCode) {
   const sCanon = canonicalPos(slotCode);
   const pCanon = canonicalPos(player?.position);
-  if (sCanon === pCanon) return { familiarity: 'primary', rating: player?.rating || 70 };
+  const posRating = player?.positionRatings?.[sCanon] ?? player?.rating ?? 70;
+  if (sCanon === pCanon) return { familiarity: 'primary', rating: posRating };
   const addList = Array.isArray(player?.additionalPositions) ? player.additionalPositions : [];
   const hit = addList.find((a) => canonicalPos(a?.position || a) === sCanon);
   if (hit) {
-    const r = player?.positionRatings?.[sCanon] ?? player?.rating ?? 70;
-    return { familiarity: Number(hit.familiarity) === 1 ? 'low' : 'high', rating: r };
+    return { familiarity: Number(hit.familiarity) === 1 ? 'low' : 'high', rating: posRating };
   }
-  return { familiarity: 'none', rating: player?.rating || 70 };
+  return { familiarity: 'none', rating: posRating };
+}
+function slotMatchRating(player, slotRole, slotCode) {
+  const fit = slotPositionFit(player, slotCode);
+  const pen = slotPenalty(player, slotRole, slotCode);
+  return Math.max(30, fit.rating - pen);
 }
 function playerNameKey(name) {
   return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -178,13 +183,15 @@ function slotHtml(s, i, o) {
   const last = esc(o.player.name.split(' ').slice(-1)[0]);
   const pen = slotPenalty(o.player, s.role, code);
   const fit = slotPositionFit(o.player, code);
+  const effRating = Math.max(30, fit.rating - pen);
   const bg = pen >= 10 ? '#b91c1c' : pen >= 5 ? '#d97706' : '#e0533d';
   let oop = '';
   if (pen) {
-    oop = `<span class="oop-badge" title="${code} o'rniga mos emas: matchda reyting va top-5 stat −${pen}" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 5px">−${pen}</span>`;
+    oop = `<span class="oop-badge" title="${code} pozitsiyasi: eFHUB ${fit.rating}, mos emaslik −${pen} → ${effRating}" style="position:absolute;top:-6px;right:-6px;background:${bg};color:#fff;font-size:9px;font-weight:800;border-radius:8px;padding:1px 4px;white-space:nowrap">${effRating} (−${pen})</span>`;
   } else if (fit.familiarity !== 'primary') {
     const fbg = fit.familiarity === 'high' ? '#15803d' : '#0f766e';
-    oop = `<span class="oop-badge" title="${code} qo'shimcha pozitsiyasi: reyting ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:${fbg};color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
+    const fLbl = fit.familiarity === 'high' ? "to'liq" : 'qisman';
+    oop = `<span class="oop-badge" title="${code} qo'shimcha pozitsiyasi (${fLbl}): reyting ${fit.rating}" style="position:absolute;top:-6px;right:-6px;background:${fbg};color:#fff;font-size:10px;font-weight:800;border-radius:8px;padding:1px 5px">${fit.rating}</span>`;
   }
   return `<button class="slot-pos" style="${style}" data-club="slot" data-id="${i}">
     ${miniCard(o.player)}${oop}<span class="slot-role">${last}</span></button>`;
@@ -291,21 +298,33 @@ function setFormation(f) {
   const next = Array(11).fill(null);
   const layout = slotsFor(f);
   const codes = positionCodes(f);
-  // 1-bosqich: asosiy yoki qo'shimcha pozitsiyasi mos keladiganlarni qo'yish
+  // 1-bosqich: asosiy yoki qo'shimcha pozitsiyasi mos keladiganlarni eng yuqori slot reytingi bo'yicha qo'yish
   layout.forEach((s, i) => {
-    const idx = remaining.findIndex((r) => slotPenalty(r.player, s.role, codes[i]) === 0);
-    if (idx !== -1) {
-      next[i] = remaining[idx].id;
-      remaining.splice(idx, 1);
+    let bestIdx = -1;
+    let bestRat = -1;
+    remaining.forEach((r, idx) => {
+      if (slotPenalty(r.player, s.role, codes[i]) !== 0) return;
+      const rat = slotMatchRating(r.player, s.role, codes[i]);
+      if (rat > bestRat) { bestRat = rat; bestIdx = idx; }
+    });
+    if (bestIdx !== -1) {
+      next[i] = remaining[bestIdx].id;
+      remaining.splice(bestIdx, 1);
     }
   });
   // 2-bosqich: bir sektordagi mos o'rinlarga (masalan CMF -> RMF, −2) qo'yish
   layout.forEach((s, i) => {
     if (next[i]) return;
-    const idx = remaining.findIndex((r) => r.role === s.role);
-    if (idx !== -1) {
-      next[i] = remaining[idx].id;
-      remaining.splice(idx, 1);
+    let bestIdx = -1;
+    let bestRat = -1;
+    remaining.forEach((r, idx) => {
+      if (r.role !== s.role) return;
+      const rat = slotMatchRating(r.player, s.role, codes[i]);
+      if (rat > bestRat) { bestRat = rat; bestIdx = idx; }
+    });
+    if (bestIdx !== -1) {
+      next[i] = remaining[bestIdx].id;
+      remaining.splice(bestIdx, 1);
     }
   });
   // 3-bosqich: qolganlarni bo'sh o'rinlarga joylash
@@ -328,23 +347,28 @@ function openSlotSheet(i) {
       const da = starterHasSameName(a.ownedId, i) ? 1 : 0;
       const db = starterHasSameName(b.ownedId, i) ? 1 : 0;
       if (da !== db) return da - db;
-      return slotPenalty(a.player, role, code) - slotPenalty(b.player, role, code);
+      const penDiff = slotPenalty(a.player, role, code) - slotPenalty(b.player, role, code);
+      if (penDiff !== 0) return penDiff;
+      return slotMatchRating(b.player, role, code) - slotMatchRating(a.player, role, code);
     });
 
   openSheet(`
     <h3>${code} (${ROLE_LABEL[role]}) o'rni</h3>
     ${CLUB.slots[i] ? `<button class="btn small danger full" data-club="remove" data-id="${i}" style="margin-bottom:12px">O'yinchini chiqarish</button>` : ''}
-    <div class="muted" style="margin-bottom:8px;font-size:12px">Mos / qo'shimcha pozitsiya: jarimasiz | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
+    <div class="muted" style="margin-bottom:8px;font-size:12px">Mos / qo'shimcha: eFHUB reytingi (jarimasiz) | Bir sektor: −2 | Boshqa chiziq: −5 | GK farqi: −10</div>
     <div class="grid">
       ${bench.map((o) => {
         const dup = starterHasSameName(o.ownedId, i);
         const pen = slotPenalty(o.player, role, code);
         const fit = slotPositionFit(o.player, code);
+        const effRating = Math.max(30, fit.rating - pen);
         const badge = dup
           ? '<small style="color:var(--muted)">Tarkibda bor</small>'
           : (pen
-            ? `<small style="color:#e0533d">−${pen}</small>`
-            : (fit.familiarity !== 'primary' ? `<small style="color:#6be58a">${code}: ${fit.rating} ★</small>` : ''));
+            ? `<small style="color:#ff8a75">${code}: ${effRating} (−${pen})</small>`
+            : (fit.familiarity !== 'primary'
+              ? `<small style="color:${fit.familiarity === 'high' ? '#6be58a' : '#5eead4'}">${code}: ${fit.rating} ${fit.familiarity === 'high' ? '★' : '◐'}</small>`
+              : `<small style="color:#a3e635">${code}: ${fit.rating}</small>`));
         return `
         <div class="pick" data-club="place" data-id="${o.ownedId}" data-index="${i}" style="${dup ? 'opacity:.45' : ''}">
           ${miniCard(o.player)}${badge}
@@ -373,11 +397,14 @@ function benchQuickPlace(ownedId) {
   const codes = positionCodes(CLUB.formation);
   let bestIdx = -1;
   let bestPen = 99;
+  let bestRat = -1;
   layout.forEach((s, i) => {
     if (CLUB.slots[i]) return;
     const pen = slotPenalty(player, s.role, codes[i]);
-    if (pen < bestPen) {
+    const rat = slotMatchRating(player, s.role, codes[i]);
+    if (pen < bestPen || (pen === bestPen && rat > bestRat)) {
       bestPen = pen;
+      bestRat = rat;
       bestIdx = i;
     }
   });

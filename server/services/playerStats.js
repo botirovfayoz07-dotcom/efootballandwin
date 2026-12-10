@@ -16,6 +16,7 @@ const GROUP_STATS = {
 
 const { roleOfPos: roleOf } = require('../utils/positions');
 const {
+  canon,
   hasFullStats,
   progressStatsByBonus,
   computePositionRatings,
@@ -81,19 +82,19 @@ function effectiveStats(player, bonus = 0, penalty = 0) {
   return out;
 }
 
-// Slot pozitsiyasi uchun o'yinchining haqiqiy reytingini hisoblaydi (asosiy, qo'shimcha yoki jarimali pozitsiya)
+// Slot pozitsiyasi uchun o'yinchining haqiqiy reytingini hisoblaydi (asosiy, qo'shimcha yoki qolgan jarimali pozitsiya)
 function resolveSlotRating(player, targetPos, bonus = 0, penalty = 0) {
   const bNum = Number(bonus) || 0;
   const mDelta = moodDelta(player?.mood);
-  const fam = targetPos ? familiarityFor(player, targetPos) : 'primary';
-  if (fam === 'high' || fam === 'low') {
-    const posRatings = computePositionRatings(player, bNum);
-    const key = String(targetPos || '').trim().toUpperCase();
-    const posOvr = posRatings[key] ?? ((Number(player?.rating) || 70) + bNum);
+  const key = targetPos ? canon(targetPos) : canon(player?.position || 'CMF');
+  const fam = targetPos ? familiarityFor(player, key) : 'primary';
+  const posRatings = computePositionRatings(player, bNum);
+  const posOvr = posRatings[key] ?? ((Number(player?.rating) || 70) + bNum);
+  if (fam === 'primary' || fam === 'high' || fam === 'low') {
     return Math.max(30, posOvr + mDelta);
   }
-  const base = (Number(player?.rating) || 70) + bNum + mDelta;
-  return Math.max(30, base - Math.max(0, Number(penalty) || 0));
+  const pen = Math.max(0, Number(penalty) || 0);
+  return Math.max(30, posOvr + mDelta - pen);
 }
 
 module.exports = {

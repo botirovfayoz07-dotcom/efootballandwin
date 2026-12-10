@@ -114,7 +114,7 @@ async function getPackDetails(packId, userId) {
   };
 }
 
-const OPEN_COUNTS = [1, 3]; // bittadan yoki uchtadan ochish
+const OPEN_COUNTS = [1, 3, 5]; // bittadan, uchtadan yoki beshtadan ochish
 
 // Foydalanuvchi har bir packdan qancha marta ochganini hisoblaydi: { packId -> son }
 async function countOpens(userId, packIds, session) {
@@ -138,6 +138,30 @@ function priceFor(pack) {
   return pack.price;
 }
 
+// 5x ochishda packdagi 1–2% (<= 2.5%) kam uchraydigan va yuqori reytingli kuchli o'yinchilar tushish vazni oshiriladi
+function applyFiveXBoost(pool, fullTotalWeight, topTierCutoff) {
+  const hasRareTier = pool.some(
+    (x) => ((x.weight / fullTotalWeight) * 100) <= 2.5 && (Number(x.player?.rating) || 0) >= topTierCutoff
+  );
+  if (hasRareTier) {
+    return pool.map((x) => {
+      const basePct = (x.weight / fullTotalWeight) * 100;
+      const isBoosted = basePct <= 2.5 && (Number(x.player?.rating) || 0) >= topTierCutoff;
+      return {
+        player: x.player,
+        weight: Math.max(1, Math.round(x.weight * (isBoosted ? 3 : 1))),
+      };
+    });
+  }
+  return pool.map((x) => {
+    const isTop = (Number(x.player?.rating) || 0) >= topTierCutoff;
+    return {
+      player: x.player,
+      weight: Math.max(1, Math.round(x.weight * (isTop ? 3 : 2))),
+    };
+  });
+}
+
 // Foydalanuvchida allaqachon bor o'yinchilar tushmaydi; bitta ochishda takrorlanmaydi
 async function pickDrops(pack, userId, count, session) {
   const ids = pack.entries.map((e) => e.player);
@@ -147,15 +171,24 @@ async function pickDrops(pack, userId, count, session) {
   const owned = await OwnedPlayer.find({ owner: userId, player: { $in: ids } }).select('player').session(session).lean();
   const ownedIds = new Set(owned.map((o) => String(o.player)));
 
-  const pool = pack.entries
-    .filter((e) => byId.has(String(e.player)) && !ownedIds.has(String(e.player)))
+  const allActive = pack.entries
+    .filter((e) => byId.has(String(e.player)))
     .map((e) => {
       const player = byId.get(String(e.player));
-      return { player, weight: e.weight ?? dropWeight(player) };
+      return { player, weight: e.weight ?? dropWeight(player), owned: ownedIds.has(String(e.player)) };
     });
+
+  let pool = allActive.filter((x) => !x.owned).map(({ player, weight }) => ({ player, weight }));
 
   if (!pool.length) throw new AppError(409, "Bu packdagi barcha o'yinchilar sizda allaqachon bor");
   if (pool.length < count) throw new AppError(409, `Bu packda ${count} ta yangi o'yinchi qolmagan`);
+
+  if (count === 5) {
+    const fullTotalWeight = allActive.reduce((s, x) => s + x.weight, 0) || 1;
+    const sortedRatings = allActive.map((x) => Number(x.player?.rating) || 0).sort((a, b) => a - b);
+    const topTierCutoff = Math.round((sortedRatings[0] + sortedRatings[sortedRatings.length - 1]) / 2);
+    pool = applyFiveXBoost(pool, fullTotalWeight, topTierCutoff);
+  }
 
   const picked = [];
   for (let i = 0; i < count; i++) {
@@ -173,7 +206,7 @@ async function openPack(args) {
 }
 
 async function openPackTx({ userId, packId, useBonus, count = 1, idempotencyKey }) {
-  if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Pack faqat bittadan ochiladi");
+  if (!OPEN_COUNTS.includes(count)) throw new AppError(400, "Pack faqat 1x, 3x yoki 5x ochiladi");
 
   return runIdempotent({
     key: idempotencyKey,
@@ -245,4 +278,4 @@ async function openedView(ownedIds) {
   return { players, player: players[0] || null, flags };
 }
 
-module.exports = { dropWeight, listPacks, getPackDetails, getPackPreview, openPack, openedView, OPEN_COUNTS };
+module.exports = { dropWeight, applyFiveXBoost, listPacks, getPackDetails, getPackPreview, openPack, openedView, OPEN_COUNTS };

@@ -220,19 +220,57 @@ function miniCard(p) {
 
 function openPlayerInfo(p) {
   const addList = Array.isArray(p.additionalPositions) ? p.additionalPositions : [];
-  const addHtml = addList.length
-    ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">
-        <small class="muted" style="display:block;margin-bottom:6px">Qo'shimcha pozitsiyalar</small>
-        <div style="display:flex;flex-wrap:wrap;gap:6px">
-          ${addList.map((ap) => {
-            const pos = String(ap.position || ap).toUpperCase();
-            const r = p.positionRatings?.[pos];
-            const col = Number(ap.familiarity) === 1 ? '#0f766e' : '#15803d';
-            return `<span style="background:${col};color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:8px">${esc(pos)}${r ? ` · ${r}` : ''}</span>`;
-          }).join('')}
-        </div>
-      </div>`
-    : '';
+  const pRatings = p.positionRatings && typeof p.positionRatings === 'object' ? p.positionRatings : null;
+  let addHtml = '';
+  if (pRatings) {
+    const canonMap = { LCB: 'CB', RCB: 'CB', LWB: 'LB', RWB: 'RB', CDM: 'DMF', CM: 'CMF', CAM: 'AMF', LM: 'LMF', RM: 'RMF', LW: 'LWF', RW: 'RWF', ST: 'CF' };
+    const norm = (pos) => { const u = String(pos || '').toUpperCase(); return canonMap[u] || u; };
+    const pCanon = norm(p.position);
+    const famMap = new Map();
+    addList.forEach((ap) => { famMap.set(norm(ap.position || ap), Number(ap.familiarity) === 1 ? 'low' : 'high'); });
+    const rows = [
+      ['LWF', 'CF', 'RWF'],
+      ['', 'SS', ''],
+      ['LMF', 'AMF', 'RMF'],
+      ['', 'CMF', ''],
+      ['', 'DMF', ''],
+      ['LB', 'CB', 'RB'],
+      ['', 'GK', ''],
+    ];
+    const cell = (pos) => {
+      if (!pos) return '<span></span>';
+      const ovr = pRatings[pos] ?? p.rating ?? '—';
+      const isPrim = pos === pCanon;
+      const fam = isPrim ? 'primary' : (famMap.get(pos) || 'none');
+      const bg = fam === 'primary' ? '#16a34a' : fam === 'high' ? '#15803d' : fam === 'low' ? '#0f766e' : 'rgba(255,255,255,.08)';
+      const border = fam === 'primary' ? '1px solid #4ade80' : '1px solid rgba(255,255,255,.1)';
+      const col = fam === 'none' ? '#cbd5e1' : '#fff';
+      return `<div style="background:${bg};border:${border};color:${col};border-radius:7px;padding:4px 7px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700"><span>${pos}</span><b>${ovr}</b></div>`;
+    };
+    addHtml = `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+      <small class="muted" style="display:block;margin-bottom:6px">Pozitsiyalar bo'yicha reyting (eFHUB)</small>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">
+        ${rows.flat().map(cell).join('')}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:10px;color:var(--muted)">
+        <span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#16a34a;margin-right:3px"></i>Asosiy</span>
+        <span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#15803d;margin-right:3px"></i>To'liq</span>
+        <span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#0f766e;margin-right:3px"></i>Qisman</span>
+        <span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:rgba(255,255,255,.2);margin-right:3px"></i>Qolgan</span>
+      </div>
+    </div>`;
+  } else if (addList.length) {
+    addHtml = `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">
+      <small class="muted" style="display:block;margin-bottom:6px">Qo'shimcha pozitsiyalar</small>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${addList.map((ap) => {
+          const pos = String(ap.position || ap).toUpperCase();
+          const col = Number(ap.familiarity) === 1 ? '#0f766e' : '#15803d';
+          return `<span style="background:${col};color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:8px">${esc(pos)}</span>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
   openSheet(`<div class="sheet-head">
       <div class="pinfo-art">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : `<div class="pinfo-letter">${letter(p.name)}</div>`}</div>
       <h3>${esc(p.name)}</h3>
@@ -274,8 +312,9 @@ document.addEventListener('click', (e) => {
 }, true);
 
 function bigCard(p) {
-  return `<div class="pcard gold">
+  return `<div class="pcard ${tier(p.rating)}" data-pkey="${cacheCard(p)}">
     <div class="pc-art">${p.photoUrl ? `<img loading="lazy" src="${esc(p.photoUrl)}" alt="">` : letter(p.name)}</div>
+    ${p.boost ? `<span class="pc-boost">+${p.boost}</span>` : ''}
     <div class="pc-info">
       <div class="pc-name">${esc(p.name)}</div>
       <div class="pc-sub">${esc(p.club)} · #${p.code}</div>
@@ -335,15 +374,18 @@ const PACK_TITLE = { box: 'Standart', icon: 'Icon Players', potw: 'POTW', select
 // Pack ro'yxati (ochish uchun narx va valyuta ma'lumoti)
 let PACK_CACHE = {};
 
-// Pack kartasi: bitta "Ochish" tugmasi (1 ta pack)
+// Pack kartasi: 1x, 3x va 5x ochish tugmalari
 function packCard(p) {
   const free = (p.bonusQuantity || 0) >= 1;
   const price = Number(p.price).toLocaleString('uz-UZ');
   const limitDone = p.remainingOpens === 0;
   const limitText = p.remainingOpens != null && !limitDone ? ` · qoldi: ${p.remainingOpens}` : '';
+  const avail = typeof p.availableCount === 'number' ? p.availableCount : Infinity;
   const btnText = limitDone ? 'Limit tugagan' : free ? '🎁 Ochish' : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`;
-  // 3x: bonus bo'lsa 3 ta bonus, aks holda limit kamida 3 ta ochishga yetsa
-  const can3 = !limitDone && (free ? (p.bonusQuantity || 0) >= 3 : p.remainingOpens == null || p.remainingOpens >= 3);
+  // 3x / 5x: bonus bo'lsa yetarli bonus, aks holda limit va qolgan o'yinchilar soni yetsa
+  const can3 = !limitDone && avail >= 3 && (free ? (p.bonusQuantity || 0) >= 3 : p.remainingOpens == null || p.remainingOpens >= 3);
+  const can5 = !limitDone && avail >= 5 && (free ? (p.bonusQuantity || 0) >= 5 : p.remainingOpens == null || p.remainingOpens >= 5);
+  const icon = CUR_ICON_OF(packCur(p));
   return `<article class="pack ${p.category}">
     <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
@@ -355,7 +397,8 @@ function packCard(p) {
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
       <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone ? 'disabled' : ''}>
         ${btnText}</button>
-      ${can3 ? `<button class="btn small" data-action="open3" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 3x' : `${CUR_ICON_OF(packCur(p))} ${(Number(p.price) * 3).toLocaleString('uz-UZ')} · 3x`}</button>` : ''}
+      ${can3 ? `<button class="btn small" data-action="open3" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 3x' : `${icon} ${(Number(p.price) * 3).toLocaleString('uz-UZ')} · 3x`}</button>` : ''}
+      ${can5 ? `<button class="btn small" data-action="open5" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}" title="5x ochishda 1–2% kuchli o'yinchilar tushish ehtimoli oshadi">${free ? '🎁 5x ⭐' : `${icon} ${(Number(p.price) * 5).toLocaleString('uz-UZ')} · 5x ⭐`}</button>` : ''}
     </div>
   </article>`;
 }
@@ -433,12 +476,55 @@ function rvFlagBig(p, flags) {
     : `<div class="rv-sticker rv-flag-none">🏳️</div>`;
 }
 
-// Bosqichlar (eng yuqori reytingli o'yinchi uchun). Oxirgi bosqichda qolgan o'yinchilar ham chiqadi.
+// Bosqichlar va 4 darajali rarity dizayni (icon > selection/potw > 80+ > <80)
+const TIER_PRIORITY = { icon: 4, special: 3, high: 2, low: 1 };
+const TIER_META = {
+  icon: { label: '★ ICON WALKOUT ★', emblem: '👑', tag: 'ICON', sparks: 22 },
+  special: { label: '⚡ SPECIAL PLAYER ⚡', emblem: '⚡', tag: 'SPECIAL', sparks: 14 },
+  high: { label: '⭐ GOLD STANDARD 80+ ⭐', emblem: '🌟', tag: '80+', sparks: 8 },
+  low: { label: '⚽ STANDARD PACK', emblem: '⚽', tag: 'STANDARD', sparks: 0 },
+};
+
+function packRarityTier(p) {
+  const cat = String(p?.category || '').toLowerCase();
+  const rat = Number(p?.rating) || 0;
+  if (cat === 'icon') return 'icon';
+  if (cat === 'selection' || cat === 'potw') return 'special';
+  if (rat >= 80) return 'high';
+  return 'low';
+}
+
+function sortOpeningPlayers(players) {
+  return [...(players || [])].sort(
+    (a, b) => (TIER_PRIORITY[packRarityTier(b)] - TIER_PRIORITY[packRarityTier(a)]) || ((Number(b.rating) || 0) - (Number(a.rating) || 0))
+  );
+}
+
+function flipCardHtml(p, idx, isSingle = false) {
+  const t = packRarityTier(p);
+  const meta = TIER_META[t];
+  const cat = String(p?.category || '').toLowerCase();
+  const tag = t === 'icon' ? 'ICON' : t === 'special' ? (cat === 'potw' ? 'POTW' : 'SELECTION') : meta.tag;
+  const cardBody = isSingle ? bigCard(p) : miniCard(p);
+  return `<div class="flip-card card-${t}" data-flip="${idx}" data-tier="${t}">
+    <div class="flip-inner">
+      <div class="flip-face flip-front">
+        <span class="flip-emblem">${meta.emblem}</span>
+        <span class="flip-tag">${tag}</span>
+        <span class="flip-tap">Ochish</span>
+      </div>
+      <div class="flip-face flip-back">${cardBody}</div>
+    </div>
+  </div>`;
+}
+
+// Bosqichlar (eng kuchli o'yinchi uchun tunnel ko'rsatkichlari, oxirgi bosqichda 3D card flip).
 function openingSteps(won, flags, all) {
-  // Bittadan ochilsa katta karta; uchtadan ochilsa barcha kartalar yonma-yon (eng kattasi birinchi)
-  const finalHtml = all.length > 1
-    ? `<div class="rv-trio">${all.map((p, i) => `<div class="rv-trio-item ${i === 0 ? 'best' : ''}">${miniCard(p)}</div>`).join('')}</div>`
-    : `<div class="rv-card">${bigCard(won)}</div>`;
+  const isMulti = all.length > 1;
+  const finalHtml = isMulti
+    ? `<div class="flip-hint">Kartalarni bosing yoki hammasini birdan oching</div>
+       <div class="flip-grid ${all.length >= 5 ? 'is-five' : ''}">${all.map((p, i) => flipCardHtml(p, i, false)).join('')}</div>`
+    : `<div class="flip-grid is-single">${flipCardHtml(won, 0, true)}</div>`;
   return [
     `<div class="rv-label">Davlat</div>${rvFlagBig(won, flags)}<div class="rv-country">${esc(won.country || '—')}</div>`,
     `<div class="rv-label">Klub</div><div class="rv-club">${esc(won.club || '—')}</div>`,
@@ -447,23 +533,48 @@ function openingSteps(won, flags, all) {
   ];
 }
 
-// players — ochilgan o'yinchilar (reyting bo'yicha, birinchisi animatsiyada)
+// players — ochilgan o'yinchilar (rarity va reyting bo'yicha eng yaxshisi walkout qiladi)
 function playOpening(players, pool, flags = {}) {
   return new Promise((resolve) => {
     const fx = ensureEl('fx');
-    const won = players[0];
+    const sorted = sortOpeningPlayers(players);
+    const won = sorted[0];
+    const tierKey = packRarityTier(won);
+    const meta = TIER_META[tierKey];
+    const cat = String(won?.category || '').toLowerCase();
+    const badgeText = tierKey === 'special'
+      ? (cat === 'potw' ? '⚡ POTW WALKOUT ⚡' : '⚡ SELECTION WALKOUT ⚡')
+      : meta.label;
+    const sparksHtml = Array.from({ length: meta.sparks }, (_, i) => {
+      const left = ((i * 37 + 11) % 92) + 4;
+      const dur = (2.1 + ((i * 7) % 14) * 0.1).toFixed(2);
+      const del = ((i % 9) * 0.22).toFixed(2);
+      return `<i class="op-spark" style="left:${left}%;--sd:${dur}s;--sdel:${del}s"></i>`;
+    }).join('');
+
     const CARD = 104; // 96px tayl + 8px oraliq
-    const items = [...Array.from({ length: 28 }, () => pool[Math.floor(Math.random() * pool.length)]), won];
+    const items = [...Array.from({ length: 22 }, () => pool[Math.floor(Math.random() * pool.length)]), won];
 
     fx.innerHTML = `
-      <div class="opening">
-        <div class="reel-wrap">
+      <div class="opening tier-${tierKey}">
+        <div class="op-tunnel">
+          <div class="op-beam left"></div>
+          <div class="op-beam right"></div>
+          <div class="op-ring r1"></div>
+          <div class="op-ring r2"></div>
+        </div>
+        ${meta.sparks ? `<div class="op-sparks">${sparksHtml}</div>` : ''}
+        <div class="op-top-bar">
+          <span class="op-tier-pill">${badgeText}</span>
+          <button class="op-skip-btn" id="fxSkip">O'tkazish ›</button>
+        </div>
+        <div class="reel-wrap" id="reelWrap">
           <div class="reel-marker"></div>
           <div class="reel" id="reel">${items.map((p) => flagTile(p, flags)).join('')}</div>
         </div>
         <div class="reveal" id="reveal" hidden>
           <div class="rv-steps" id="rvSteps"></div>
-          <p class="reveal-title" id="rvTitle" hidden>${players.length > 1 ? `${players.length} ta yangi o'yinchi!` : "Yangi o'yinchi!"}</p>
+          <p class="reveal-title" id="rvTitle" hidden>${sorted.length > 1 ? `${sorted.length} ta yangi o'yinchi!` : "Yangi o'yinchi!"}</p>
           <button class="btn" id="fxNext">Davom etish</button>
         </div>
       </div>`;
@@ -472,39 +583,92 @@ function playOpening(players, pool, flags = {}) {
     const wrapWidth = reel.parentElement.clientWidth;
     const offset = (items.length - 1) * CARD + CARD / 2 - wrapWidth / 2;
 
-    reel.style.transition = 'transform 3.2s cubic-bezier(.12,.7,.08,1)';
+    reel.style.transition = 'transform 2.35s cubic-bezier(.12,.7,.08,1)';
     requestAnimationFrame(() => requestAnimationFrame(() => {
       reel.style.transform = `translateX(${-offset}px)`;
     }));
 
-    if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+    if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred(tierKey === 'icon' || tierKey === 'special' ? 'heavy' : 'medium');
 
-    const steps = openingSteps(won, flags, players);
+    const steps = openingSteps(won, flags, sorted);
     let idx = 0;
-    const show = (i) => {
-      const box = $('#rvSteps');
-      if (!box) return;
-      box.innerHTML = `<div class="rv-step">${steps[i]}</div>`;
-      const last = i === steps.length - 1;
-      $('#rvTitle').hidden = !last;
-      $('#fxNext').textContent = last ? 'Qabul qilish' : 'Davom etish';
-      if (tg?.HapticFeedback) {
-        if (last) tg.HapticFeedback.notificationOccurred(won.rating >= 90 ? 'success' : 'warning');
-        else tg.HapticFeedback.impactOccurred('light');
+    const isMulti = sorted.length > 1;
+
+    const allFlipped = () => {
+      const cards = Array.from(fx.querySelectorAll('.flip-card'));
+      return !cards.length || cards.every((c) => c.classList.contains('flipped'));
+    };
+
+    const syncFinalBtn = () => {
+      const btn = $('#fxNext');
+      if (!btn) return;
+      if (idx < steps.length - 1) {
+        btn.textContent = 'Davom etish';
+      } else if (isMulti && !allFlipped()) {
+        btn.textContent = 'Hammasini ochish ✨';
+      } else {
+        btn.textContent = 'Qabul qilish ✅';
       }
     };
 
-    // Reel to'xtagach birinchi bosqich (davlat bayrog'i) chiqadi
-    setTimeout(() => {
+    const flipOne = (card) => {
+      if (!card || card.classList.contains('flipped')) return;
+      card.classList.add('flipped');
+      const t = card.dataset.tier || 'low';
+      if (tg?.HapticFeedback) {
+        if (t === 'icon' || t === 'special') tg.HapticFeedback.notificationOccurred('success');
+        else if (t === 'high') tg.HapticFeedback.impactOccurred('medium');
+        else tg.HapticFeedback.impactOccurred('light');
+      }
+      syncFinalBtn();
+    };
+
+    const show = (i) => {
+      const box = $('#rvSteps');
+      if (!box) return;
+      idx = i;
+      box.innerHTML = `<div class="rv-step">${steps[i]}</div>`;
+      const last = i === steps.length - 1;
+      $('#rvTitle').hidden = !last;
+      if ($('#fxSkip')) $('#fxSkip').hidden = last;
+      if ($('#reelWrap')) $('#reelWrap').hidden = last;
+      if (last) {
+        if (isMulti) {
+          box.querySelectorAll('.flip-card').forEach((card) => {
+            card.addEventListener('click', () => flipOne(card));
+          });
+        } else {
+          const single = box.querySelector('.flip-card');
+          setTimeout(() => flipOne(single), 140);
+        }
+      } else if (tg?.HapticFeedback) {
+        tg.HapticFeedback.impactOccurred('light');
+      }
+      syncFinalBtn();
+    };
+
+    const startReveal = (jumpToEnd = false) => {
       if (!$('#reveal')) return;
       $('#reveal').hidden = false;
-      show(0);
-    }, 3300);
+      if (jumpToEnd && $('#reelWrap')) $('#reelWrap').hidden = true;
+      show(jumpToEnd ? steps.length - 1 : 0);
+    };
+
+    const reelTimer = setTimeout(() => startReveal(false), 2450);
+
+    $('#fxSkip').onclick = () => {
+      clearTimeout(reelTimer);
+      startReveal(true);
+    };
 
     $('#fxNext').onclick = () => {
       if (idx < steps.length - 1) {
-        idx++;
-        show(idx);
+        show(idx + 1);
+        return;
+      }
+      if (isMulti && !allFlipped()) {
+        const unflipped = Array.from(fx.querySelectorAll('.flip-card:not(.flipped)'));
+        unflipped.forEach((card, k) => setTimeout(() => flipOne(card), k * 75));
         return;
       }
       fx.innerHTML = '';
@@ -657,6 +821,7 @@ document.addEventListener('click', async (e) => {
       case 'preview': return showPreview(id);
       case 'open': return startOpen(id, 1, Number(price), bonus === 'true');
       case 'open3': return startOpen(id, 3, Number(price), bonus === 'true');
+      case 'open5': return startOpen(id, 5, Number(price), bonus === 'true');
       case 'posFilter': MARKET_POS = id; MARKET_PAGE = 1; return renderMarketPlayers();
       case 'marketSort': MARKET_SORT = id; MARKET_PAGE = 1; return renderMarketPlayers();
       case 'marketPage': MARKET_PAGE = Math.max(1, Number(id) || 1); return renderMarketPlayers();

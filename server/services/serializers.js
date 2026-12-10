@@ -1,4 +1,5 @@
 const { mediaUrl } = require('./mediaService');
+const { computePositionRatings } = require('../utils/efhubEngine');
 
 function serializePlayer(p) {
   return {
@@ -19,6 +20,7 @@ function serializePlayer(p) {
     price: p.price,
     mood: p.mood,
     category: p.category,
+    positionRatings: computePositionRatings(p, 0),
   };
 }
 

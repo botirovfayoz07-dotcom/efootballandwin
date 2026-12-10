@@ -328,6 +328,7 @@ module.exports = {
   WEIGHTS,
   PROGRESSION_SLIDERS,
   STAT_KEYS_LIST,
+  canon,
   hasFullStats,
   normalizeStatsForCalc,
   computeOverallRating,

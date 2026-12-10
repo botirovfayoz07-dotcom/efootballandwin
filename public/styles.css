@@ -146,13 +146,90 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .sheet-x { position: absolute; right: 12px; top: 10px; background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; }
 .sheet-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 8px; }
 
-/* Pack ochish animatsiyasi */
-.opening { position: fixed; inset: 0; z-index: 100; background: radial-gradient(circle at 50% 40%, #174d2a, #04140a 70%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 20px; animation: fade .3s ease; }
-.reel-wrap { position: relative; width: 100%; max-width: 560px; overflow: hidden; padding: 14px 0; }
+/* Pack ochish animatsiyasi: stadion tunneli + 4 darajali rarity nuri + 3x/5x card flip */
+.opening {
+  position: fixed; inset: 0; z-index: 100; overflow-y: auto; overflow-x: hidden;
+  background: radial-gradient(circle at 50% 35%, #163624, #06120b 72%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 20px 16px; animation: fade .3s ease;
+}
+.opening.tier-low { background: radial-gradient(circle at 50% 35%, #163624 0%, #09170f 62%, #030905 100%); }
+.opening.tier-high { background: radial-gradient(circle at 50% 35%, #1f5c32 0%, #143318 48%, #041008 100%); }
+.opening.tier-special { background: radial-gradient(circle at 50% 35%, #0e5a7a 0%, #0b264f 48%, #03091a 100%); }
+.opening.tier-icon { background: radial-gradient(circle at 50% 32%, #6d28d9 0%, #3b0764 36%, #1a062e 68%, #06020d 100%); }
+
+/* Stadion tunneli chiroqlari va nurlari */
+.op-tunnel { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.op-beam {
+  position: absolute; top: -25%; width: 52%; height: 155%; opacity: 0; filter: blur(18px);
+  transform-origin: 50% 0%;
+}
+.op-beam.left { left: -6%; transform: rotate(-22deg); }
+.op-beam.right { right: -6%; transform: rotate(22deg); }
+.tier-high .op-beam { opacity: .34; background: linear-gradient(180deg, rgba(245,197,66,.55), transparent 72%); animation: beamPulse 2.4s ease-in-out infinite alternate; }
+.tier-special .op-beam { opacity: .48; background: linear-gradient(180deg, rgba(56,189,248,.65), rgba(45,212,191,.2) 45%, transparent 76%); animation: beamSweepL 2.8s ease-in-out infinite alternate; }
+.tier-special .op-beam.right { animation-name: beamSweepR; }
+.tier-icon .op-beam { opacity: .68; background: linear-gradient(180deg, rgba(255,215,0,.85), rgba(217,70,239,.35) 48%, transparent 80%); animation: beamSweepL 2.2s ease-in-out infinite alternate; }
+.tier-icon .op-beam.right { animation-name: beamSweepR; }
+@keyframes beamPulse { from { opacity: .22; } to { opacity: .42; } }
+@keyframes beamSweepL { from { transform: rotate(-28deg); opacity: .45; } to { transform: rotate(-10deg); opacity: .78; } }
+@keyframes beamSweepR { from { transform: rotate(28deg); opacity: .45; } to { transform: rotate(10deg); opacity: .78; } }
+
+.op-ring {
+  position: absolute; left: 50%; top: 44%; border-radius: 50%;
+  transform: translate(-50%, -50%); pointer-events: none;
+}
+.op-ring.r1 { width: min(290px, 76vw); height: min(290px, 76vw); border: 2px solid rgba(255,255,255,.12); }
+.op-ring.r2 { width: min(390px, 98vw); height: min(390px, 98vw); border: 1.5px solid rgba(255,255,255,.06); display: none; }
+.tier-low .op-ring.r1 { border-color: rgba(148,163,184,.2); }
+.tier-high .op-ring.r1 { border-color: rgba(245,197,66,.45); box-shadow: 0 0 28px rgba(245,197,66,.22); animation: ringPulse 2s ease-in-out infinite; }
+.tier-special .op-ring.r1 { border-color: rgba(56,189,248,.6); box-shadow: 0 0 36px rgba(56,189,248,.32); animation: ringPulse 1.7s ease-in-out infinite; }
+.tier-special .op-ring.r2 { display: block; border-color: rgba(45,212,191,.35); animation: ringPulse 2.1s ease-in-out infinite reverse; }
+.tier-icon .op-ring.r1 { border-width: 2.5px; border-color: rgba(255,215,0,.85); box-shadow: 0 0 46px rgba(255,215,0,.45), inset 0 0 30px rgba(217,70,239,.25); animation: ringPulse 1.4s ease-in-out infinite; }
+.tier-icon .op-ring.r2 { display: block; border-width: 2px; border-color: rgba(217,70,239,.55); box-shadow: 0 0 55px rgba(217,70,239,.35); animation: ringPulse 1.9s ease-in-out infinite reverse; }
+@keyframes ringPulse { 0%, 100% { transform: translate(-50%, -50%) scale(.96); opacity: .7; } 50% { transform: translate(-50%, -50%) scale(1.04); opacity: 1; } }
+
+.op-sparks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.op-spark {
+  position: absolute; bottom: -12px; width: 6px; height: 6px; border-radius: 50%;
+  animation: sparkRise var(--sd, 2.8s) linear var(--sdel, 0s) infinite;
+}
+.tier-high .op-spark { background: #fde047; box-shadow: 0 0 8px #f59e0b; }
+.tier-special .op-spark { background: #38bdf8; box-shadow: 0 0 10px #2dd4bf; }
+.tier-icon .op-spark { background: #ffd700; box-shadow: 0 0 12px #ffd700, 0 0 20px #e879f9; }
+.tier-icon .op-spark:nth-child(odd) { background: #f472b6; border-radius: 2px; width: 7px; height: 7px; }
+@keyframes sparkRise {
+  0% { transform: translateY(0) scale(.6) rotate(0deg); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: .9; }
+  100% { transform: translateY(-95vh) scale(1.1) rotate(220deg); opacity: 0; }
+}
+
+.op-top-bar {
+  position: relative; z-index: 2; width: 100%; max-width: 520px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.op-tier-pill {
+  font-size: 11px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase;
+  padding: 5px 12px; border-radius: 999px; color: #fff; background: rgba(255,255,255,.12);
+  border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(6px);
+}
+.tier-high .op-tier-pill { border-color: rgba(245,197,66,.6); color: #fde68a; background: rgba(245,197,66,.16); }
+.tier-special .op-tier-pill { border-color: rgba(56,189,248,.75); color: #bae6fd; background: rgba(14,165,233,.22); box-shadow: 0 0 14px rgba(56,189,248,.3); }
+.tier-icon .op-tier-pill { border-color: #ffd700; color: #fef08a; background: linear-gradient(90deg, rgba(168,85,247,.38), rgba(234,179,8,.34)); box-shadow: 0 0 18px rgba(255,215,0,.45); }
+.op-skip-btn {
+  all: unset; cursor: pointer; font-size: 12px; font-weight: 800; color: rgba(255,255,255,.8);
+  padding: 5px 11px; border-radius: 999px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.2);
+}
+.op-skip-btn[hidden] { display: none; }
+
+.reel-wrap { position: relative; z-index: 2; width: 100%; max-width: 560px; overflow: hidden; padding: 14px 0; }
 .reel-marker { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--gold); box-shadow: 0 0 14px var(--gold); z-index: 3; }
+.tier-special .reel-marker { background: #38bdf8; box-shadow: 0 0 16px #38bdf8; }
+.tier-icon .reel-marker { background: #ffd700; box-shadow: 0 0 18px #ffd700, 0 0 28px #e879f9; }
 .reel { display: flex; gap: 8px; width: max-content; padding-left: 0; will-change: transform; }
 .reel .pcard { width: 96px; flex-shrink: 0; }
-.reveal { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; animation: pop .55s cubic-bezier(.2,1.4,.4,1); }
+.reveal { position: relative; z-index: 2; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; animation: pop .55s cubic-bezier(.2,1.4,.4,1); }
 .reveal[hidden] { display: none; }
 @keyframes pop { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
 .reveal-card { width: 200px; }
@@ -161,6 +238,74 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .reveal-card .pc-rating { font-size: 30px; }
 .reveal-card .pc-photo { width: 58%; }
 .reveal-title { font-size: 20px; font-weight: 900; color: var(--gold); text-shadow: 0 0 18px rgba(245,197,66,.7); }
+.tier-special .reveal-title { color: #7dd3fc; text-shadow: 0 0 18px rgba(56,189,248,.8); }
+.tier-icon .reveal-title { color: #fef08a; text-shadow: 0 0 22px rgba(255,215,0,.9), 0 0 34px rgba(217,70,239,.7); }
+
+/* 3D Card Flip (1x, 3x va 5x ochilish) */
+.flip-hint { font-size: 12px; color: rgba(255,255,255,.78); font-weight: 700; margin-bottom: 4px; }
+.flip-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; max-width: min(360px, 94vw); }
+.flip-grid.is-single { max-width: 210px; }
+.flip-grid.is-five { gap: 8px; }
+
+.flip-card {
+  perspective: 900px; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  width: 94px; aspect-ratio: 3 / 4.2; position: relative;
+}
+.flip-grid.is-five .flip-card { width: 86px; }
+.flip-grid.is-single .flip-card { width: 186px; }
+
+.flip-inner {
+  position: relative; width: 100%; height: 100%;
+  transform-style: preserve-3d;
+  transition: transform .65s cubic-bezier(.22, 1.15, .36, 1);
+}
+.flip-card.flipped .flip-inner { transform: rotateY(180deg); }
+.flip-face {
+  position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  border-radius: 14px; overflow: hidden;
+}
+.flip-front {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  color: #fff; text-align: center; padding: 8px; border: 2px solid rgba(255,255,255,.25);
+  box-shadow: 0 6px 18px rgba(0,0,0,.5);
+}
+.flip-card.flipped .flip-front { pointer-events: none; }
+.flip-back { transform: rotateY(180deg); }
+.flip-back .pcard { width: 100%; height: 100%; }
+
+/* 4 daraja bo'yicha karta orqa va old porlashi */
+.flip-card.card-low .flip-front {
+  background: linear-gradient(155deg, #1e3528, #0d1c14);
+  border-color: rgba(148,163,184,.4);
+}
+.flip-card.card-high .flip-front {
+  background: linear-gradient(155deg, #215b33, #11321a 60%, #4d3b0b);
+  border-color: rgba(245,197,66,.75);
+  box-shadow: 0 0 16px rgba(245,197,66,.35);
+}
+.flip-card.card-special .flip-front {
+  background: linear-gradient(155deg, #0ea5e9, #0f2952 55%, #0d9488);
+  border-color: #38bdf8;
+  box-shadow: 0 0 22px rgba(56,189,248,.6);
+}
+.flip-card.card-icon .flip-front {
+  background: linear-gradient(145deg, #4c1d95, #18082e 48%, #78350f);
+  border-color: #ffd700;
+  box-shadow: 0 0 26px rgba(255,215,0,.78), 0 0 38px rgba(217,70,239,.55);
+  animation: iconShimmer 1.6s ease-in-out infinite alternate;
+}
+@keyframes iconShimmer {
+  from { box-shadow: 0 0 20px rgba(255,215,0,.65), 0 0 28px rgba(217,70,239,.45); }
+  to { box-shadow: 0 0 32px rgba(255,215,0,.95), 0 0 46px rgba(217,70,239,.75); }
+}
+.flip-card.flipped.card-icon .flip-back { box-shadow: 0 0 24px rgba(255,215,0,.85), 0 0 36px rgba(217,70,239,.55); }
+.flip-card.flipped.card-special .flip-back { box-shadow: 0 0 20px rgba(56,189,248,.75); }
+.flip-card.flipped.card-high .flip-back { box-shadow: 0 0 16px rgba(245,197,66,.6); }
+
+.flip-emblem { font-size: 24px; line-height: 1; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+.flip-grid.is-single .flip-emblem { font-size: 42px; }
+.flip-tag { font-size: 9px; font-weight: 900; letter-spacing: .8px; text-transform: uppercase; opacity: .92; }
+.flip-tap { font-size: 8px; opacity: .7; }
 
 /* Pastki tablar */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; background: rgba(5,22,11,.94); border-top: 1px solid var(--gold); padding-bottom: env(safe-area-inset-bottom,0); backdrop-filter: blur(10px); }
@@ -183,6 +328,10 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 .rv-country { font-size: 16px; font-weight: 800; }
 .rv-chip { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; font-size: 18px; font-weight: 900; }
 .rv-pos-badge { font-size: 34px; font-weight: 900; color: var(--gold); text-shadow: 0 0 16px rgba(245,197,66,.6); }
+.tier-special .rv-pos-badge { color: #38bdf8; text-shadow: 0 0 18px rgba(56,189,248,.75); }
+.tier-icon .rv-pos-badge { color: #ffd700; text-shadow: 0 0 22px rgba(255,215,0,.9), 0 0 34px rgba(217,70,239,.7); }
+.tier-special .rv-label { color: #7dd3fc; }
+.tier-icon .rv-label { color: #fde047; }
 .rv-card { width: 200px; }
 .rv-card .pcard { width: 200px; aspect-ratio: 3/4.2; }
 @keyframes rvDrop {
@@ -208,9 +357,12 @@ h4 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; }
 /* Ochilish: qolgan o'yinchilar */
 .opening { overflow-y: auto; }
 .rv-steps { max-width: min(340px, 92vw); }
-.rv-trio { display: flex; gap: 10px; align-items: flex-end; justify-content: center; }
+.rv-trio { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; justify-content: center; max-width: min(350px, 94vw); }
 .rv-trio-item .pcard { width: 92px; }
 .rv-trio-item.best .pcard { width: 116px; box-shadow: 0 0 18px rgba(255,214,90,.7), 0 6px 16px rgba(0,0,0,.45); }
+.rv-trio.rv-five { gap: 8px; }
+.rv-trio.rv-five .pcard { width: 84px; }
+.rv-trio.rv-five .rv-trio-item.best .pcard { width: 102px; }
 .rv-rest { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; width: min(320px, 90vw); max-height: 26vh; overflow-y: auto; padding: 2px; }
 .rv-rest .pcard .pc-name { font-size: 8px; }
 .rv-rest .pcard .pc-rating { font-size: 12px; top: 4px; left: 5px; }
