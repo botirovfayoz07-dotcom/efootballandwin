@@ -233,10 +233,10 @@ function packForm(pack = {}) {
       ${field('name', 'Nomi', pack.name)}
       <div class="row">
         ${categorySelect('category', 'Turi', pack.category || 'box')}
-        ${field('price', 'Narx: 1x (coin)', pack.price ?? 500, 'number')}
+        ${field('price', 'Narx: 1x (0 = faqat Free)', pack.price ?? 500, 'number')}
         ${field('openLimit', 'Ochish limiti (har user, 0 = cheksiz)', pack.openLimit ?? 0, 'number')}
       </div>
-      <p class="muted">Valyuta: standart (box) packlar — 🪙 coin, qolgan turlar — 🥇 oltin coin (avtomatik). Ochish narxlari shu valyutada.</p>
+      <p class="muted">Valyuta: standart (box) packlar — 🪙 coin, qolgan turlar — 🥇 oltin coin. Agar narx <b>0</b> qo'yilsa, sotib olish yopiladi — faqat Free imkoniyat bilan ochiladi.</p>
       ${textArea('description', 'Tavsif', pack.description)}
       ${check('isActive', `Faol (faol packda ${PACK_MIN_PLAYERS}–${PACK_MAX_PLAYERS} o'yinchi bo'lishi kerak)`, pack.id ? pack.isActive : true)}
       <h4>O'yinchilar (tanlangan: <span id="packSelCount">${current.size}</span> / ${PACK_MAX_PLAYERS}) — 1x va 5x vazni ixtiyoriy</h4>
@@ -467,6 +467,17 @@ function newsForm(n = {}) {
 function secReset() {
   adminBody().innerHTML = `
     <div class="danger-zone">
+      <h3>💸 Coin, Gold va Free larni 0 ga tushirish</h3>
+      <p class="muted">Barcha foydalanuvchilarning coin, gold coin va bepul (free) packlari bir vaqtda 0 ga tushiriladi. Qaytarib bo'lmaydi.</p>
+      <form class="admin-form" data-admin-form="resetBalances" style="margin-top:8px">
+        ${check('includeBots', 'Bot klublarni ham nolga tushirish', false)}
+        <div class="row" style="align-items:flex-end">
+          <label class="field"><span>Tasdiqlash</span><input name="confirm" placeholder="RESET"></label>
+          <button class="btn small danger" type="submit">0 ga tushirish</button>
+        </div>
+      </form>
+    </div>
+    <div class="danger-zone" style="margin-top:12px">
       <h3>⚠️ Hammasini tozalash</h3>
       <p class="muted">Barcha foydalanuvchilarning o'yinchilari va lineuplari o'chadi (katalogdagi o'yinchilar qoladi). Qaytarib bo'lmaydi.</p>
       <form class="admin-form inline" data-admin-form="resetAll">
@@ -476,7 +487,7 @@ function secReset() {
     </div>
     <div class="danger-zone" style="margin-top:12px">
       <h3>🗑️ Player databaseni tozalash</h3>
-      <p class="muted">Katalogdagi barcha o'yinchilar, userlardagi nusxalari, lineuplar, pack tarkiblari va faol sotuvlar butunlay tozalanadi.</p>
+      <p class="muted">Katalogdagi barcha o'yinchilar, userlardagi nusxalari, lineuplar, pack tarkiblari va faol sotuvlar tozalanadi.</p>
       <form class="admin-form inline" data-admin-form="resetPlayersDb">
         <label class="field"><span>Tasdiqlash</span><input name="confirm" placeholder="RESET"></label>
         <button class="btn small danger" type="submit">Player bazani tozalash</button>
@@ -730,6 +741,19 @@ const FORMS = {
     else await api('/admin/news', { method: 'POST', body });
     toast('Yangilik saqlandi ✅');
     closeSheet();
+    reload();
+  },
+
+  async resetBalances(form) {
+    const f = readForm(form);
+    if (f.confirm !== 'RESET') return toast('Tasdiqlash uchun RESET yozing');
+    if (!(await confirmDialog("DIQQAT! Barcha userlarning coin, gold coin va free packlari 0 ga tushiriladi. Davom etasizmi?"))) return;
+    const r = await api('/admin/reset-balances', {
+      method: 'POST',
+      body: { confirm: f.confirm, includeBots: !!f.includeBots },
+      key: newKey(),
+    });
+    toast(`Nolga tushirildi: ${r.usersCount || 0} ta hisob ✅`);
     reload();
   },
 

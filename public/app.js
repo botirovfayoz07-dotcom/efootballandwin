@@ -478,23 +478,34 @@ async function renderRewards() {
 
     <div class="rw-card">
       <div class="rw-head">
-        <b>🔥 7 kunlik seriya (${daily.streakCount} kun)</b>
+        <b>🔥 Haftalik bonus (${daily.streakCount}/7 kun)</b>
         <span class="muted">📍 Poz. token: <b>${rw.positionTrainers}</b></span>
       </div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">⏰ Kun almashishi: soat ${esc(daily.cutoffTime || '17:00')} gacha · 1 kun kirmasangiz 7-kunga yetilmaydi (bu hafta maks: ${daily.maxReachableDay || 7}-kun)</div>
       <div class="rw-days">
         ${daily.days.map((d) => {
-          const isCur = d.day === daily.nextDay;
-          const isDone = daily.claimedToday ? d.day <= daily.nextDay : d.day < daily.nextDay;
-          return `<div class="rw-day ${isDone ? 'done' : ''} ${isCur && !daily.claimedToday ? 'cur' : ''}">
+          const isCur = d.day === daily.nextDay && !daily.weekCompleted;
+          const isDone = d.day <= (daily.streakCount || 0);
+          const lockedOut = !isDone && daily.maxReachableDay && d.day > daily.maxReachableDay;
+          return `<div class="rw-day ${isDone ? 'done' : ''} ${isCur && !daily.claimedToday && daily.weekActive !== false ? 'cur' : ''}" ${lockedOut ? 'style="opacity:.45" title="O\'tkazib yuborilgan kun sabab bu hafta yetib bo\'lmaydi"' : ''}>
             <small>${d.day}-kun</small>
-            <b>${d.goldCoins ? `🥇${d.goldCoins}` : `🪙${d.coins}`}</b>
-            ${d.trainers ? `<span>📍+${d.trainers}</span>` : d.goldCoins ? `<span>🪙${d.coins}</span>` : ''}
+            <b>${d.goldCoins ? `🥇${d.goldCoins}` : d.coins ? `🪙${d.coins}` : d.pack ? '🎁Free' : '—'}</b>
+            ${d.trainers ? `<span>📍+${d.trainers}</span>` : d.goldCoins && d.coins ? `<span>🪙${d.coins}</span>` : ''}
+            ${d.pack ? `<span style="color:#38bdf8;font-weight:700">🎁 ${esc(d.pack.name)} ×${d.packQty || 1}</span>` : ''}
             ${d.player ? `<span style="color:#6be58a;font-weight:700">⚽ ${esc(d.player.name.split(' ').slice(-1)[0])} (${d.player.rating})</span>` : ''}
           </div>`;
         }).join('')}
       </div>
-      <button class="btn full" data-action="claimDaily" ${daily.claimedToday || daily.enabled === false ? 'disabled' : ''}>
-        ${daily.enabled === false ? "⏸ Kunlik bonus vaqtincha o'chirilgan" : daily.claimedToday ? '✅ Bugungi bonus olingan' : `🎁 ${daily.nextDay}-kun bonusini olish`}
+      <button class="btn full" data-action="claimDaily" ${daily.claimedToday || daily.enabled === false || daily.weekActive === false || daily.weekCompleted ? 'disabled' : ''}>
+        ${daily.enabled === false
+          ? "⏸ Haftalik bonus vaqtincha o'chirilgan"
+          : daily.weekActive === false
+            ? '⏳ Yangi hafta bonuslari tez orada qo\'yiladi'
+            : daily.weekCompleted
+              ? '🏆 Haftalik barcha 7 bonus olindi!'
+              : daily.claimedToday
+                ? '✅ Bugungi bonus olingan'
+                : `🎁 ${daily.nextDay}-kun bonusini olish`}
       </button>
     </div>
 
@@ -508,6 +519,7 @@ async function renderRewards() {
           q.coins ? `🪙 ${q.coins}` : '',
           q.goldCoins ? `🥇 ${q.goldCoins}` : '',
           q.trainers ? `📍 ${q.trainers}` : '',
+          q.pack ? `🎁 ${esc(q.pack.name)} ×${q.packQty || 1}` : '',
           q.player ? `⚽ ${esc(q.player.name)} (${q.player.rating})` : '',
         ].filter(Boolean).join(' · ');
         return `<div class="rw-quest">
@@ -565,28 +577,37 @@ const PACK_TITLE = {
 // Pack ro'yxati (ochish uchun narx va valyuta ma'lumoti)
 let PACK_CACHE = {};
 
-// Pack kartasi: 1x, 3x va 5x ochish tugmalari
+// Pack kartasi: 1x, 3x va 5x ochish tugmalari (narx = 0 bo'lsa faqat Free bilan ochiladi)
 function packCard(p) {
-  const free = (p.bonusQuantity || 0) >= 1;
+  const freeQty = p.bonusQuantity || 0;
+  const free = freeQty >= 1;
+  const isFreeOnly = p.freeOnly || !(Number(p.price) > 0);
   const price = Number(p.price).toLocaleString('uz-UZ');
   const limitDone = p.remainingOpens === 0;
   const limitText = p.remainingOpens != null && !limitDone ? ` · qoldi: ${p.remainingOpens}` : '';
   const avail = typeof p.availableCount === 'number' ? p.availableCount : Infinity;
-  const btnText = limitDone ? 'Limit tugagan' : free ? '🎁 Ochish' : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`;
-  // 3x / 5x: bonus bo'lsa yetarli bonus, aks holda limit va qolgan o'yinchilar soni yetsa
-  const can3 = !limitDone && avail >= 3 && (free ? (p.bonusQuantity || 0) >= 3 : p.remainingOpens == null || p.remainingOpens >= 3);
-  const can5 = !limitDone && avail >= 5 && (free ? (p.bonusQuantity || 0) >= 5 : p.remainingOpens == null || p.remainingOpens >= 5);
+  const blockedFreeOnly = isFreeOnly && !free;
+  const btnText = limitDone
+    ? 'Limit tugagan'
+    : free
+      ? '🎁 Ochish (Free)'
+      : blockedFreeOnly
+        ? '🔒 Faqat Free bilan'
+        : `${CUR_ICON_OF(packCur(p))} ${price} · Ochish`;
+  // 3x / 5x: narx = 0 bo'lsa faqat Free yetganda ochiladi; aks holda sotib olish mumkin
+  const can3 = !limitDone && avail >= 3 && (free ? freeQty >= 3 : (!isFreeOnly && (p.remainingOpens == null || p.remainingOpens >= 3)));
+  const can5 = !limitDone && avail >= 5 && (free ? freeQty >= 5 : (!isFreeOnly && (p.remainingOpens == null || p.remainingOpens >= 5)));
   const icon = CUR_ICON_OF(packCur(p));
   return `<article class="pack ${p.category}">
     <div class="pack-art">${PACK_ICON[p.category] || '⭐'}</div>
     <div class="pack-info">
       <b>${esc(p.name)}</b>
       <small>${p.playerCount} ta o'yinchi${p.description ? ' · ' + esc(p.description) : ''}${limitText}</small>
-      ${free ? `<div class="pack-price">🎁 ${p.bonusQuantity} ta bepul</div>` : ''}
+      ${free ? `<div class="pack-price">🎁 ${freeQty} ta bepul</div>` : isFreeOnly ? '<div class="pack-price muted">🔒 Faqat Free imkoniyat bilan</div>' : ''}
     </div>
     <div class="pack-actions">
       <button class="icon-btn" data-action="preview" data-id="${p.id}" title="Ko'rish">🔍</button>
-      <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone ? 'disabled' : ''}>
+      <button class="btn small" data-action="open" data-id="${p.id}" data-count="1" data-price="${p.price}" data-bonus="${free}" ${limitDone || blockedFreeOnly ? 'disabled' : ''}>
         ${btnText}</button>
       ${can3 ? `<button class="btn small" data-action="open3" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 3x' : `${icon} ${(Number(p.price) * 3).toLocaleString('uz-UZ')} · 3x`}</button>` : ''}
       ${can5 ? `<button class="btn small" data-action="open5" data-id="${p.id}" data-price="${p.price}" data-bonus="${free}">${free ? '🎁 5x' : `${icon} ${(Number(p.price) * 5).toLocaleString('uz-UZ')} · 5x`}</button>` : ''}
@@ -626,7 +647,10 @@ async function showPreview(packId) {
 }
 
 async function startOpen(packId, count, unitPrice, useBonus) {
-  if (PACK_CACHE[packId]?.remainingOpens === 0) return toast('Bu packdan ochish limiti tugagan');
+  const cachedPack = PACK_CACHE[packId] || {};
+  if (cachedPack.remainingOpens === 0) return toast('Bu packdan ochish limiti tugagan');
+  const isFreeOnly = cachedPack.freeOnly || !(Number(unitPrice) > 0);
+  if (!useBonus && isFreeOnly) return toast("Bu pack faqat Free (bepul imkoniyat) bilan ochiladi");
   const price = unitPrice * count; // jami narx
   const currency = packCur(PACK_CACHE[packId] || {});
   const bal = currency === 'gold' ? state.me.goldCoins ?? 0 : state.me.coins;
@@ -1140,18 +1164,22 @@ document.addEventListener('click', async (e) => {
       case 'rewards': return renderRewards();
       case 'claimDaily': {
         const r = await api('/rewards/daily/claim', { method: 'POST', key: newKey() });
-        const extra = r.grantedPlayer
-          ? ` + ⚽ ${r.grantedPlayer.name} (${r.grantedPlayer.rating})`
-          : r.duplicateCoins ? ` + ${r.duplicateCoins} Coin (takroriy o'yinchi)` : '';
-        toast(`+${r.reward?.label || 'Bonus'}${extra} olindi ✅`);
+        const extra = [
+          r.grantedPack ? `🎁 ${r.grantedPack.name} ×${r.grantedPack.quantity} Free` : '',
+          r.grantedPlayer ? `⚽ ${r.grantedPlayer.name} (${r.grantedPlayer.rating})` : '',
+          r.duplicateCoins ? `${r.duplicateCoins} Coin (takroriy o'yinchi)` : '',
+        ].filter(Boolean).join(' + ');
+        toast(`+${r.reward?.label || 'Bonus'}${extra ? ` + ${extra}` : ''} olindi ✅`);
         return renderRewards();
       }
       case 'claimQuest': {
         const r = await api(`/rewards/quests/${encodeURIComponent(id)}/claim`, { method: 'POST', key: newKey() });
-        const extra = r.grantedPlayer
-          ? ` · ⚽ ${r.grantedPlayer.name} (${r.grantedPlayer.rating})`
-          : r.duplicateCoins ? ` · +${r.duplicateCoins} Coin` : '';
-        toast(`Topshiriq mukofoti olindi${extra} ✅`);
+        const extra = [
+          r.grantedPack ? `🎁 ${r.grantedPack.name} ×${r.grantedPack.quantity}` : '',
+          r.grantedPlayer ? `⚽ ${r.grantedPlayer.name} (${r.grantedPlayer.rating})` : '',
+          r.duplicateCoins ? `+${r.duplicateCoins} Coin` : '',
+        ].filter(Boolean).join(' · ');
+        toast(`Topshiriq mukofoti olindi${extra ? ` · ${extra}` : ''} ✅`);
         return renderRewards();
       }
       case 'posTrainPick': return openPosTrainSheet(id);

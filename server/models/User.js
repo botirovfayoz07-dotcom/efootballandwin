@@ -51,6 +51,7 @@ const userSchema = new Schema(
     dailyStreak: {
       count: { type: Number, default: 0, min: 0 },
       lastClaimDay: { type: String, default: '' },
+      weekKey: { type: String, default: '' },
     },
     dailyQuests: {
       day: { type: String, default: '' },

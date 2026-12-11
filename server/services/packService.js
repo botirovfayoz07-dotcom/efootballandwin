@@ -79,6 +79,7 @@ async function listPacks({ category, userId }) {
       openLimit: p.openLimit || 0,
       remainingOpens: p.openLimit > 0 ? Math.max(0, p.openLimit - used) : null,
       currency: packCurrency(p),
+      freeOnly: !(Number(p.price) > 0),
       id: String(p._id),
       name: p.name,
       category: p.category,
@@ -110,6 +111,7 @@ async function getPackDetails(packId, userId) {
   const players = await getPackPreview(pack, new Set(owned.map((o) => String(o.player))));
   return {
     id: String(pack._id), name: pack.name, category: pack.category, price: pack.price,
+    freeOnly: !(Number(pack.price) > 0),
     currency: packCurrency(pack),
     remainingOpens: pack.openLimit > 0 && userId
       ? Math.max(0, pack.openLimit - ((await countOpens(userId, [pack._id])).get(String(pack._id)) || 0))
@@ -211,7 +213,9 @@ async function openPackTx({ userId, packId, useBonus, count = 1, idempotencyKey 
         bonus.quantity -= count;
       } else {
         const unit = priceFor(pack);
-        if (unit == null) throw new AppError(400, "Bu ochish turi mavjud emas");
+        if (unit == null || !(Number(unit) > 0)) {
+          throw new AppError(400, "Bu packni sotib olish mumkin emas — faqat Free imkoniyat bilan ochiladi");
+        }
         const cost = unit * count; // 3x ochilsa narx 3 barobar
         spend(user, cur, cost);
         if (cur === 'coin') coinsDelta = -cost;

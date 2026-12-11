@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const Player = require('../models/Player');
+const Pack = require('../models/Pack');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const Settings = require('../models/Settings');
 const { AppError } = require('../errors');
@@ -15,6 +16,7 @@ let cfgCache = null;
 let cfgCacheAt = 0;
 
 const POSITION_TRAINER_PRICE = 1500;
+const DEFAULT_CUTOFF_TIME = '17:00';
 
 const DAILY_REWARDS = [
   { day: 1, coins: 1000, goldCoins: 0, trainers: 0, label: '1 000 Coin' },
@@ -32,50 +34,117 @@ const QUEST_DEFS = [
   { id: 'pack_1', title: '1 ta Pack och', field: 'packsOpened', target: 1, coins: 800, goldCoins: 0, trainers: 1 },
 ];
 
-function buildRewardLabel({ coins = 0, goldCoins = 0, trainers = 0 }) {
+function parseCutoffTime(raw) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(raw || '').trim());
+  if (!m) return { str: DEFAULT_CUTOFF_TIME, minutes: 17 * 60 };
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  return { str: `${m[1]}:${m[2]}`, minutes: hh * 60 + mm };
+}
+
+// O'zbekiston vaqti (UTC+5) va kun almashish soati (masalan 17:00) bo'yicha YYYY-MM-DD davr kaliti
+function dayKey(date = new Date(), cutoffTime = DEFAULT_CUTOFF_TIME) {
+  const { minutes } = parseCutoffTime(cutoffTime);
+  const shiftMin = minutes === 0 ? 0 : (1440 - minutes);
+  return new Date(new Date(date).getTime() + (5 * 60 + shiftMin) * 60 * 1000).toISOString().slice(0, 10);
+}
+
+// Dushanba kunining sanasi (hafta kaliti): shu hafta Dushanba..Yakshanba bir xil weekKey ga tushadi
+function weekKeyOf(periodKey) {
+  const d = new Date(`${periodKey}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  const dow = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dow);
+  return d.toISOString().slice(0, 10);
+}
+
+function emptyDays() {
+  return Array.from({ length: 7 }, (_, i) => ({
+    day: i + 1,
+    coins: 0,
+    goldCoins: 0,
+    trainers: 0,
+    playerId: '',
+    packId: '',
+    packQty: 1,
+    label: 'Mukofot yo\'q',
+  }));
+}
+
+function hasAnyReward(days) {
+  return (Array.isArray(days) ? days : []).some(
+    (d) => (Number(d?.coins) || 0) > 0 || (Number(d?.goldCoins) || 0) > 0 || (Number(d?.trainers) || 0) > 0 || !!d?.playerId || !!d?.packId
+  );
+}
+
+function buildRewardLabel({ coins = 0, goldCoins = 0, trainers = 0, packId = '', packQty = 1 }) {
   const parts = [];
   if (coins > 0) parts.push(`${Number(coins).toLocaleString('ru-RU')} Coin`);
   if (goldCoins > 0) parts.push(`${Number(goldCoins).toLocaleString('ru-RU')} Gold`);
   if (trainers > 0) parts.push(`${trainers} Poz. Token`);
+  if (packId) parts.push(`${Math.max(1, Number(packQty) || 1)} Free Pack`);
   return parts.join(' + ') || '0 Coin';
 }
 
-function defaultConfig() {
+function defaultConfig(now = new Date()) {
+  const curWeek = weekKeyOf(dayKey(now, DEFAULT_CUTOFF_TIME));
   return {
     enabled: true,
     questsEnabled: true,
+    cutoffTime: DEFAULT_CUTOFF_TIME,
+    expireOnMonday: true,
+    weekActive: true,
+    weekKey: curWeek,
     positionTrainerPrice: POSITION_TRAINER_PRICE,
-    days: DAILY_REWARDS.map((d) => ({ ...d })),
-    quests: QUEST_DEFS.map((q) => ({ ...q })),
+    days: DAILY_REWARDS.map((d) => ({ playerId: '', packId: '', packQty: 1, ...d })),
+    nextDays: emptyDays(),
+    quests: QUEST_DEFS.map((q) => ({ playerId: '', packId: '', packQty: 1, ...q })),
   };
 }
 
-function normalizeConfig(raw = {}) {
-  const def = defaultConfig();
-  const enabled = raw.enabled !== undefined ? !!raw.enabled : def.enabled;
-  const questsEnabled = raw.questsEnabled !== undefined ? !!raw.questsEnabled : def.questsEnabled;
-  const clampInt = (v, min, max, fallback) => {
+function normalizeDaysList(rawDays, fallbackList) {
+  const clampInt = (v, min, max, fb) => {
     const n = Number(v);
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fb;
   };
-  const positionTrainerPrice = clampInt(raw.positionTrainerPrice, 0, 1000000, def.positionTrainerPrice);
-
-  const rawDays = Array.isArray(raw.days) ? raw.days : [];
-  const days = def.days.map((d, idx) => {
-    const hit = rawDays.find((x) => Number(x?.day) === d.day) || rawDays[idx] || {};
+  const arr = Array.isArray(rawDays) ? rawDays : [];
+  return fallbackList.map((d, idx) => {
+    const hit = arr.find((x) => Number(x?.day) === d.day) || arr[idx] || {};
     const coins = clampInt(hit.coins, 0, 1000000, d.coins);
     const goldCoins = clampInt(hit.goldCoins, 0, 100000, d.goldCoins);
     const trainers = clampInt(hit.trainers, 0, 50, d.trainers);
     const playerId = typeof hit.playerId === 'string' ? hit.playerId.trim() : '';
+    const packId = typeof hit.packId === 'string' ? hit.packId.trim() : '';
+    const packQty = clampInt(hit.packQty, 1, 20, d.packQty || 1);
     return {
       day: d.day,
       coins,
       goldCoins,
       trainers,
       playerId,
-      label: buildRewardLabel({ coins, goldCoins, trainers }),
+      packId,
+      packQty,
+      label: buildRewardLabel({ coins, goldCoins, trainers, packId, packQty }),
     };
   });
+}
+
+function normalizeConfig(raw = {}) {
+  const def = defaultConfig();
+  const enabled = raw.enabled !== undefined ? !!raw.enabled : def.enabled;
+  const questsEnabled = raw.questsEnabled !== undefined ? !!raw.questsEnabled : def.questsEnabled;
+  const cutoffTime = parseCutoffTime(raw.cutoffTime ?? def.cutoffTime).str;
+  const expireOnMonday = raw.expireOnMonday !== undefined ? !!raw.expireOnMonday : def.expireOnMonday;
+  const clampInt = (v, min, max, fallback) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
+  };
+  const positionTrainerPrice = clampInt(raw.positionTrainerPrice, 0, 1000000, def.positionTrainerPrice);
+
+  const days = normalizeDaysList(raw.days, def.days);
+  const nextDays = normalizeDaysList(raw.nextDays, emptyDays());
+  const weekKey = typeof raw.weekKey === 'string' ? raw.weekKey.trim() : '';
+  const weekActive = raw.weekActive !== undefined ? !!raw.weekActive : hasAnyReward(days);
 
   const rawQuests = Array.isArray(raw.quests) ? raw.quests : [];
   const quests = def.quests.map((q) => {
@@ -86,52 +155,97 @@ function normalizeConfig(raw = {}) {
     const goldCoins = clampInt(hit.goldCoins, 0, 100000, q.goldCoins);
     const trainers = clampInt(hit.trainers, 0, 50, q.trainers);
     const playerId = typeof hit.playerId === 'string' ? hit.playerId.trim() : '';
-    return { ...q, title, target, coins, goldCoins, trainers, playerId };
+    const packId = typeof hit.packId === 'string' ? hit.packId.trim() : '';
+    const packQty = clampInt(hit.packQty, 1, 20, 1);
+    return { ...q, title, target, coins, goldCoins, trainers, playerId, packId, packQty };
   });
 
-  return { enabled, questsEnabled, positionTrainerPrice, days, quests };
+  return {
+    enabled,
+    questsEnabled,
+    cutoffTime,
+    expireOnMonday,
+    weekActive,
+    weekKey,
+    positionTrainerPrice,
+    days,
+    nextDays,
+    quests,
+  };
 }
 
-async function getConfig() {
-  if (cfgCache && Date.now() - cfgCacheAt < TTL_MS) return cfgCache;
-  try {
-    if (typeof Settings?.findOne !== 'function') return defaultConfig();
-    const doc = await Settings.findOne({ key: SETTINGS_KEY }).lean();
-    cfgCache = normalizeConfig(doc?.values || {});
-    cfgCacheAt = Date.now();
-    return cfgCache;
-  } catch (_) {
-    return defaultConfig();
+async function persistWeeklyConfig(next) {
+  if (typeof Settings?.updateOne === 'function') {
+    await Settings.updateOne(
+      { key: SETTINGS_KEY },
+      { $set: { key: SETTINGS_KEY, values: next } },
+      { upsert: true }
+    );
   }
-}
-
-async function saveConfig(body = {}) {
-  const next = normalizeConfig(body);
-  await Settings.updateOne(
-    { key: SETTINGS_KEY },
-    { $set: { key: SETTINGS_KEY, values: next } },
-    { upsert: true }
-  );
   cfgCache = next;
   cfgCacheAt = Date.now();
   return next;
 }
 
-async function resetConfig() {
-  const def = defaultConfig();
-  await Settings.updateOne(
-    { key: SETTINGS_KEY },
-    { $set: { key: SETTINGS_KEY, values: def } },
-    { upsert: true }
-  );
-  cfgCache = def;
-  cfgCacheAt = Date.now();
-  return def;
+async function rollWeekIfNeeded(conf, now = new Date()) {
+  const curWeek = weekKeyOf(dayKey(now, conf.cutoffTime));
+  if (!curWeek) return conf;
+  if (!conf.weekKey) {
+    return persistWeeklyConfig({ ...conf, weekKey: curWeek, weekActive: hasAnyReward(conf.days) });
+  }
+  if (conf.weekKey === curWeek) return conf;
+
+  // Yangi Dushanba boshlandi: agar keyingi hafta navbati bo'lsa o'tkazamiz, aks holda avtomatik yopiladi
+  if (hasAnyReward(conf.nextDays)) {
+    const promoted = normalizeConfig({
+      ...conf,
+      days: conf.nextDays,
+      nextDays: emptyDays(),
+      weekKey: curWeek,
+      weekActive: true,
+    });
+    return persistWeeklyConfig(promoted);
+  }
+  if (conf.expireOnMonday) {
+    const expired = normalizeConfig({
+      ...conf,
+      days: emptyDays(),
+      nextDays: emptyDays(),
+      weekKey: curWeek,
+      weekActive: false,
+    });
+    return persistWeeklyConfig(expired);
+  }
+  return persistWeeklyConfig({ ...conf, weekKey: curWeek });
 }
 
-// O'zbekiston vaqti (UTC+5) bo'yicha YYYY-MM-DD kalit
-function dayKey(date = new Date()) {
-  return new Date(new Date(date).getTime() + 5 * 3600 * 1000).toISOString().slice(0, 10);
+async function getConfig(now = new Date()) {
+  if (cfgCache && Date.now() - cfgCacheAt < TTL_MS) {
+    const curWeek = weekKeyOf(dayKey(now, cfgCache.cutoffTime));
+    if (!cfgCache.weekKey || cfgCache.weekKey === curWeek) return cfgCache;
+  }
+  try {
+    if (typeof Settings?.findOne !== 'function') return defaultConfig(now);
+    const doc = await Settings.findOne({ key: SETTINGS_KEY }).lean();
+    const parsed = normalizeConfig(doc?.values || {});
+    const rolled = await rollWeekIfNeeded(parsed, now);
+    cfgCache = rolled;
+    cfgCacheAt = Date.now();
+    return rolled;
+  } catch (_) {
+    return defaultConfig(now);
+  }
+}
+
+async function saveConfig(body = {}, now = new Date()) {
+  const next = normalizeConfig(body);
+  next.weekKey = weekKeyOf(dayKey(now, next.cutoffTime));
+  next.weekActive = body.weekActive !== undefined ? !!body.weekActive : hasAnyReward(next.days);
+  return persistWeeklyConfig(next);
+}
+
+async function resetConfig(now = new Date()) {
+  return persistWeeklyConfig(defaultConfig(now));
 }
 
 function prevDayKey(day) {
@@ -156,14 +270,23 @@ function releasePriceFor(player, ratingBonus = 0) {
   return Math.round(base * mult);
 }
 
-function computeStatusSnapshot(user, today = dayKey(), cfg = defaultConfig()) {
+function computeStatusSnapshot(user, periodDay = undefined, cfg = defaultConfig()) {
   const conf = normalizeConfig(cfg);
-  const yesterday = prevDayKey(today);
-  const lastClaim = user?.dailyStreak?.lastClaimDay || '';
-  const claimedToday = lastClaim === today;
-  const rawCount = Number(user?.dailyStreak?.count) || 0;
-  const activeCount = claimedToday ? rawCount : (lastClaim === yesterday ? rawCount : 0);
-  const nextDay = claimedToday ? (((activeCount - 1) % 7) + 1) : ((activeCount % 7) + 1);
+  const today = periodDay || dayKey(new Date(), conf.cutoffTime);
+  const wKey = weekKeyOf(today);
+  const streak = user?.dailyStreak || {};
+  const isSameWeek = streak.weekKey
+    ? streak.weekKey === wKey
+    : (streak.lastClaimDay ? weekKeyOf(streak.lastClaimDay) === wKey : false);
+  const activeCount = isSameWeek ? Math.min(7, Math.max(0, Number(streak.count) || 0)) : 0;
+  const claimedToday = isSameWeek && streak.lastClaimDay === today;
+  const weekCompleted = activeCount >= 7;
+  const nextDay = claimedToday ? Math.max(1, activeCount) : Math.min(7, activeCount + 1);
+
+  const dObj = new Date(`${today}T00:00:00Z`);
+  const dow = Number.isNaN(dObj.getTime()) ? 0 : ((dObj.getUTCDay() + 6) % 7); // Du=0..Ya=6
+  const remainingClaimsInWeek = Math.max(0, 7 - dow - (claimedToday ? 1 : 0));
+  const maxReachableDay = Math.min(7, activeCount + remainingClaimsInWeek);
 
   const qRaw = user?.dailyQuests?.day === today ? user.dailyQuests : {};
   const claimedSet = new Set(Array.isArray(qRaw.claimed) ? qRaw.claimed : []);
@@ -180,20 +303,29 @@ function computeStatusSnapshot(user, today = dayKey(), cfg = defaultConfig()) {
       goldCoins: q.goldCoins,
       trainers: q.trainers,
       playerId: q.playerId || '',
+      packId: q.packId || '',
+      packQty: q.packQty || 1,
     };
   });
 
-  const dailyReady = conf.enabled && !claimedToday ? 1 : 0;
+  const dailyReady = (conf.enabled && conf.weekActive !== false && !claimedToday && !weekCompleted) ? 1 : 0;
   const questsReady = conf.questsEnabled ? quests.filter((q) => q.done && !q.claimed).length : 0;
 
   return {
     today,
+    weekKey: wKey,
     questsEnabled: conf.questsEnabled,
     daily: {
       enabled: conf.enabled,
+      weekActive: conf.weekActive !== false,
+      weekKey: wKey,
+      cutoffTime: conf.cutoffTime,
+      expireOnMonday: conf.expireOnMonday,
       claimedToday,
+      weekCompleted,
       streakCount: activeCount,
       nextDay,
+      maxReachableDay,
       days: conf.days,
     },
     quests,
@@ -206,6 +338,7 @@ function computeStatusSnapshot(user, today = dayKey(), cfg = defaultConfig()) {
 async function loadRewardPlayersMap(cfg) {
   const ids = [
     ...(cfg.days || []).map((d) => d.playerId),
+    ...(cfg.nextDays || []).map((d) => d.playerId),
     ...(cfg.quests || []).map((q) => q.playerId),
   ].filter(Boolean);
   if (!ids.length || typeof Player?.find !== 'function') return new Map();
@@ -215,6 +348,33 @@ async function loadRewardPlayersMap(cfg) {
   } catch (_) {
     return new Map();
   }
+}
+
+async function loadRewardPacksMap(cfg) {
+  const ids = [
+    ...(cfg.days || []).map((d) => d.packId),
+    ...(cfg.nextDays || []).map((d) => d.packId),
+    ...(cfg.quests || []).map((q) => q.packId),
+  ].filter(Boolean);
+  if (!ids.length || typeof Pack?.find !== 'function') return new Map();
+  try {
+    const docs = await Pack.find({ _id: { $in: ids } }).select('name category isActive').lean();
+    return new Map(docs.map((p) => [String(p._id), { id: String(p._id), name: p.name, category: p.category }]));
+  } catch (_) {
+    return new Map();
+  }
+}
+
+async function grantRewardPack(session, user, packId, packQty = 1) {
+  if (!packId || typeof Pack?.findById !== 'function') return null;
+  const pack = await Pack.findById(packId).session(session);
+  if (!pack || pack.isActive === false) return null;
+  const qty = Math.max(1, Math.min(20, Math.floor(Number(packQty) || 1)));
+  if (!Array.isArray(user.bonusPacks)) user.bonusPacks = [];
+  const existing = user.bonusPacks.find((b) => String(b.pack) === String(pack._id));
+  if (existing) existing.quantity += qty;
+  else user.bonusPacks.push({ pack: pack._id, quantity: qty });
+  return { id: String(pack._id), name: pack.name, category: pack.category, quantity: qty };
 }
 
 async function grantRewardPlayer(session, user, playerId) {
@@ -242,23 +402,37 @@ async function grantRewardPlayer(session, user, playerId) {
   };
 }
 
-async function getStatus(userId) {
+async function getStatus(userId, now = new Date()) {
   const [user, cfg] = await Promise.all([
     User.findById(userId).select('dailyStreak dailyQuests positionTrainers').lean(),
-    getConfig(),
+    getConfig(now),
   ]);
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
-  const snap = computeStatusSnapshot(user, dayKey(), cfg);
-  const pMap = await loadRewardPlayersMap(cfg);
-  snap.daily.days = snap.daily.days.map((d) => ({ ...d, player: d.playerId ? (pMap.get(d.playerId) || null) : null }));
-  snap.quests = snap.quests.map((q) => ({ ...q, player: q.playerId ? (pMap.get(q.playerId) || null) : null }));
+  const today = dayKey(now, cfg.cutoffTime);
+  const snap = computeStatusSnapshot(user, today, cfg);
+  const [pMap, packMap] = await Promise.all([loadRewardPlayersMap(cfg), loadRewardPacksMap(cfg)]);
+  snap.daily.days = snap.daily.days.map((d) => ({
+    ...d,
+    player: d.playerId ? (pMap.get(d.playerId) || null) : null,
+    pack: d.packId ? (packMap.get(d.packId) || null) : null,
+  }));
+  snap.quests = snap.quests.map((q) => ({
+    ...q,
+    player: q.playerId ? (pMap.get(q.playerId) || null) : null,
+    pack: q.packId ? (packMap.get(q.packId) || null) : null,
+  }));
   return snap;
 }
 
-async function claimDaily({ userId, idempotencyKey }) {
-  const today = dayKey();
-  const cfg = await getConfig();
+async function claimDaily({ userId, idempotencyKey, now = new Date() }) {
+  const cfg = await getConfig(now);
   if (!cfg.enabled) throw new AppError(403, "Kunlik bonus hozircha o'chirilgan");
+  if (cfg.weekActive === false) {
+    throw new AppError(403, "Bu hafta uchun bonuslar yakunlangan. Admin yangi hafta bonuslarini qo'yguncha kuting");
+  }
+  const today = dayKey(now, cfg.cutoffTime);
+  const wKey = weekKeyOf(today);
+
   return runIdempotent({
     key: idempotencyKey,
     type: 'daily_claim',
@@ -266,30 +440,53 @@ async function claimDaily({ userId, idempotencyKey }) {
     run: async (session) => {
       const user = await User.findById(userId).session(session);
       if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
-      if (user.dailyStreak?.lastClaimDay === today) {
+
+      const streak = user.dailyStreak || {};
+      const isSameWeek = streak.weekKey
+        ? streak.weekKey === wKey
+        : (streak.lastClaimDay ? weekKeyOf(streak.lastClaimDay) === wKey : false);
+      const prevCount = isSameWeek ? Math.min(7, Math.max(0, Number(streak.count) || 0)) : 0;
+
+      if (isSameWeek && streak.lastClaimDay === today) {
         throw new AppError(409, 'Bugungi kunlik bonus allaqachon olingan');
       }
-      const yesterday = prevDayKey(today);
-      const prevCount = user.dailyStreak?.lastClaimDay === yesterday ? (Number(user.dailyStreak.count) || 0) : 0;
-      const nextCount = prevCount + 1;
-      const reward = cfg.days[(nextCount - 1) % cfg.days.length];
+      if (prevCount >= 7) {
+        throw new AppError(409, 'Bu haftalik barcha 7 ta bonus olingan');
+      }
 
-      user.dailyStreak = { count: nextCount, lastClaimDay: today };
+      // Ketma-ket kun o'tkazib yuborilsa ham oldinga sakramaydi (masalan: Dushanba=1, Seshanba o'tkazilsa -> Chorshanba=2)
+      const nextCount = prevCount + 1;
+      const reward = cfg.days[nextCount - 1] || cfg.days[0];
+
+      user.dailyStreak = { count: nextCount, lastClaimDay: today, weekKey: wKey };
       if (reward.coins) credit(user, 'coin', reward.coins);
       if (reward.goldCoins) credit(user, 'gold', reward.goldCoins);
       if (reward.trainers) user.positionTrainers = (user.positionTrainers || 0) + reward.trainers;
 
-      const { grantedPlayer, duplicateCoins } = await grantRewardPlayer(session, user, reward.playerId);
+      const [{ grantedPlayer, duplicateCoins }, grantedPack] = await Promise.all([
+        grantRewardPlayer(session, user, reward.playerId),
+        grantRewardPack(session, user, reward.packId, reward.packQty),
+      ]);
       await user.save({ session });
 
       return {
         coinsDelta: (reward.coins || 0) + duplicateCoins,
-        meta: { day: today, streak: nextCount, reward, grantedPlayerId: grantedPlayer?.id || null, duplicateCoins },
+        meta: {
+          day: today,
+          weekKey: wKey,
+          streak: nextCount,
+          reward,
+          grantedPlayerId: grantedPlayer?.id || null,
+          grantedPackId: grantedPack?.id || null,
+          duplicateCoins,
+        },
         result: {
           reward,
           grantedPlayer,
+          grantedPack,
           duplicateCoins,
           streakCount: nextCount,
+          weekKey: wKey,
           coins: user.coins,
           goldCoins: user.goldCoins || 0,
           positionTrainers: user.positionTrainers || 0,
@@ -299,12 +496,12 @@ async function claimDaily({ userId, idempotencyKey }) {
   });
 }
 
-async function claimQuest({ userId, questId, idempotencyKey }) {
-  const cfg = await getConfig();
+async function claimQuest({ userId, questId, idempotencyKey, now = new Date() }) {
+  const cfg = await getConfig(now);
   if (!cfg.questsEnabled) throw new AppError(403, "Kunlik topshiriqlar hozircha o'chirilgan");
   const def = cfg.quests.find((q) => q.id === questId);
   if (!def) throw new AppError(404, 'Topshiriq topilmadi');
-  const today = dayKey();
+  const today = dayKey(now, cfg.cutoffTime);
 
   return runIdempotent({
     key: idempotencyKey,
@@ -325,15 +522,25 @@ async function claimQuest({ userId, questId, idempotencyKey }) {
       if (def.goldCoins) credit(user, 'gold', def.goldCoins);
       if (def.trainers) user.positionTrainers = (user.positionTrainers || 0) + def.trainers;
 
-      const { grantedPlayer, duplicateCoins } = await grantRewardPlayer(session, user, def.playerId);
+      const [{ grantedPlayer, duplicateCoins }, grantedPack] = await Promise.all([
+        grantRewardPlayer(session, user, def.playerId),
+        grantRewardPack(session, user, def.packId, def.packQty),
+      ]);
       await user.save({ session });
 
       return {
         coinsDelta: (def.coins || 0) + duplicateCoins,
-        meta: { day: today, questId: def.id, grantedPlayerId: grantedPlayer?.id || null, duplicateCoins },
+        meta: {
+          day: today,
+          questId: def.id,
+          grantedPlayerId: grantedPlayer?.id || null,
+          grantedPackId: grantedPack?.id || null,
+          duplicateCoins,
+        },
         result: {
           questId: def.id,
           grantedPlayer,
+          grantedPack,
           duplicateCoins,
           coins: user.coins,
           goldCoins: user.goldCoins || 0,
@@ -517,7 +724,8 @@ async function ensureQuestDay(userId, today) {
 
 async function recordPackOpen(userId, count = 1) {
   if (!userId || typeof User?.updateOne !== 'function') return;
-  const today = dayKey();
+  const cfg = await getConfig().catch(() => defaultConfig());
+  const today = dayKey(new Date(), cfg.cutoffTime);
   await ensureQuestDay(userId, today);
   await User.updateOne(
     { _id: userId, 'dailyQuests.day': today },
@@ -527,7 +735,8 @@ async function recordPackOpen(userId, count = 1) {
 
 async function recordMatchProgress(userId, { played = 1, goals = 0 } = {}) {
   if (!userId || typeof User?.updateOne !== 'function') return;
-  const today = dayKey();
+  const cfg = await getConfig().catch(() => defaultConfig());
+  const today = dayKey(new Date(), cfg.cutoffTime);
   await ensureQuestDay(userId, today);
   const inc = {};
   if (played > 0) inc['dailyQuests.matchesPlayed'] = played;
@@ -539,6 +748,7 @@ async function recordMatchProgress(userId, { played = 1, goals = 0 } = {}) {
 
 module.exports = {
   POSITION_TRAINER_PRICE,
+  DEFAULT_CUTOFF_TIME,
   DAILY_REWARDS,
   QUEST_DEFS,
   defaultConfig,
@@ -546,7 +756,9 @@ module.exports = {
   getConfig,
   saveConfig,
   resetConfig,
+  parseCutoffTime,
   dayKey,
+  weekKeyOf,
   prevDayKey,
   releasePriceFor,
   computeStatusSnapshot,

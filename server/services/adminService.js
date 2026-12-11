@@ -239,6 +239,28 @@ async function resetAllCollections({ actorId, idempotencyKey }) {
   });
 }
 
+// Barcha foydalanuvchilarning coin, gold coin va bepul (free) packlarini bir vaqtda 0 ga tushirish
+async function resetAllBalances({ actorId, includeBots = false, idempotencyKey }) {
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'admin_reset_all_balances',
+    userId: actorId,
+    run: async (session) => {
+      const filter = includeBots ? {} : { isBot: { $ne: true } };
+      const res = await User.updateMany(
+        filter,
+        { $set: { coins: 0, goldCoins: 0, bonusPacks: [] } },
+        { session }
+      );
+      const usersCount = res?.modifiedCount ?? res?.matchedCount ?? 0;
+      return {
+        meta: { scope: includeBots ? 'all_with_bots' : 'all_users', usersCount },
+        result: { usersCount, coins: 0, goldCoins: 0, bonusPacks: 0 },
+      };
+    },
+  });
+}
+
 // O'yinchini butunlay o'chirish: egalaridan olinadi, packlardan chiqariladi, sotuvdan olinadi
 async function deletePlayer({ actorId, playerId, idempotencyKey }) {
   return runIdempotent({
@@ -344,6 +366,7 @@ module.exports = {
   grantPlayerAll,
   resetUserCollection,
   resetAllCollections,
+  resetAllBalances,
   deletePlayer,
   deleteAllPlayers,
   createListing,

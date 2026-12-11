@@ -494,6 +494,16 @@ router.post('/reset-all', asyncHandler(async (req, res) => {
   res.json(await admin.resetAllCollections({ actorId: req.actor?._id || req.user._id, idempotencyKey: idempotencyKey(req) }));
 }));
 
+// Barcha foydalanuvchilarning coin, gold coin va free packlarini 0 ga tushirish — body: { confirm: "RESET", includeBots? }
+router.post('/reset-balances', asyncHandler(async (req, res) => {
+  if (req.body?.confirm !== 'RESET') throw new AppError(400, "Tasdiqlash uchun confirm: \"RESET\" yuboring");
+  res.json(await admin.resetAllBalances({
+    actorId: req.actor?._id || req.user._id,
+    includeBots: !!req.body?.includeBots,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
 // Foydalanuvchining barcha o'yinchilari (kolleksiya ko'rish uchun)
 router.get('/users/:id/players', asyncHandler(async (req, res) => {
   const owned = await OwnedPlayer.find({ owner: req.params.id })
