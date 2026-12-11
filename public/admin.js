@@ -5,6 +5,7 @@ const ADMIN = { section: 'players', data: {} };
 const POSITIONS = ['CF', 'SS', 'LWF', 'RWF', 'AMF', 'LMF', 'RMF', 'CMF', 'DMF', 'LB', 'RB', 'CB', 'GK'];
 const MOODS = ['Great', 'Good', 'Normal', 'Poor', 'Terrible'];
 const SECTIONS = {
+  dashboard: 'Statistika',
   players: "O'yinchilar",
   packs: 'Packlar',
   users: 'Foydalanuvchilar',
@@ -63,6 +64,7 @@ function readForm(form) {
 /* ---------- Asosiy ko'rinish ---------- */
 // Admin menyusi: asosiy bo'limlar, ichida kichik bo'limlar
 const ADMIN_GROUPS = [
+  ['Statistika', ['dashboard']],
   ['Database', ['players', 'clubs', 'countries']],
   ['Packlar', ['packs']],
   ['Foydalanuvchilar', ['users', 'reset', 'subscription']],
@@ -106,6 +108,7 @@ function renderAdmin() {
 }
 
 const SECTION_RENDER = {
+  dashboard: secDashboard,
   players: secPlayers,
   packs: secPacks,
   users: () => secUsers(''),
@@ -113,6 +116,38 @@ const SECTION_RENDER = {
   news: secNews,
   reset: secReset,
 };
+
+/* ---------- Statistika / Analitika ---------- */
+async function secDashboard() {
+  const s = await api('/admin/dashboard-stats');
+  const fmtN = (n) => Number(n || 0).toLocaleString('uz-UZ');
+  adminBody().innerHTML = `
+    <div class="toolbar" style="justify-content:space-between">
+      <b>📊 Loyiha umumiy ko‘rsatkichlari</b>
+      <button class="btn small" data-admin="dashRefresh">🔄 Yangilash</button>
+    </div>
+    <div class="stats-row" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:10px">
+      <div><b>${fmtN(s.users.totalHumans)}</b><span>Foydalanuvchilar</span></div>
+      <div><b>${fmtN(s.users.active24h)} / ${fmtN(s.users.active7d)}</b><span>Faol (24s / 7k)</span></div>
+      <div><b>${fmtN(s.users.bots)}</b><span>Bot klublar</span></div>
+      <div><b>${fmtN(s.users.suspended)}</b><span>Bloklangan</span></div>
+    </div>
+    <div class="stats-row" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:10px">
+      <div><b>${fmtN(s.users.totalCoins)}</b><span>Jami Coin</span></div>
+      <div><b>${fmtN(s.users.totalGold)}</b><span>Jami Gold Coin</span></div>
+      <div><b>${fmtN(s.matches.liveNow)}</b><span>Jonli matchlar</span></div>
+      <div><b>${fmtN(s.matches.finishedToday)} / ${fmtN(s.matches.finishedTotal)}</b><span>Match (24s / Jami)</span></div>
+    </div>
+    <div class="stats-row" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:10px">
+      <div><b>${fmtN(s.packs.openedToday)} / ${fmtN(s.packs.openedTotal)}</b><span>Pack (24s / Jami)</span></div>
+      <div><b>${fmtN(s.payments.pending)} / ${fmtN(s.payments.approvedToday)}</b><span>Chek (Kutil. / 24s)</span></div>
+      <div><b>${fmtN(s.market.userActive)} / ${fmtN(s.market.userSold)}</b><span>P2P Bozor (Faol / Sot.)</span></div>
+      <div><b>${fmtN(s.tournaments.active)} / ${fmtN(s.tournaments.upcoming)}</b><span>Turnir (Faol / Yangi)</span></div>
+    </div>
+    <div class="row-card">
+      <div><b>Katalog</b><small>${fmtN(s.catalog.players)} ta o'yinchi · ${fmtN(s.catalog.packs)} ta pack · Bozor jami faol: ${fmtN(s.market.activeAll)}</small></div>
+    </div>`;
+}
 
 /* ---------- O'yinchilar ---------- */
 async function secPlayers() {
@@ -123,6 +158,9 @@ async function secPlayers() {
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn small" data-admin="playerNew">+ Yangi o'yinchi</button>
         <button class="btn small secondary" data-admin="playersResync" ${list.length ? '' : 'disabled'}>🔄 Pozitsiyalarni yangilash</button>
+        <button class="btn small secondary" data-admin="playersExportJson" ${list.length ? '' : 'disabled'}>📤 JSON</button>
+        <button class="btn small secondary" data-admin="playersExportCsv" ${list.length ? '' : 'disabled'}>📊 CSV</button>
+        <button class="btn small secondary" data-admin="playersImportOpen">📥 Import</button>
       </div>
       <button class="btn small danger" data-admin="playersClearAll" ${list.length ? '' : 'disabled'}>🗑️ Bazani tozalash (${list.length})</button>
     </div>
@@ -607,6 +645,69 @@ const ACTIONS = {
     await api(`/admin/news/${id}`, { method: 'DELETE' });
     reload();
   },
+  dashRefresh: () => secDashboard(),
+  playersExportJson: async () => {
+    const data = await api('/admin/players/export?format=json');
+    const txt = JSON.stringify(data, null, 2);
+    try {
+      const blob = new Blob([txt], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `players-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(`Eksport qilindi (${data.count || 0} ta o'yinchi) ✅`);
+    } catch {
+      openSheet(`<h3>JSON Eksport</h3><textarea rows="12" readonly style="width:100%">${esc(txt)}</textarea>`);
+    }
+  },
+  playersExportCsv: async () => {
+    const res = await fetch('/api/admin/players/export?format=csv', {
+      headers: { 'x-init-data': window.Telegram?.WebApp?.initData || '' },
+    });
+    if (!res.ok) throw new Error('CSV eksportda xato');
+    const txt = await res.text();
+    try {
+      const blob = new Blob([txt], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `players-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast('CSV eksport tayyor ✅');
+    } catch {
+      openSheet(`<h3>CSV Eksport</h3><textarea rows="12" readonly style="width:100%">${esc(txt)}</textarea>`);
+    }
+  },
+  playersImportOpen: () => {
+    openSheet(`
+      <h3>📥 O'yinchilarni JSON Import</h3>
+      <form class="admin-form" data-admin-form="playersImportForm">
+        <label class="field"><span>Rejim</span>
+          <select name="mode">
+            <option value="skip">Bor o'yinchilarni o'tkazib yuborish</option>
+            <option value="upsert">Borlarini yangilash (upsert)</option>
+          </select>
+        </label>
+        <label class="field"><span>JSON fayl tanlash</span>
+          <input type="file" accept=".json,application/json" id="admImportFile">
+        </label>
+        <label class="field"><span>Yoki JSON matnini joylashtiring ({ "players": [...] })</span>
+          <textarea name="jsonText" id="admImportTxt" rows="7" placeholder='{"players":[{"name":"...","position":"CF","rating":85}]}'></textarea>
+        </label>
+        <button class="btn full" type="submit">Import qilish</button>
+      </form>`);
+    const fileEl = document.getElementById('admImportFile');
+    if (fileEl) {
+      fileEl.onchange = async () => {
+        const f = fileEl.files?.[0];
+        if (!f) return;
+        const txt = await f.text();
+        const ta = document.getElementById('admImportTxt');
+        if (ta) ta.value = txt;
+      };
+    }
+  },
 };
 
 /* ---------- Formalar (saqlash) ---------- */
@@ -770,6 +871,25 @@ const FORMS = {
     if (!(await confirmDialog("Barcha o'yinchilar katalogi va bog'liq ma'lumotlar o'chiriladi. Davom etasizmi?"))) return;
     const r = await api('/admin/players', { method: 'DELETE', body: { confirm: f.confirm }, key: newKey() });
     toast(`Player bazasi tozalandi (${r.deleted || 0} ta o'yinchi) ✅`);
+    reload();
+  },
+
+  async playersImportForm(form) {
+    const f = readForm(form);
+    let parsed;
+    try {
+      parsed = JSON.parse(String(f.jsonText || '').trim());
+    } catch {
+      return toast("JSON formati noto'g'ri");
+    }
+    const players = Array.isArray(parsed) ? parsed : parsed?.players;
+    if (!Array.isArray(players) || !players.length) return toast("players[] massivi bo'sh");
+    const r = await api('/admin/players/import', {
+      method: 'POST',
+      body: { players, mode: f.mode || 'skip' },
+    });
+    toast(`Import: +${r.created} yangi, ${r.updated} yangilandi, ${r.skipped} o'tkazildi ✅`);
+    closeSheet();
     reload();
   },
 };

@@ -427,6 +427,25 @@ async function processExpiredSeason() {
         points: u.points || 0,
         granted: awarded,
       });
+
+      if (typeof User?.updateOne === 'function') {
+        const tKey = `season:${seasonId}:rank:${rank}`;
+        const tIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
+        await User.updateOne(
+          { _id: u._id, isBot: { $ne: true }, 'trophies.key': { $ne: tKey } },
+          {
+            $push: {
+              trophies: {
+                key: tKey,
+                icon: tIcon,
+                title: `Reyting mavsumi — ${RANK_TITLES[slotKey]}`,
+                subtitle: `${u.points || 0} ball bilan yakunlandi`,
+                earnedAt: nowDate,
+              },
+            },
+          }
+        ).catch(() => {});
+      }
     }
 
     await Settings.updateOne({ key: KEY }, { $set: { 'values.winners': winners } });

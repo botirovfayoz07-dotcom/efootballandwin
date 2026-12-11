@@ -117,6 +117,131 @@ router.get('/players', asyncHandler(async (req, res) => {
   res.json(players.map((p) => ({ ...serializePlayer(p), isActive: p.isActive })));
 }));
 
+router.get('/players/export', asyncHandler(async (req, res) => {
+  const players = await Player.find({}).sort({ code: 1 }).lean();
+  const format = String(req.query.format || 'json').toLowerCase();
+  if (format === 'csv') {
+    const csvCell = (v) => {
+      const s = String(v ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = ['code', 'name', 'position', 'rating', 'maxRating', 'price', 'club', 'country', 'category', 'efhubId', 'isActive'];
+    const lines = [header.join(',')];
+    for (const p of players) {
+      lines.push([
+        p.code ?? '',
+        p.name || '',
+        p.position || 'CF',
+        p.rating ?? 70,
+        p.maxRating ?? '',
+        p.price ?? 0,
+        p.club || '',
+        p.country || '',
+        p.category || 'box',
+        p.efhubId || '',
+        p.isActive !== false ? 'true' : 'false',
+      ].map(csvCell).join(','));
+    }
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="players.csv"');
+    return res.send(`\uFEFF${lines.join('\r\n')}`);
+  }
+  res.json({
+    exportedAt: new Date().toISOString(),
+    count: players.length,
+    players: players.map((p) => ({
+      code: p.code,
+      efhubId: p.efhubId || '',
+      name: p.name,
+      position: p.position,
+      rating: p.rating,
+      maxRating: p.maxRating || null,
+      price: p.price || 0,
+      club: p.club || '',
+      country: p.country || '',
+      category: p.category || 'box',
+      height: p.height || 178,
+      weakFootAccuracy: p.weakFootAccuracy || 2,
+      additionalPositions: Array.isArray(p.additionalPositions) ? p.additionalPositions : [],
+      stats: p.stats || {},
+      photoUrl: p.photoUrl || '',
+      isActive: p.isActive !== false,
+    })),
+  });
+}));
+
+router.post('/players/import', asyncHandler(async (req, res) => {
+  const list = Array.isArray(req.body?.players) ? req.body.players : (Array.isArray(req.body) ? req.body : null);
+  if (!list || !list.length) throw new AppError(400, "Import uchun players[] massivi yuboring");
+  if (list.length > 500) throw new AppError(400, "Bir martada ko'pi bilan 500 ta o'yinchi import qilinadi");
+  const mode = req.body?.mode === 'upsert' ? 'upsert' : 'skip';
+
+  let nextCode = await admin.nextPlayerCode();
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  const errors = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    if (!raw || typeof raw !== 'object') { errors.push(`#${i + 1}: noto'g'ri obyekt`); continue; }
+    const name = String(raw.name || '').trim();
+    const rating = Math.floor(Number(raw.rating));
+    if (!name || !Number.isFinite(rating) || rating < 1 || rating > 120) {
+      errors.push(`#${i + 1} (${name || '?'}): ism yoki reyting noto'g'ri`);
+      continue;
+    }
+    const category = PACK_CATEGORIES.includes(raw.category) ? raw.category : 'box';
+    const position = String(raw.position || 'CF').trim() || 'CF';
+    const maxRating = raw.maxRating ? Math.min(120, Math.max(rating, Math.floor(Number(raw.maxRating)))) : null;
+    const efhubId = raw.efhubId ? String(raw.efhubId).trim() : '';
+
+    let existing = null;
+    if (efhubId) existing = await Player.findOne({ efhubId });
+    if (!existing) existing = await Player.findOne({ name, category });
+
+    if (existing) {
+      if (mode !== 'upsert') {
+        skipped += 1;
+        continue;
+      }
+      existing.position = position;
+      existing.rating = rating;
+      existing.maxRating = maxRating;
+      if (raw.price !== undefined) existing.price = Math.max(0, Math.floor(Number(raw.price) || 0));
+      if (raw.club !== undefined) existing.club = String(raw.club || '').trim();
+      if (raw.country !== undefined) existing.country = String(raw.country || '').trim();
+      if (raw.stats && typeof raw.stats === 'object') existing.stats = raw.stats;
+      if (Array.isArray(raw.additionalPositions)) existing.additionalPositions = raw.additionalPositions;
+      if (raw.isActive !== undefined) existing.isActive = !!raw.isActive;
+      await existing.save();
+      updated += 1;
+    } else {
+      await Player.create({
+        code: nextCode++,
+        efhubId,
+        name,
+        position,
+        rating,
+        maxRating,
+        price: Math.max(0, Math.floor(Number(raw.price) || 0)),
+        club: String(raw.club || '').trim(),
+        country: String(raw.country || '').trim(),
+        category,
+        height: Number(raw.height) || 178,
+        weakFootAccuracy: Number(raw.weakFootAccuracy) || 2,
+        additionalPositions: Array.isArray(raw.additionalPositions) ? raw.additionalPositions : [],
+        stats: raw.stats && typeof raw.stats === 'object' ? raw.stats : {},
+        photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : '',
+        isActive: raw.isActive !== false,
+      });
+      created += 1;
+    }
+  }
+  res.json({ created, updated, skipped, errors: errors.slice(0, 20) });
+}));
+
 // Kanal posti yoki eFHUB havolasi orqali yaratish (eFHUB ma'lumoti kanalga ham zaxiralanadi)
 router.post('/players/from-channel', asyncHandler(async (req, res) => {
   const { url, channelUrl, category } = req.body || {};
@@ -644,6 +769,83 @@ router.get('/catch-news-settings', asyncHandler(async (req, res) => {
 
 router.put('/catch-news-settings', asyncHandler(async (req, res) => {
   res.json(await catchNewsService.saveSettings(req.body || {}));
+}));
+
+/* ----- Admin Statistika / Analitika Dashboardi ----- */
+router.get('/dashboard-stats', asyncHandler(async (req, res) => {
+  const MiniMatch = require('../models/MiniMatch');
+  const Transaction = require('../models/Transaction');
+  const PaymentRequest = require('../models/PaymentRequest');
+  const Tournament = require('../models/Tournament');
+
+  const now = new Date();
+  const dayStart = new Date(now.getTime() - 24 * 3600 * 1000);
+  const weekStart = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+
+  const [
+    totalHumans,
+    bots,
+    active24h,
+    active7d,
+    suspended,
+    balAgg,
+    playersCount,
+    packsCount,
+    miniTotal,
+    miniToday,
+    miniLive,
+    packsTotal,
+    packsToday,
+    payPending,
+    payApprovedToday,
+    marketActive,
+    marketUserActive,
+    marketUserSold,
+    trActive,
+    trUpcoming,
+  ] = await Promise.all([
+    User.countDocuments({ isBot: { $ne: true } }),
+    User.countDocuments({ isBot: true }),
+    User.countDocuments({ isBot: { $ne: true }, lastSeenAt: { $gte: dayStart } }),
+    User.countDocuments({ isBot: { $ne: true }, lastSeenAt: { $gte: weekStart } }),
+    User.countDocuments({ suspended: true }),
+    User.aggregate([
+      { $match: { isBot: { $ne: true } } },
+      { $group: { _id: null, coins: { $sum: '$coins' }, gold: { $sum: { $ifNull: ['$goldCoins', 0] } } } },
+    ]),
+    Player.countDocuments({}),
+    Pack.countDocuments({}),
+    MiniMatch.countDocuments({ status: 'finished' }),
+    MiniMatch.countDocuments({ status: 'finished', updatedAt: { $gte: dayStart } }),
+    MiniMatch.countDocuments({ status: 'live' }),
+    Transaction.countDocuments({ type: 'pack_open' }),
+    Transaction.countDocuments({ type: 'pack_open', createdAt: { $gte: dayStart } }),
+    PaymentRequest.countDocuments({ status: 'pending' }),
+    PaymentRequest.countDocuments({ status: 'approved', updatedAt: { $gte: dayStart } }),
+    MarketListing.countDocuments({ status: 'active' }),
+    MarketListing.countDocuments({ status: 'active', isUserListing: true }),
+    MarketListing.countDocuments({ status: 'sold', isUserListing: true }),
+    Tournament.countDocuments({ status: 'active' }),
+    Tournament.countDocuments({ status: 'upcoming' }),
+  ]);
+
+  res.json({
+    users: {
+      totalHumans,
+      bots,
+      active24h,
+      active7d,
+      suspended,
+      totalCoins: balAgg[0]?.coins || 0,
+      totalGold: balAgg[0]?.gold || 0,
+    },
+    catalog: { players: playersCount, packs: packsCount },
+    matches: { finishedTotal: miniTotal, finishedToday: miniToday, liveNow: miniLive },
+    packs: { openedTotal: packsTotal, openedToday: packsToday },
+    payments: { pending: payPending, approvedToday: payApprovedToday },
+    market: { activeAll: marketActive, userActive: marketUserActive, userSold: marketUserSold },
+    tournaments: { active: trActive, upcoming: trUpcoming },
+  });
 }));
 
 module.exports = router;

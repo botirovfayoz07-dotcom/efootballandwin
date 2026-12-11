@@ -20,7 +20,7 @@ Object.assign(FORMS, {
   async referralSettings(form) {
     const f = readForm(form);
     const r = await api('/admin/referral-settings', { method: 'PUT', body: { reward: f.reward, maxPerUser: f.maxPerUser ?? 0 } });
-    toast(`Taklif bonusi saqlandi: ${Number(r.reward).toLocaleString('uz-UZ')} coin ✅`);
+    toast(`Taklif bonusi saqlandi: ${Number(r.reward).toLocaleString('uz-UZ')} oltin coin ✅`);
     reload();
   },
 });

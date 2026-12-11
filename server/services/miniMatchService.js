@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const MiniMatch = require('../models/MiniMatch');
 const MiniQueue = require('../models/MiniMatchQueue');
+const TournamentMatch = require('../models/TournamentMatch');
 const User = require('../models/User');
 const OwnedPlayer = require('../models/OwnedPlayer');
 const Formation = require('../models/Formation');
@@ -862,12 +863,44 @@ async function pendingChallenges(userId) {
   }));
 }
 
+async function markTournamentEnteredIfNeeded(doc, userId) {
+  if (!doc?.tournamentMatch || sideOf(doc, userId) < 0) return;
+  if (typeof TournamentMatch?.findByIdAndUpdate === 'function') {
+    const updated = await TournamentMatch.findByIdAndUpdate(
+      doc.tournamentMatch,
+      { $addToSet: { enteredUsers: userId } },
+      { new: true }
+    ).select('tournament status').lean().catch(() => null);
+    if (updated?.tournament && updated.status === 'finished') {
+      broadcast('tournament:update', { tournamentId: String(updated.tournament) });
+    }
+  } else if (typeof TournamentMatch?.updateOne === 'function') {
+    await TournamentMatch.updateOne({ _id: doc.tournamentMatch }, { $addToSet: { enteredUsers: userId } }).catch(() => {});
+  }
+}
+
+async function hiddenTournamentMatchSetFor(userId, docs = []) {
+  const tmIds = docs.map((d) => d.tournamentMatch).filter(Boolean);
+  if (!tmIds.length || typeof TournamentMatch?.find !== 'function') return new Set();
+  const uid = String(userId);
+  const tms = await TournamentMatch.find({ _id: { $in: tmIds }, hideUnenteredScore: true })
+    .select('_id enteredUsers')
+    .lean();
+  const hidden = new Set();
+  for (const tm of tms) {
+    const ent = Array.isArray(tm.enteredUsers) ? tm.enteredUsers.map(String) : [];
+    if (!ent.includes(uid)) hidden.add(String(tm._id));
+  }
+  return hidden;
+}
+
 async function getMatch(matchId, userId) {
   let doc = await MiniMatch.findById(matchId).lean();
   if (!doc) throw new AppError(404, "O'yin topilmadi");
   const isParticipant = sideOf(doc, userId) >= 0;
   const canSpectate = !isParticipant && !!doc.tournamentMatch;
   if (!isParticipant && !canSpectate) throw new AppError(403, "Bu o'yin sizniki emas");
+  await markTournamentEnteredIfNeeded(doc, userId);
   if (doc.status === 'live') {
     doc = (await advanceMatchDoc(matchId)) || doc;
   }
@@ -999,6 +1032,38 @@ async function setTactic(matchId, userId, tactic = 'balanced') {
   });
 }
 
+const ALLOWED_EMOTES = ['⚽', '👏', '🔥', '😅', '🤝', '😤'];
+const emoteCooldowns = new Map();
+
+async function sendEmote(matchId, userId, emoji) {
+  const em = String(emoji || '').trim();
+  if (!ALLOWED_EMOTES.includes(em)) throw new AppError(400, "Noto'g'ri reaksiya");
+
+  const doc = await MiniMatch.findById(matchId).select('homeUser awayUser status teams updatedAt').lean();
+  if (!doc) throw new AppError(404, "O'yin topilmadi");
+  const side = sideOf(doc, userId);
+  if (side < 0) throw new AppError(403, "Bu o'yinda faqat ishtirokchilar reaksiya yuboradi");
+  if (!['live', 'finished'].includes(doc.status)) {
+    throw new AppError(400, "Reaksiya faqat o'yin paytida yuboriladi");
+  }
+
+  const cdKey = `${matchId}:${userId}`;
+  const now = Date.now();
+  const prev = emoteCooldowns.get(cdKey) || 0;
+  if (now - prev < 1500) throw new AppError(429, 'Biroz kuting');
+  emoteCooldowns.set(cdKey, now);
+  if (emoteCooldowns.size > 5000) {
+    for (const [k, t] of emoteCooldowns) {
+      if (now - t > 60000) emoteCooldowns.delete(k);
+    }
+  }
+
+  const senderName = doc.teams?.[side]?.name || (side === 0 ? 'Mezbon' : 'Mehmon');
+  const payload = { id: String(doc._id), side, senderName, emoji: em, ts: now };
+  notifyUsers([doc.homeUser, doc.awayUser], 'mm:emote', payload);
+  return payload;
+}
+
 // Foydalanuvchining tugagan o'yinlari (eng yangilari birinchi, raqib nomi va to'liq statistika bilan)
 async function history(userId) {
   const rows = await MiniMatch.find({
@@ -1011,7 +1076,12 @@ async function history(userId) {
     .populate('awayUser', 'username firstName club isBot')
     .lean();
 
-  return rows.map((d) => {
+  const hiddenTm = await hiddenTournamentMatchSetFor(userId, rows);
+  const visibleRows = hiddenTm.size
+    ? rows.filter((d) => !d.tournamentMatch || !hiddenTm.has(String(d.tournamentMatch)))
+    : rows;
+
+  return visibleRows.map((d) => {
     const mySide = sideOf(d, userId);
     const oppDoc = mySide === 0 ? d.awayUser : d.homeUser;
     const oppName = oppDoc?.isBot
@@ -1048,7 +1118,7 @@ async function profileSummary(userId) {
       status: 'finished',
       $or: [{ homeUser: userId }, { awayUser: userId }],
     })
-      .select('homeUser awayUser result.score result.winner')
+      .select('homeUser awayUser tournamentMatch result.score result.winner')
       .lean(),
     history(userId),
     MiniQueue.exists({ userId, matchId: null }),
@@ -1058,6 +1128,8 @@ async function profileSummary(userId) {
       : null,
   ]);
 
+  const hiddenSumTm = await hiddenTournamentMatchSetFor(userId, finishedDocs);
+
   let played = 0;
   let wins = 0;
   let losses = 0;
@@ -1066,6 +1138,7 @@ async function profileSummary(userId) {
   let goalsAgainst = 0;
 
   for (const d of finishedDocs) {
+    if (d.tournamentMatch && hiddenSumTm.has(String(d.tournamentMatch))) continue;
     const mySide = sideOf(d, userId);
     if (mySide < 0) continue;
     const r = d.result || {};
@@ -1233,6 +1306,7 @@ module.exports = {
   getActiveMatch,
   substitute,
   setTactic,
+  sendEmote,
   areFriends,
   onlineJoin,
   onlineStatus,

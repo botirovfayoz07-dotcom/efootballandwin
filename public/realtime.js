@@ -24,6 +24,7 @@
   // Online Match va foydalanuvchi holati hodisalari
   socket.on('mm:update', (detail) => window.dispatchEvent(new CustomEvent('mm:update', { detail })));
   socket.on('mm:tick', (detail) => window.dispatchEvent(new CustomEvent('mm:tick', { detail })));
+  socket.on('mm:emote', (detail) => window.dispatchEvent(new CustomEvent('mm:emote', { detail })));
   socket.on('mm:matched', (detail) => window.dispatchEvent(new CustomEvent('mm:matched', { detail })));
   socket.on('mm:active', (detail) => window.dispatchEvent(new CustomEvent('mm:active', { detail })));
   socket.on('mm:challenge', (detail) => window.dispatchEvent(new CustomEvent('mm:challenge', { detail })));

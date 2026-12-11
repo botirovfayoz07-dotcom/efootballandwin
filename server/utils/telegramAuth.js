@@ -37,6 +37,8 @@ function verifyInitData(initData, botToken, maxAgeSec = 86400, nowMs = Date.now(
   try {
     const user = JSON.parse(params.get('user'));
     if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) return null;
+    const startParam = params.get('start_param');
+    if (startParam) user.start_param = String(startParam).slice(0, 128);
     return user;
   } catch {
     return null;

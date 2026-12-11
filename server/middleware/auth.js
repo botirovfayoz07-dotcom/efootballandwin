@@ -5,14 +5,20 @@ const { verifyInitData } = require('../utils/telegramAuth');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { withUpsertRetry } = require('../utils/upsertRetry');
 const subscriptionService = require('../services/subscriptionService');
-const { applyReferralAndNotify } = require('../services/referralService');
+const { extractReferrerTg, attachPendingReferrerIfEligible, applyReferralAndNotify } = require('../services/referralService');
 
-// Taklif mukofoti kutilayotgan bo'lsa (user kanal obunasidan o'tgach), fonda hisoblaydi
-function applyPendingReferral(user, tg) {
-  if (!user?.pendingReferrerTg) return;
-  applyReferralAndNotify(tg.id, subscriptionService.getTelegram()).catch((err) =>
-    console.error('Taklif mukofotini hisoblashda xato:', err.message)
-  );
+// Taklif mukofoti kutilayotgan bo'lsa (user kanal obunasidan o'tgach), sinxron qulf bilan hisoblaydi
+async function applyPendingReferral(user, tg) {
+  let pending = !!user?.pendingReferrerTg;
+  if (!pending && tg?.start_param && !user?.referredBy) {
+    pending = await attachPendingReferrerIfEligible(tg.id, tg.start_param);
+  }
+  if (!pending) return;
+  try {
+    await applyReferralAndNotify(tg.id, subscriptionService.getTelegram());
+  } catch (err) {
+    console.error('Taklif mukofotini hisoblashda xato:', err.message);
+  }
 }
 
 // Majburiy kanal obunasi: obuna bo'lmagan foydalanuvchiga ilova ochilmaydi (adminlar bundan mustasno)
@@ -66,13 +72,16 @@ const requireAuth = asyncHandler(async (req, res, next) => {
       existing.role = role; // faqat xotirada; env o'zgarishi darhol ta'sir qiladi
       if (existing.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
       if (await subscriptionBlock(tg, role, res)) return;
-      applyPendingReferral(existing, tg);
+      await applyPendingReferral(existing, tg);
       actor = existing;
     }
   }
 
   if (!actor) {
     lastWrite.set(tg.id, now);
+    const refTg = extractReferrerTg(tg.start_param, tg.id);
+    const setOnInsert = { telegramId: tg.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) };
+    if (refTg) setOnInsert.pendingReferrerTg = refTg;
     const user = await withUpsertRetry(() => User.findOneAndUpdate(
       { telegramId: tg.id },
       {
@@ -83,14 +92,14 @@ const requireAuth = asyncHandler(async (req, res, next) => {
           lastName: tg.last_name || '',
           role,
         },
-        $setOnInsert: { telegramId: tg.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) },
+        $setOnInsert: setOnInsert,
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     ));
 
     if (user.suspended && role !== 'admin') return res.status(403).json({ error: BLOCKED_MSG });
     if (await subscriptionBlock(tg, role, res)) return;
-    applyPendingReferral(user, tg);
+    await applyPendingReferral(user, tg);
     actor = user;
   }
 

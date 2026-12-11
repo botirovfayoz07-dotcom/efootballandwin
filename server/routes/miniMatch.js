@@ -73,4 +73,9 @@ router.post('/:id/tactic', asyncHandler(async (req, res) => {
   res.json(await miniMatch.setTactic(req.params.id, req.user._id, req.body?.tactic));
 }));
 
+// Match reaksiyasi (emote): body { emoji }
+router.post('/:id/emote', asyncHandler(async (req, res) => {
+  res.json(await miniMatch.sendEmote(req.params.id, req.user._id, req.body?.emoji));
+}));
+
 module.exports = router;

@@ -1,5 +1,5 @@
 const { Telegraf, Markup } = require('telegraf');
-const { applyReferralAndNotify, getReferralReward } = require('./services/referralService');
+const { extractReferrerTg, attachPendingReferrerIfEligible, applyReferralAndNotify, getReferralReward } = require('./services/referralService');
 const User = require('./models/User');
 const { withUpsertRetry } = require('./utils/upsertRetry');
 const subscriptionService = require('./services/subscriptionService');
@@ -36,23 +36,23 @@ function createBot() {
   bot.start(async (ctx) => {
     // Taklif havolasi: /start ref_<taklif qilganning telegramId>. Faqat yangi user uchun saqlanadi
     // (pendingReferrerTg); mukofot kanal obunasidan keyin hisoblanadi.
-    const match = (ctx.startPayload || '').match(/^ref_(\d+)$/);
-    const referrerTg = match ? Number(match[1]) : null;
+    const referrerTg = extractReferrerTg(ctx.startPayload, ctx.from.id);
 
     // /start: foydalanuvchini bazada yaratish yoki mavjudini saqlash.
     // Mavjud user uchun $setOnInsert hech narsani o'zgartirmaydi (taklif faqat yangi userga bog'lanadi).
     try {
       const start = await getStartValues();
       const setOnInsert = { telegramId: ctx.from.id, coins: start.startCoins, goldCoins: start.startGoldCoins, bonusPacks: startBonusPacks(start) };
-      if (referrerTg && referrerTg !== ctx.from.id) setOnInsert.pendingReferrerTg = referrerTg;
+      if (referrerTg) setOnInsert.pendingReferrerTg = referrerTg;
       await withUpsertRetry(() => User.updateOne(
         { telegramId: ctx.from.id },
         {
           $set: { username: ctx.from.username || '', firstName: ctx.from.first_name || '', lastName: ctx.from.last_name || '' },
           $setOnInsert: setOnInsert,
         },
-        { upsert: true }
+        { upsert: true, setDefaultsOnInsert: true }
       ));
+      if (referrerTg) await attachPendingReferrerIfEligible(ctx.from.id, ctx.startPayload);
     } catch (err) {
       console.error('Start: user yaratishda xato:', err.message);
     }

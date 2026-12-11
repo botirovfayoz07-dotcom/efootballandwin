@@ -11,7 +11,8 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  res.json(await tournamentService.getTournamentDetail(req.params.id, req.user._id));
+  const isAdminView = (req.actorRole || req.user?.role) === 'admin' && req.query.admin === '1';
+  res.json(await tournamentService.getTournamentDetail(req.params.id, req.user._id, { isAdminView }));
 }));
 
 router.post('/:id/join', asyncHandler(async (req, res) => {

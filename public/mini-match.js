@@ -196,7 +196,7 @@ function mountMatchShell(m, root) {
       </div>
     </div>
 
-    <section class="mm-board">
+    <section class="mm-board" style="position:relative">
       <div class="mm-club">
         ${avatarSlot(uids[0], names[0], 'avatar mm-logo')}
         <div class="mm-club-name">${esc(names[0])}</div>
@@ -212,7 +212,12 @@ function mountMatchShell(m, root) {
         <div class="mm-club-name">${esc(names[1])}</div>
         ${m.mySide === 1 ? '<span class="mm-you">Siz</span>' : ''}
       </div>
+      <div id="mmEmotePop" style="display:none;position:absolute;left:50%;bottom:4px;transform:translateX(-50%);background:rgba(15,23,42,.92);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;z-index:5;pointer-events:none;white-space:nowrap"></div>
     </section>
+
+    <div id="mmEmoteBar" hidden style="display:flex;justify-content:center;gap:8px;margin:-4px 0 8px;flex-wrap:wrap">
+      ${['⚽', '👏', '🔥', '😅', '🤝', '😤'].map((em) => `<button type="button" class="btn small" data-mm-emote="${em}" style="padding:4px 10px;font-size:15px">${em}</button>`).join('')}
+    </div>
 
     <div class="mm-stage">
       <section class="mm-card mm-pitch-card">
@@ -383,6 +388,9 @@ function patchMatchState(m) {
   const replayBtn = document.getElementById('mmReplayBtn');
   if (replayBtn) replayBtn.hidden = m.status !== 'finished' || !events.length;
 
+  const emoteBar = document.getElementById('mmEmoteBar');
+  if (emoteBar) emoteBar.hidden = m.spectator || m.mySide < 0 || !['live', 'finished'].includes(m.status);
+
   // Statistika, Hisobot, Taktika va Zamenalar
   const tacWrap = document.getElementById('mmTacticWrap');
   if (tacWrap) {
@@ -541,6 +549,25 @@ window.addEventListener('mm:tick', (e) => {
   }
 });
 
+let emoteHideTimer = null;
+function showMatchEmoteBubble(d) {
+  const pop = document.getElementById('mmEmotePop');
+  if (!pop || !d?.emoji) return;
+  pop.textContent = `${d.emoji} ${d.senderName || ''}`.trim();
+  pop.style.display = 'block';
+  if (emoteHideTimer) clearTimeout(emoteHideTimer);
+  emoteHideTimer = setTimeout(() => {
+    const el = document.getElementById('mmEmotePop');
+    if (el) el.style.display = 'none';
+  }, 2600);
+}
+
+window.addEventListener('mm:emote', (e) => {
+  const d = e.detail;
+  if (!d || MM.id !== d.id || !document.getElementById('mmRoot')) return;
+  showMatchEmoteBubble(d);
+});
+
 window.addEventListener('mm:matched', (e) => {
   const d = e.detail;
   if (d?.matchId && document.getElementById('mmLobby')) {
@@ -638,6 +665,20 @@ document.addEventListener('click', async (e) => {
       });
       patchMatchState(m);
       toast('Taktika yangilandi ✅');
+    } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
+
+  const emBtn = e.target.closest('[data-mm-emote]');
+  if (emBtn && MM.id) {
+    try {
+      const res = await api(`/mini-match/${MM.id}/emote`, {
+        method: 'POST',
+        body: { emoji: emBtn.dataset.mmEmote },
+      });
+      showMatchEmoteBubble(res);
     } catch (err) {
       toast(err.message);
     }

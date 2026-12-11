@@ -27,16 +27,16 @@ const DAILY_REWARDS = [
   { day: 1, coins: 1000, goldCoins: 0, trainers: 0, label: '1 000 Coin' },
   { day: 2, coins: 1500, goldCoins: 0, trainers: 0, label: '1 500 Coin' },
   { day: 3, coins: 2000, goldCoins: 20, trainers: 0, label: '2 000 Coin + 20 Gold' },
-  { day: 4, coins: 2500, goldCoins: 0, trainers: 1, label: '2 500 Coin + 1 Poz. Token' },
+  { day: 4, coins: 2500, goldCoins: 15, trainers: 0, label: '2 500 Coin + 15 Gold' },
   { day: 5, coins: 3500, goldCoins: 40, trainers: 0, label: '3 500 Coin + 40 Gold' },
-  { day: 6, coins: 5000, goldCoins: 0, trainers: 1, label: '5 000 Coin + 1 Poz. Token' },
-  { day: 7, coins: 8000, goldCoins: 100, trainers: 2, label: '8 000 Coin + 100 Gold + 2 Poz. Token' },
+  { day: 6, coins: 5000, goldCoins: 50, trainers: 0, label: '5 000 Coin + 50 Gold' },
+  { day: 7, coins: 8000, goldCoins: 100, trainers: 0, label: '8 000 Coin + 100 Gold' },
 ];
 
 const QUEST_DEFS = [
   { id: 'match_1', title: "1 ta Online Match o'yna", field: 'matchesPlayed', target: 1, coins: 1200, goldCoins: 10, trainers: 0 },
   { id: 'goals_3', title: 'Online Matchda 3 ta gol ur', field: 'goalsScored', target: 3, coins: 1500, goldCoins: 15, trainers: 0 },
-  { id: 'pack_1', title: '1 ta Pack och', field: 'packsOpened', target: 1, coins: 800, goldCoins: 0, trainers: 1 },
+  { id: 'pack_1', title: '1 ta Pack och', field: 'packsOpened', target: 1, coins: 1000, goldCoins: 10, trainers: 0 },
 ];
 
 function parseTimeHm(raw, fallbackStr = DEFAULT_WINDOW_START) {
@@ -173,11 +173,10 @@ function hasAnyReward(days) {
   );
 }
 
-function buildRewardLabel({ coins = 0, goldCoins = 0, trainers = 0, packId = '', packQty = 1 }) {
+function buildRewardLabel({ coins = 0, goldCoins = 0, packId = '', packQty = 1 }) {
   const parts = [];
   if (coins > 0) parts.push(`${Number(coins).toLocaleString('ru-RU')} Coin`);
   if (goldCoins > 0) parts.push(`${Number(goldCoins).toLocaleString('ru-RU')} Gold`);
-  if (trainers > 0) parts.push(`${trainers} Poz. Token`);
   if (packId) parts.push(`${Math.max(1, Number(packQty) || 1)} Free Pack`);
   return parts.join(' + ') || '0 Coin';
 }
@@ -617,7 +616,6 @@ async function claimDaily({ userId, idempotencyKey, now = new Date() }) {
       user.dailyStreak = { count: nextCount, lastClaimDay: today, weekKey: wKey };
       if (reward.coins) credit(user, 'coin', reward.coins);
       if (reward.goldCoins) credit(user, 'gold', reward.goldCoins);
-      if (reward.trainers) user.positionTrainers = (user.positionTrainers || 0) + reward.trainers;
 
       const [{ grantedPlayer, duplicateCoins }, grantedPack] = await Promise.all([
         grantRewardPlayer(session, user, reward.playerId),
@@ -676,7 +674,6 @@ async function claimQuest({ userId, questId, idempotencyKey, now = new Date() })
       user.dailyQuests.claimed = [...claimed, def.id];
       if (def.coins) credit(user, 'coin', def.coins);
       if (def.goldCoins) credit(user, 'gold', def.goldCoins);
-      if (def.trainers) user.positionTrainers = (user.positionTrainers || 0) + def.trainers;
 
       const [{ grantedPlayer, duplicateCoins }, grantedPack] = await Promise.all([
         grantRewardPlayer(session, user, def.playerId),
@@ -804,6 +801,12 @@ async function releasePlayer({ userId, ownedId, idempotencyKey }) {
 
       const price = releasePriceFor(owned.player, owned.ratingBonus || 0);
       await OwnedPlayer.deleteOne({ _id: owned._id }, { session });
+      try {
+        const MarketListing = require('../models/MarketListing');
+        if (typeof MarketListing?.updateMany === 'function') {
+          await MarketListing.updateMany({ ownedPlayer: owned._id, status: 'active' }, { $set: { status: 'cancelled' } }, { session });
+        }
+      } catch (_) {}
       credit(user, 'coin', price);
       await user.save({ session });
       await recalcUsers([user._id], session);
@@ -848,6 +851,12 @@ async function releaseBulk({ userId, maxRating = 79, idempotencyKey }) {
       if (!targets.length) throw new AppError(400, `Zaxirada ${cap} va undan past reytingli o'yinchi yo'q`);
 
       await OwnedPlayer.deleteMany({ _id: { $in: targets } }, { session });
+      try {
+        const MarketListing = require('../models/MarketListing');
+        if (typeof MarketListing?.updateMany === 'function') {
+          await MarketListing.updateMany({ ownedPlayer: { $in: targets }, status: 'active' }, { $set: { status: 'cancelled' } }, { session });
+        }
+      } catch (_) {}
       credit(user, 'coin', earnedCoins);
       await user.save({ session });
       await recalcUsers([user._id], session);

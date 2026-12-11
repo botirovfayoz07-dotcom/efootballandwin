@@ -1,4 +1,4 @@
-// Admin: Haftalik bonuslar (1–7 kun, vaqt chegarasi, Dushanbada almashish, Free Pack), kunlik topshiriqlar va pozitsiya tokeni
+// Admin: Haftalik bonuslar (1–7 kun, vaqt chegarasi, Dushanbada almashish, Free Pack) va kunlik topshiriqlar
 Object.assign(SECTIONS, { dailyBonus: 'Kunlik bonus' });
 Object.assign(SECTION_RENDER, { dailyBonus: secDailyBonus });
 
@@ -42,7 +42,6 @@ function renderDaysEditor(prefix, list, activePlayers, activePacks) {
       <div class="row">
         ${field(`${prefix}_${d.day}_coins`, 'Coin', d.coins ?? 0, 'number')}
         ${field(`${prefix}_${d.day}_goldCoins`, 'Gold', d.goldCoins ?? 0, 'number')}
-        ${field(`${prefix}_${d.day}_trainers`, 'Poz. token', d.trainers ?? 0, 'number')}
       </div>
       <div class="row">
         ${rwPackSelect(`${prefix}_${d.day}_packId`, activePacks, d.packId || '')}
@@ -79,7 +78,6 @@ async function secDailyBonus() {
             <input name="windowEndTime" type="time" value="${val(cfg.windowEndTime || '23:59')}">
           </label>
         </div>
-        ${field('positionTrainerPrice', 'Pozitsiya tokeni narxi (coin)', cfg.positionTrainerPrice ?? 1500, 'number')}
         <small class="muted">Har kuni boshlanish soatidan tugash soatigacha kirgan user bonus oladi. Boshlanish soatida bot foydalanuvchilarga xabar yuboradi. 1 kun kirmasa oldinga sakramaydi — oxirgi kunga faqat barcha kunlarga ketma-ket kirganlar yetadi.</small>
       </div>
 
@@ -107,10 +105,7 @@ async function secDailyBonus() {
             <div class="row">
               ${field(`q_${q.id}_target`, 'Maqsad (soni)', q.target ?? 1, 'number')}
               ${field(`q_${q.id}_coins`, 'Coin', q.coins ?? 0, 'number')}
-            </div>
-            <div class="row">
               ${field(`q_${q.id}_goldCoins`, 'Gold', q.goldCoins ?? 0, 'number')}
-              ${field(`q_${q.id}_trainers`, 'Poz. token', q.trainers ?? 0, 'number')}
             </div>
             <div class="row">
               ${rwPackSelect(`q_${q.id}_packId`, activePacks, q.packId || '')}
@@ -145,7 +140,7 @@ function readDaysForm(raw, prefix, templateList) {
     day: d.day,
     coins: raw[`${prefix}_${d.day}_coins`],
     goldCoins: raw[`${prefix}_${d.day}_goldCoins`],
-    trainers: raw[`${prefix}_${d.day}_trainers`],
+    trainers: 0,
     playerId: raw[`${prefix}_${d.day}_playerId`] || '',
     packId: raw[`${prefix}_${d.day}_packId`] || '',
     packQty: raw[`${prefix}_${d.day}_packQty`] ?? 1,
@@ -164,7 +159,7 @@ Object.assign(FORMS, {
       target: raw[`q_${q.id}_target`],
       coins: raw[`q_${q.id}_coins`],
       goldCoins: raw[`q_${q.id}_goldCoins`],
-      trainers: raw[`q_${q.id}_trainers`],
+      trainers: 0,
       playerId: raw[`q_${q.id}_playerId`] || '',
       packId: raw[`q_${q.id}_packId`] || '',
       packQty: raw[`q_${q.id}_packQty`] ?? 1,
@@ -181,7 +176,6 @@ Object.assign(FORMS, {
         windowStartTime: raw.windowStartTime || '00:00',
         windowEndTime: raw.windowEndTime || '23:59',
         questResetTime: raw.questResetTime || '00:00',
-        positionTrainerPrice: raw.positionTrainerPrice,
         days,
         nextDays,
         quests,

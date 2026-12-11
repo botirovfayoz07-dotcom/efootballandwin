@@ -60,6 +60,16 @@ const userSchema = new Schema(
       packsOpened: { type: Number, default: 0, min: 0 },
       claimed: { type: [String], default: () => [] },
     },
+    trophies: [
+      {
+        _id: false,
+        key: { type: String, required: true },
+        title: { type: String, required: true, maxlength: 100 },
+        icon: { type: String, default: '🏆', maxlength: 16 },
+        subtitle: { type: String, default: '', maxlength: 100 },
+        earnedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

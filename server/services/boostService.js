@@ -98,4 +98,100 @@ async function apply({ userId, ownedId, boostId, idempotencyKey }) {
   });
 }
 
-module.exports = { listShop, inventory, buy, apply, MAX_RATING };
+// Avto kuchaytirish: o'yinchini maksimal reytingigacha yetadigan tokenlarni sarflaydi (yetmasa borini beradi)
+async function applyAuto({ userId, ownedId, boostId = null, idempotencyKey }) {
+  return runIdempotent({
+    key: idempotencyKey,
+    type: 'boost_apply_auto',
+    userId,
+    run: async (session) => {
+      const owned = await OwnedPlayer.findOne({ _id: ownedId, owner: userId }).session(session).populate('player');
+      if (!owned || !owned.player) throw new AppError(404, "O'yinchi topilmadi");
+
+      const cap = owned.player.maxRating || MAX_RATING;
+      const cur = (Number(owned.player.rating) || 0) + (Number(owned.ratingBonus) || 0);
+      let remaining = cap - cur;
+      if (remaining <= 0) throw new AppError(409, "Bu o'yinchi o'z maksimal reytingida");
+
+      const user = await User.findById(userId).session(session);
+      const held = (user?.boosts || []).filter(
+        (x) => (Number(x.quantity) || 0) > 0 && (!boostId || String(x.boost) === String(boostId))
+      );
+      if (!held.length) throw new AppError(400, "Sizda training token yo'q");
+
+      const docs = await Boost.find({ _id: { $in: held.map((x) => x.boost) } }).session(session);
+      const byId = new Map(docs.map((d) => [String(d._id), d]));
+      const entries = held
+        .map((inv) => {
+          const doc = byId.get(String(inv.boost));
+          return doc && Number(doc.ratingBonus) > 0 ? { inv, doc, bonus: Number(doc.ratingBonus) } : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.bonus - a.bonus);
+
+      if (!entries.length) throw new AppError(400, "Sizda training token yo'q");
+
+      let totalAdded = 0;
+      let tokensUsed = 0;
+      const usedBreakdown = [];
+
+      // 1-bosqich: maksimal reytingdan oshirmaydigan eng katta tokenlarni qo'llash
+      for (const e of entries) {
+        if (remaining <= 0) break;
+        const fit = Math.min(Number(e.inv.quantity) || 0, Math.floor(remaining / e.bonus));
+        if (fit > 0) {
+          e.inv.quantity -= fit;
+          const pts = fit * e.bonus;
+          totalAdded += pts;
+          tokensUsed += fit;
+          remaining -= pts;
+          usedBreakdown.push({ boostId: String(e.doc._id), name: e.doc.name, ratingBonus: e.bonus, count: fit });
+        }
+      }
+
+      // 2-bosqich: qolgan qismini eng kichik mavjud token bilan maxRating gacha yetkazish
+      if (remaining > 0) {
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+          const e = entries[i];
+          if ((Number(e.inv.quantity) || 0) > 0) {
+            e.inv.quantity -= 1;
+            const pts = Math.min(remaining, e.bonus);
+            totalAdded += pts;
+            tokensUsed += 1;
+            remaining -= pts;
+            const prev = usedBreakdown.find((u) => u.boostId === String(e.doc._id));
+            if (prev) prev.count += 1;
+            else usedBreakdown.push({ boostId: String(e.doc._id), name: e.doc.name, ratingBonus: e.bonus, count: 1 });
+            break;
+          }
+        }
+      }
+
+      if (totalAdded <= 0 || tokensUsed <= 0) {
+        throw new AppError(400, "Sizda training token yo'q");
+      }
+
+      await user.save({ session });
+      await OwnedPlayer.updateOne({ _id: owned._id }, { $inc: { ratingBonus: totalAdded } }, { session });
+
+      return {
+        meta: {
+          ownedId: String(owned._id),
+          boostId: boostId ? String(boostId) : 'auto',
+          added: totalAdded,
+          tokensUsed,
+        },
+        result: {
+          added: totalAdded,
+          tokensUsed,
+          usedBreakdown,
+          rating: cur + totalAdded,
+          maxRating: cap,
+          reachedMax: cur + totalAdded >= cap,
+        },
+      };
+    },
+  });
+}
+
+module.exports = { listShop, inventory, buy, apply, applyAuto, MAX_RATING };

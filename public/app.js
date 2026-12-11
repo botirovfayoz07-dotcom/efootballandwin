@@ -327,10 +327,9 @@ function openPlayerInfo(p) {
       </div>
     </div>`;
   }
-  const ownedActions = p._ownedId
+  const ownedActions = p._ownedId && !p._inLineup
     ? `<div class="pinfo-actions">
-        ${String(p.position || '').toUpperCase() !== 'GK' ? `<button class="btn small full" data-action="posTrainPick" data-id="${esc(p._ownedId)}">📍 Pozitsiya o'rgatish</button>` : ''}
-        ${!p._inLineup ? `<button class="btn small danger full" data-action="releasePlayer" data-id="${esc(p._ownedId)}">💸 Chiqarish (+${estimateReleaseCoins(p).toLocaleString('uz-UZ')} 🪙)</button>` : ''}
+        <button class="btn small danger full" data-action="releasePlayer" data-id="${esc(p._ownedId)}">💸 Chiqarish (+${estimateReleaseCoins(p).toLocaleString('uz-UZ')} 🪙)</button>
       </div>`
     : '';
   openSheet(`<div class="sheet-head">
@@ -346,45 +345,6 @@ function openPlayerInfo(p) {
       <div><small>Kod</small><b>#${esc(String(p.code || '—'))}</b></div>
       <div><small>Kategoriya</small><b>${esc(p.category || '—')}</b></div>
     </div>${statBarsHtml(p)}${addHtml}${ownedActions}`);
-}
-
-async function openPosTrainSheet(ownedId) {
-  const p = LAST_PINFO && LAST_PINFO._ownedId === ownedId ? LAST_PINFO : null;
-  if (!p) return toast("O'yinchini qaytadan tanlang");
-  const rw = await api('/rewards');
-  const canonMap = { LCB: 'CB', RCB: 'CB', LWB: 'LB', RWB: 'RB', CDM: 'DMF', CM: 'CMF', CAM: 'AMF', LM: 'LMF', RM: 'RMF', LW: 'LWF', RW: 'RWF', ST: 'CF' };
-  const norm = (pos) => { const u = String(pos || '').toUpperCase(); return canonMap[u] || u; };
-  const prim = norm(p.position);
-  const fullSet = new Set((p.additionalPositions || []).filter((a) => Number(a.familiarity) >= 2).map((a) => norm(a.position || a)));
-  const targets = ['CF', 'SS', 'LWF', 'RWF', 'AMF', 'LMF', 'RMF', 'CMF', 'DMF', 'LB', 'RB', 'CB'].filter((pos) => pos !== prim && !fullSet.has(pos));
-  openSheet(`
-    <h3>📍 Pozitsiya o'rgatish — ${esc(p.name)}</h3>
-    <p class="muted" style="font-size:12px">Sizda: <b>${rw.positionTrainers}</b> ta pozitsiya tokeni · Tanlangan pozitsiya to'liq (★) ochiladi.</p>
-    ${rw.positionTrainers < 1
-      ? `<div class="empty">Token yetarli emas. Shop (Kuchaytirgichlar) yoki Kunlik bonusdan oling!</div>`
-      : `<div class="pos-train-grid">
-          ${targets.map((pos) => {
-            const ovr = p.positionRatings?.[pos] ?? p.rating;
-            return `<button class="pick-opt" data-action="posTrainApply" data-id="${esc(ownedId)}" data-pos="${pos}">
-              <b>${pos}</b>
-              <small>Reyting: ${ovr}</small>
-            </button>`;
-          }).join('') || '<div class="muted">Barcha maydon pozitsiyalari ochilgan!</div>'}
-        </div>`}`);
-}
-
-async function applyPosTrain(ownedId, targetPosition) {
-  const r = await api('/rewards/position-trainer/apply', {
-    method: 'POST',
-    body: { ownedId, targetPosition },
-    key: newKey(),
-  });
-  await refreshMe();
-  closeSheet();
-  toast(`${r.targetPosition} pozitsiyasi o'rgatildi ✅`);
-  const activeTab = document.querySelector('.tab.active')?.dataset?.tab;
-  if (activeTab === 'club' && typeof renderClub === 'function') renderClub();
-  else if (typeof renderUpgrade === 'function') renderUpgrade();
 }
 
 async function releaseOwnedPlayer(ownedId) {
@@ -457,12 +417,34 @@ async function renderProfile() {
         <span class="sec-ico">⭐</span><b>Special Players Pack</b><small>Gold coin bilan oching</small>
       </button>
       <button class="sec-card upgrade" data-action="section" data-id="upgrade">
-        <span class="sec-ico">🔧</span><b>Training</b><small>Reyting va pozitsiya oshiring</small>
+        <span class="sec-ico">🔧</span><b>Training</b><small>Reytingni max darajaga oshiring</small>
       </button>
       <button class="sec-card" data-action="rewards">${bonusDot(me.rewardsClaimable || 0)}
         <span class="sec-ico">🎁</span><b>Kunlik bonus va Topshiriqlar</b><small>7 kunlik seriya · vazifalar</small>
       </button>
-    </section>`);
+    </section>
+    ${trophiesHtml(me.trophies)}`);
+}
+
+function trophiesHtml(list) {
+  const arr = Array.isArray(list) ? list : [];
+  if (!arr.length) return '';
+  return `
+    <section class="rw-card" style="margin-top:12px">
+      <div class="rw-head"><b>🏆 Sovrinlar kabineti (${arr.length})</b></div>
+      <div class="list" style="margin-top:8px">
+        ${arr.slice().reverse().slice(0, 12).map((tr) => `
+          <div class="row-card" style="padding:8px 10px">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span style="font-size:20px">${esc(tr.icon || '🏆')}</span>
+              <div style="min-width:0">
+                <b style="font-size:13px">${esc(tr.title)}</b>
+                <small class="muted">${esc(tr.subtitle || '')}${tr.earnedAt ? ` · ${new Date(tr.earnedAt).toLocaleDateString('uz-UZ')}` : ''}</small>
+              </div>
+            </div>
+          </div>`).join('')}
+      </div>
+    </section>`;
 }
 
 const WEEKDAY_UZ = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
@@ -502,7 +484,6 @@ async function renderRewards() {
     <div class="rw-card">
       <div class="rw-head">
         <b>🔥 Haftalik bonus (${daily.streakCount}/${totalDays} kun)</b>
-        <span class="muted">📍 Poz. token: <b>${rw.positionTrainers}</b></span>
       </div>
       <div class="muted" style="font-size:11px;margin-bottom:8px">📅 ${wStart}–${wEnd} · ⏰ ${timeInfo} · 1 kun kirmasangiz oxirgi kunga yetilmaydi (maks: ${daily.maxReachableDay || totalDays}-kun)</div>
       <div class="rw-days">
@@ -513,7 +494,7 @@ async function renderRewards() {
           return `<div class="rw-day ${isDone ? 'done' : ''} ${isCur && daily.canClaimNow ? 'cur' : ''}" ${lockedOut ? 'style="opacity:.45" title="O\'tkazib yuborilgan kun sabab bu hafta yetib bo\'lmaydi"' : ''}>
             <small>${d.day}-kun</small>
             <b>${d.goldCoins ? `🥇${d.goldCoins}` : d.coins ? `🪙${d.coins}` : d.pack ? '🎁Free' : '—'}</b>
-            ${d.trainers ? `<span>📍+${d.trainers}</span>` : d.goldCoins && d.coins ? `<span>🪙${d.coins}</span>` : ''}
+            ${d.goldCoins && d.coins ? `<span>🪙${d.coins}</span>` : ''}
             ${d.pack ? `<span style="color:#38bdf8;font-weight:700">🎁 ${esc(d.pack.name)} ×${d.packQty || 1}</span>` : ''}
             ${d.player ? `<span style="color:#6be58a;font-weight:700">⚽ ${esc(d.player.name.split(' ').slice(-1)[0])} (${d.player.rating})</span>` : ''}
           </div>`;
@@ -534,7 +515,6 @@ async function renderRewards() {
         const rewTxt = [
           q.coins ? `🪙 ${q.coins}` : '',
           q.goldCoins ? `🥇 ${q.goldCoins}` : '',
-          q.trainers ? `📍 ${q.trainers}` : '',
           q.pack ? `🎁 ${esc(q.pack.name)} ×${q.packQty || 1}` : '',
           q.player ? `⚽ ${esc(q.player.name)} (${q.player.rating})` : '',
         ].filter(Boolean).join(' · ');
@@ -1048,11 +1028,14 @@ async function renderMarketPlayers() {
     </div>
     <div class="grid">
       ${items.map((l) => `
-        <div class="market-item" style="${l.owned ? 'opacity:.65' : ''}">
+        <div class="market-item" style="${l.owned && !l.isMine ? 'opacity:.65' : ''}">
           ${miniCard(l.player)}
-          <button class="btn small full" data-action="buy" data-id="${esc(l.id)}" data-price="${Number(l.price)}" data-currency="${esc(l.currency || 'coin')}" ${l.owned ? 'disabled' : ''}>
-            ${l.owned ? '✓ Menda bor' : `${CUR_ICON_OF(l.currency)} ${Number(l.price).toLocaleString('uz-UZ')}`}
-          </button>
+          ${l.isUserListing ? `<small class="muted" style="font-size:10px;display:block;text-align:center;margin:2px 0">👤 ${esc(l.isMine ? 'Sizniki' : (l.sellerName || "O'yinchi"))}</small>` : ''}
+          ${l.isMine
+            ? `<button class="btn small danger full" data-action="cancelListing" data-id="${esc(l.id)}">✖ Olib tashlash</button>`
+            : `<button class="btn small full" data-action="buy" data-id="${esc(l.id)}" data-price="${Number(l.price)}" data-currency="${esc(l.currency || 'coin')}" ${l.owned ? 'disabled' : ''}>
+                ${l.owned ? '✓ Menda bor' : `${CUR_ICON_OF(l.currency)} ${Number(l.price).toLocaleString('uz-UZ')}`}
+              </button>`}
         </div>`).join('') || '<div class="empty" style="grid-column:1/-1">Hozircha sotuvda o\'yinchi yo\'q</div>'}
     </div>
     ${data.pages > 1 ? `<div class="pager">
@@ -1100,6 +1083,117 @@ async function buyListing(listingId, price, currency = 'coin') {
   }
 }
 
+async function cancelUserListingAction(listingId) {
+  await api(`/market/${encodeURIComponent(listingId)}`, { method: 'DELETE' });
+  toast("Sotuvdan olindi ✅");
+  if (document.getElementById('sellBenchList')) return renderMarketSell();
+  return renderMarketPlayers();
+}
+
+async function renderMarketSell() {
+  const [players, club, mine] = await Promise.all([
+    api('/club/players'),
+    api('/club'),
+    api('/market/mine'),
+  ]);
+  const lineupSet = new Set((club.lineup || []).map((l) => String(l.ownedId)));
+  const activeOwnedSet = new Set(mine.filter((m) => m.status === 'active' && m.ownedId).map((m) => String(m.ownedId)));
+  const sellable = players.filter((o) => !lineupSet.has(o.ownedId) && !activeOwnedSet.has(o.ownedId));
+  const activeMine = mine.filter((m) => m.status === 'active');
+  const soldMine = mine.filter((m) => m.status === 'sold').slice(0, 10);
+
+  setView(`
+    <header class="page-head">
+      <h2>Shop</h2>
+      ${balancePill()}
+    </header>
+    ${marketChips('sell')}
+    <p class="muted" style="font-size:12px">Zaxiradagi o'yinchilaringizni boshqa o'yinchilarga coin yoki gold coin evaziga soting (bozor komissiyasi: 5%).</p>
+
+    <h3 class="section-title">Faol sotuvlarim (${activeMine.length}/20)</h3>
+    <div class="list">
+      ${activeMine.map((m) => `
+        <div class="row-card">
+          <div>
+            <b>${esc(m.player.name)} (${m.player.rating}${m.boost ? ` +${m.boost}` : ''})</b>
+            <small>${esc(m.player.position)} · ${CUR_ICON_OF(m.currency)} ${Number(m.price).toLocaleString('uz-UZ')} (sof: ${Number(m.netPrice).toLocaleString('uz-UZ')})</small>
+          </div>
+          <button class="btn small danger" data-action="cancelListing" data-id="${esc(m.id)}">✖ Olish</button>
+        </div>`).join('') || '<div class="empty">Faol sotuvlaringiz yo‘q</div>'}
+    </div>
+
+    <h3 class="section-title">Zaxiradagi o'yinchilar (${sellable.length})</h3>
+    <div class="grid" id="sellBenchList">
+      ${sellable.map((o) => `
+        <div class="market-item">
+          ${miniCard(o.player)}
+          <button class="btn small full" data-action="openSellSheet" data-id="${esc(o.ownedId)}" data-name="${esc(o.player.name)}" data-rating="${Number(o.player.rating) || 70}">🏷️ Sotish</button>
+        </div>`).join('') || '<div class="empty" style="grid-column:1/-1">Sotish uchun zaxirada o‘yinchi yo‘q (asosiy tarkibdagilarni avval zaxiraga oling)</div>'}
+    </div>
+
+    ${soldMine.length ? `
+      <h3 class="section-title">So'nggi sotilganlar</h3>
+      <div class="list">
+        ${soldMine.map((m) => `
+          <div class="row-card">
+            <div><b>${esc(m.player.name)}</b><small>Sotildi · +${Number(m.netPrice).toLocaleString('uz-UZ')} ${CUR_LABEL_OF(m.currency)}</small></div>
+            <span class="tr-pill active">✓ Sotildi</span>
+          </div>`).join('')}
+      </div>` : ''}`);
+}
+
+function openSellListingSheet(ownedId, playerName, rating) {
+  const recCoin = Math.max(500, Math.round((rating - 60) * 200));
+  openSheet(`
+    <h3>🏷️ ${esc(playerName)} ni sotuvga qo'yish</h3>
+    <form class="admin-form" id="p2pSellForm">
+      <label class="field"><span>Valyuta</span>
+        <select name="currency" id="p2pSellCur">
+          <option value="coin">🪙 Coin</option>
+          <option value="gold">🥇 Gold coin</option>
+        </select>
+      </label>
+      <label class="field"><span>Narxi</span>
+        <input type="number" name="price" id="p2pSellPrice" value="${recCoin}" min="1" required>
+      </label>
+      <small class="muted" id="p2pSellPreview">5% komissiya bilan sizga: ${Math.floor(recCoin * 0.95).toLocaleString('uz-UZ')} coin tushadi</small>
+      <button class="btn full" type="submit">Bozorga joylash</button>
+    </form>`);
+  const curEl = $('#p2pSellCur');
+  const priceEl = $('#p2pSellPrice');
+  const prevEl = $('#p2pSellPreview');
+  const updatePrev = () => {
+    const c = curEl?.value || 'coin';
+    const p = Math.max(0, Math.floor(Number(priceEl?.value) || 0));
+    const net = Math.max(0, p - Math.floor(p * 0.05));
+    if (prevEl) prevEl.textContent = `5% komissiya bilan sizga: ${net.toLocaleString('uz-UZ')} ${c === 'gold' ? 'oltin coin' : 'coin'} tushadi`;
+  };
+  curEl?.addEventListener('change', () => {
+    if (curEl.value === 'gold' && Number(priceEl.value) > 500) priceEl.value = 10;
+    else if (curEl.value === 'coin' && Number(priceEl.value) < 100) priceEl.value = recCoin;
+    updatePrev();
+  });
+  priceEl?.addEventListener('input', updatePrev);
+  const form = $('#p2pSellForm');
+  if (form) {
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        await api('/market/sell', {
+          method: 'POST',
+          body: { ownedId, currency: curEl.value, price: Number(priceEl.value) },
+          key: newKey(),
+        });
+        toast("O'yinchi bozorga joylandi ✅");
+        closeSheet();
+        renderMarketSell();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+  }
+}
+
 /* ---------- REYTING ---------- */
 async function renderRankings() {
   const [list, fr] = await Promise.all([api('/rankings'), api('/friends')]);
@@ -1128,6 +1222,7 @@ async function showUserProfile(userId) {
       ${p.telegramLink ? `<button class="username" data-action="link" data-id="${p.telegramLink}">@${esc(p.username)}</button>` : ''}
       <span class="muted">🏆 ${p.points} ball</span>
     </div>
+    ${trophiesHtml(p.trophies)}
     <div style="margin-top:14px">
       <button class="btn full" data-action="viewGamePlan" data-id="${esc(p.id)}">🛡️ GAME PLAN</button>
     </div>`);
@@ -1198,8 +1293,6 @@ document.addEventListener('click', async (e) => {
         toast(`Topshiriq mukofoti olindi${extra ? ` · ${extra}` : ''} ✅`);
         return renderRewards();
       }
-      case 'posTrainPick': return openPosTrainSheet(id);
-      case 'posTrainApply': return applyPosTrain(id, el.dataset.pos);
       case 'releasePlayer': return releaseOwnedPlayer(id);
       case 'section': return id === 'upgrade' ? renderUpgrade() : renderPacks(id);
       case 'back': return renderProfile();
@@ -1210,6 +1303,8 @@ document.addEventListener('click', async (e) => {
       case 'posFilter': MARKET_POS = id; MARKET_PAGE = 1; return renderMarketPlayers();
       case 'marketSort': MARKET_SORT = id; MARKET_PAGE = 1; return renderMarketPlayers();
       case 'marketPage': MARKET_PAGE = Math.max(1, Number(id) || 1); return renderMarketPlayers();
+      case 'cancelListing': return cancelUserListingAction(id);
+      case 'openSellSheet': return openSellListingSheet(id, el.dataset.name || "O'yinchi", Number(el.dataset.rating) || 70);
       case 'buy': return buyListing(id, Number(price), el.dataset.currency || 'coin');
       case 'profile': return showUserProfile(id);
       case 'viewGamePlan': closeSheet(); return renderPublicGamePlan(id);

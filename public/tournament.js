@@ -141,16 +141,41 @@ function trMatchesHtml(d) {
     groups.get(label).push(m);
   }
 
-  return [...groups.entries()].map(([label, rows]) => `
+  return [...groups.entries()].map(([label, rows]) => {
+    const roundClosed = rows.every((x) => x.roundOpen === false);
+    const first = rows[0];
+    const dlKey = first ? `${first.stage}:${first.round}` : '';
+    const dlAt = d.tournament.roundDeadlines && dlKey ? d.tournament.roundDeadlines[dlKey] : null;
+    return `
     <div class="tr-box">
-      <div class="mm-sub-title">${esc(label)}</div>
+      <div class="mm-sub-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span>${esc(label)}</span>
+        ${roundClosed
+          ? '<span class="tr-pill">🔒 Boshlanmagan</span>'
+          : dlAt ? `<span class="tr-pill">⏰ ${fmtDate(dlAt)}</span>` : ''}
+      </div>
       ${rows.map((m) => {
         const isMine = (m.homeUser && m.homeUser === meId) || (m.awayUser && m.awayUser === meId);
         const pen = m.penaltyScore ? ` (${m.penaltyScore[0]}:${m.penaltyScore[1]} p)` : '';
         const scoreTxt = m.status === 'finished' ? `${m.score[0]} : ${m.score[1]}${pen}` : m.status === 'live' ? `🔴 ${m.score[0]} : ${m.score[1]}` : 'vs';
+        const statusTxt = m.roundOpen === false
+          ? '🔒 Tur boshlanmagan'
+          : m.hiddenResult
+            ? '⚽ O‘yin tayyor (natija kirganingizda ko‘rinadi)'
+            : m.decidedBy === 'bye'
+              ? 'Avto-o‘tish'
+              : m.status === 'finished'
+                ? 'Yakunlangan'
+                : m.status === 'live'
+                  ? 'Jarayonda'
+                  : m.scheduledAt ? fmtDate(m.scheduledAt) : 'Navbatda';
         let actionBtn = '';
         if (active && m.status === 'scheduled' && isMine) {
-          actionBtn = `<button class="btn small" data-tr="play" data-mid="${esc(m.id)}">⚽ O‘ynash</button>`;
+          if (m.roundOpen === false) {
+            actionBtn = `<span class="muted" style="font-size:12px">⏳ Admin startini kutmoqda</span>`;
+          } else {
+            actionBtn = `<button class="btn small" data-tr="play" data-mid="${esc(m.id)}">${m.hiddenResult ? '⚽ O‘yinga kirish' : '⚽ O‘ynash'}</button>`;
+          }
         } else if (m.status === 'live' && m.miniMatchId) {
           actionBtn = `<button class="btn small" data-tr="watch" data-mm="${esc(m.miniMatchId)}">${isMine ? '🔴 Matchga kirish' : '🔴 Kuzatish'}</button>`;
         } else if (m.status === 'finished' && m.miniMatchId) {
@@ -158,7 +183,7 @@ function trMatchesHtml(d) {
         }
         return `<div class="tr-match">
           <div class="tr-match-top">
-            <span>${m.decidedBy === 'bye' ? 'Avto-o‘tish' : m.status === 'finished' ? 'Yakunlangan' : m.status === 'live' ? 'Jarayonda' : m.scheduledAt ? fmtDate(m.scheduledAt) : 'Navbatda'}</span>
+            <span>${statusTxt}</span>
             ${m.mvp ? `<span>⭐ ${esc(m.mvp.name)}</span>` : ''}
           </div>
           <div class="tr-match-row">
@@ -169,7 +194,8 @@ function trMatchesHtml(d) {
           ${actionBtn ? `<div style="display:flex;justify-content:flex-end">${actionBtn}</div>` : ''}
         </div>`;
       }).join('')}
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 function standingsTable(rows, advCount = 0) {

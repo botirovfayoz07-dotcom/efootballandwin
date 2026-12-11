@@ -91,6 +91,7 @@ function tournamentForm(t = {}) {
         ${field('durationMinutes', 'Match davomiyligi (daq, 1–15)', ms.durationMinutes ?? 3, 'number')}
         ${field('maxSubs', 'Zamena soni (0–11)', ms.maxSubs ?? 3, 'number')}
       </div>
+      ${field('roundDeadlineHours', 'Tur dedlayni (soat, 0 = cheksiz — tugasa avto-simulyatsiya)', t.roundDeadlineHours ?? 0, 'number')}
       ${check('allowExtraTime', "Qo'shimcha vaqt (Extra Time)", ms.allowExtraTime !== false)}
       ${check('allowPenalties', 'Penalti seriyasi', ms.allowPenalties !== false)}
       ${check('allowDrawLeague', 'Ligada durangga ruxsat', ms.allowDrawLeague !== false)}
@@ -124,7 +125,7 @@ async function renderManageTournament(id) {
   let users;
   try {
     [detail, users] = await Promise.all([
-      api('/tournaments/' + encodeURIComponent(id)),
+      api('/tournaments/' + encodeURIComponent(id) + '?admin=1'),
       api('/admin/users?includeBots=1'),
     ]);
   } catch (err) {
@@ -179,20 +180,61 @@ async function renderManageTournament(id) {
         </div>`).join('') || '<div class="empty">Ishtirokchilar yo‘q</div>'}
     </div>
 
-    <h4>Matchlar (${matches.length})</h4>
-    <div class="list">
-      ${matches.map((m) => `
-        <div class="row-card">
-          <div style="flex:1;min-width:0">
-            <b>${esc(m.homeName)} ${m.status === 'finished' ? m.score.join(' : ') : 'vs'} ${esc(m.awayName)}</b>
-            <small>${esc(m.roundLabel)} · ${esc(m.status)}${m.scheduledAt ? ` · ${fmtDate(m.scheduledAt)}` : ''}</small>
-          </div>
-          <div class="row-actions">
-            ${m.status !== 'finished' ? `<button class="icon-btn sm" data-admin="trReschedule" data-id="${esc(t.id)}" data-mid="${esc(m.id)}" title="Qayta belgilash">📅</button>` : ''}
-            ${m.status !== 'finished' && m.homeUser && m.awayUser ? `<button class="icon-btn sm" data-admin="trSimulate" data-id="${esc(t.id)}" data-mid="${esc(m.id)}" title="Simulyatsiya">⚡</button>` : ''}
-          </div>
-        </div>`).join('') || '<div class="empty">Matchlar turnir boshlanganda yaratiladi</div>'}
-    </div>`;
+    <h4>Turlar va Matchlar (${matches.length})</h4>
+    ${(() => {
+      if (!matches.length) return '<div class="empty">Matchlar turnir boshlanganda yaratiladi</div>';
+      const stageOrder = { group: 1, league: 2, playoff: 3 };
+      const groups = new Map();
+      for (const m of matches) {
+        const k = `${m.stage}:${m.round}`;
+        if (!groups.has(k)) groups.set(k, { stage: m.stage, round: m.round, rows: [] });
+        groups.get(k).rows.push(m);
+      }
+      const ordered = [...groups.values()].sort((a, b) => (stageOrder[a.stage] || 9) - (stageOrder[b.stage] || 9) || a.round - b.round);
+      const openSet = new Set(Array.isArray(t.openRounds) ? t.openRounds : []);
+      return ordered.map((g) => {
+        const key = `${g.stage}:${g.round}`;
+        const started = !t.roundControl || openSet.has(key);
+        const prevStarted = g.round === 1 || !t.roundControl || openSet.has(`${g.stage}:${g.round - 1}`);
+        const prevGroup = g.round > 1 ? groups.get(`${g.stage}:${g.round - 1}`) : null;
+        const prevUnfinished = prevGroup ? prevGroup.rows.filter((x) => x.status !== 'finished').length : 0;
+        const finCount = g.rows.filter((x) => x.status === 'finished').length;
+        const dlAt = t.roundDeadlines && t.roundDeadlines[key];
+        const rTitle = g.stage === 'playoff'
+          ? (g.rows[0]?.roundLabel || `${g.round}-bosqich`)
+          : g.stage === 'group'
+            ? `Guruh · ${g.round}-tur`
+            : `${g.round}-tur`;
+        return `
+          <div class="row-card" style="flex-direction:column;align-items:stretch;gap:8px;margin-bottom:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div>
+                <b>${esc(rTitle)}</b>
+                <small class="muted" style="margin-left:6px">${finCount}/${g.rows.length} tugagan${dlAt ? ` · ⏰ ${fmtDate(dlAt)}` : ''}</small>
+              </div>
+              ${started
+                ? `<span class="tr-pill active">✓ Start berilgan</span>`
+                : t.status === 'active'
+                  ? `<button class="btn small" data-admin="trStartRound" data-id="${esc(t.id)}" data-stage="${esc(g.stage)}" data-round="${g.round}" data-label="${esc(rTitle)}" data-prev-unfin="${prevUnfinished}" data-dl-hrs="${Number(t.roundDeadlineHours) || 0}" ${!prevStarted ? 'disabled title="Avval oldingi turga start bering"' : ''}>▶ Start berish</button>`
+                  : `<small class="muted">🔒 Kutilmoqda</small>`}
+            </div>
+            <div class="list" style="margin:0">
+              ${g.rows.map((m) => `
+                <div class="row-card" style="margin:0">
+                  <div style="flex:1;min-width:0">
+                    <b>${esc(m.homeName)} ${m.status === 'finished' ? m.score.join(' : ') : m.status === 'live' ? `🔴 ${m.score.join(' : ')}` : 'vs'} ${esc(m.awayName)}</b>
+                    <small>${esc(m.roundLabel)} · ${esc(m.status)}${m.scheduledAt ? ` · ${fmtDate(m.scheduledAt)}` : ''}</small>
+                  </div>
+                  <div class="row-actions">
+                    ${m.status !== 'finished' ? `<button class="icon-btn sm" data-admin="trReschedule" data-id="${esc(t.id)}" data-mid="${esc(m.id)}" title="Qayta belgilash">📅</button>` : ''}
+                    ${m.status !== 'finished' && m.homeUser && m.awayUser ? `<button class="icon-btn sm" data-admin="trSimulate" data-id="${esc(t.id)}" data-mid="${esc(m.id)}" title="Simulyatsiya">⚡</button>` : ''}
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>`;
+      }).join('');
+    })()}
+  `;
 }
 
 Object.assign(ACTIONS, {
@@ -210,10 +252,26 @@ Object.assign(ACTIONS, {
     reload();
   },
   trStart: async (el, id) => {
-    if (!(await confirmDialog('Turnir boshlansinmi? Jadval va matchlar avtomatik tuziladi.'))) return;
+    if (!(await confirmDialog('Turnir boshlansinmi? Jadval va turlar tuziladi, so‘ng turlarga tartib bilan start berasiz.'))) return;
     await api(`/admin/tournaments/${id}/start`, { method: 'POST' });
-    toast('Turnir boshlandi ✅');
+    toast('Turnir boshlandi! Endi 1-turga start bering ✅');
     reload();
+  },
+  trStartRound: async (el, id) => {
+    const { stage, round, label, prevUnfin, dlHrs } = el.dataset;
+    const warnHtml = Number(prevUnfin) > 0
+      ? `<p style="color:#f59e0b;font-size:12px">⚠️ Oldingi turda hali <b>${Number(prevUnfin)}</b> ta tugamagan match bor.</p>`
+      : `<p class="muted" style="font-size:12px">Ishtirokchilarga Telegramdan xabar boradi va bu tur matchlari ochiladi.</p>`;
+    openSheet(`
+      <h3>▶ ${esc(label)} ga start berish</h3>
+      ${warnHtml}
+      <form class="admin-form" data-admin-form="trStartRoundForm" data-id="${esc(id)}">
+        <input type="hidden" name="stage" value="${esc(stage)}">
+        <input type="hidden" name="round" value="${esc(round)}">
+        <input type="hidden" name="label" value="${esc(label)}">
+        ${field('deadlineHours', 'Dedlayn (soat, 0 = cheksiz; tugasa avto-simulyatsiya)', Number(dlHrs) || 0, 'number')}
+        <button class="btn full" type="submit">▶ Start berish</button>
+      </form>`);
   },
   trPause: async (el, id) => {
     await api(`/admin/tournaments/${id}/pause`, { method: 'POST' });
@@ -271,6 +329,7 @@ Object.assign(FORMS, {
       endAt: f.endAt || '',
       status: f.status,
       allowSelfJoin: flag('allowSelfJoin'),
+      roundDeadlineHours: Math.max(0, Math.floor(Number(f.roundDeadlineHours) || 0)),
       formatConfig: {
         groupSize: f.groupSize,
         advancePerGroup: f.advancePerGroup,
@@ -315,6 +374,21 @@ Object.assign(FORMS, {
       body: { scheduledAt: f.scheduledAt || null, reset },
     });
     toast('Match yangilandi ✅');
+    closeSheet();
+    reload();
+  },
+
+  async trStartRoundForm(form, id) {
+    const f = readForm(form);
+    await api(`/admin/tournaments/${id}/rounds/start`, {
+      method: 'POST',
+      body: {
+        stage: f.stage,
+        round: Number(f.round),
+        deadlineHours: Math.max(0, Number(f.deadlineHours) || 0),
+      },
+    });
+    toast(`${f.label || 'Tur'} boshlandi ✅`);
     closeSheet();
     reload();
   },

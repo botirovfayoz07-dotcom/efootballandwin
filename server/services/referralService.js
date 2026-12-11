@@ -37,19 +37,62 @@ async function saveReferralSettings(body) {
   return { reward, maxPerUser };
 }
 
+const inFlight = new Map();
+const inFlightNotify = new Map();
+const RECENT_JOIN_MS = 10 * 60 * 1000;
+
+function lockKeyOf(inviteeTg) {
+  const n = Number(inviteeTg);
+  return Number.isSafeInteger(n) && n > 0 ? n : String(inviteeTg);
+}
+
+function extractReferrerTg(rawPayload, selfTgId) {
+  const m = String(rawPayload || '').trim().match(/^ref_(\d+)$/i);
+  if (!m) return null;
+  const id = Number(m[1]);
+  return Number.isSafeInteger(id) && id > 0 && id !== Number(selfTgId) ? id : null;
+}
+
+// Yangi kirgan (yoki hali taklif bog'lanmagan 10 daqiqalik) userga pendingReferrerTg biriktiradi
+async function attachPendingReferrerIfEligible(inviteeTg, rawPayload) {
+  const referrerTg = extractReferrerTg(rawPayload, inviteeTg);
+  if (!referrerTg) return false;
+  const cutoff = new Date(Date.now() - RECENT_JOIN_MS);
+  const res = await User.updateOne(
+    {
+      telegramId: inviteeTg,
+      referredBy: null,
+      $or: [{ pendingReferrerTg: null }, { pendingReferrerTg: { $exists: false } }],
+      createdAt: { $gte: cutoff },
+    },
+    { $set: { pendingReferrerTg: referrerTg } }
+  ).catch(() => null);
+  return !!(res && res.modifiedCount > 0);
+}
+
 /**
- * Taklif mukofotini yakunlaydi. Invitee /start bosganda yangi user sifatida pendingReferrerTg bilan saqlanadi.
+ * Taklif mukofotini yakunlaydi. Invitee /start (yoki startapp=ref_...) bosganda yangi user sifatida pendingReferrerTg bilan saqlanadi.
  * Mukofot faqat invitee majburiy kanalga obuna bo'lgandan keyin (yoki kanal o'chiq bo'lsa darhol) beriladi.
  * Obuna bo'lmagan invitee taklif sifatida hisoblanmaydi. Har bir invitee uchun bir marta.
  */
 async function finalizeReferral(inviteeTg) {
+  const lockKey = lockKeyOf(inviteeTg);
+  if (inFlight.has(lockKey)) return inFlight.get(lockKey);
+  const p = finalizeReferralImpl(lockKey).finally(() => inFlight.delete(lockKey));
+  inFlight.set(lockKey, p);
+  return p;
+}
+
+async function finalizeReferralImpl(inviteeTg) {
   const invitee = await User.findOne({ telegramId: inviteeTg, pendingReferrerTg: { $ne: null } })
     .select('_id pendingReferrerTg referredBy')
     .lean();
   if (!invitee || invitee.referredBy) return null;
 
-  const referrerTg = invitee.pendingReferrerTg;
-  const referrer = referrerTg !== inviteeTg ? await User.findOne({ telegramId: referrerTg }).lean() : null;
+  const referrerTg = Number(invitee.pendingReferrerTg);
+  const referrer = Number.isSafeInteger(referrerTg) && referrerTg > 0 && referrerTg !== Number(inviteeTg)
+    ? await User.findOne({ telegramId: referrerTg }).lean()
+    : null;
   if (!referrer) {
     await User.updateOne({ _id: invitee._id }, { $set: { pendingReferrerTg: null } });
     return null;
@@ -90,15 +133,35 @@ async function finalizeReferral(inviteeTg) {
   });
 }
 
-// Mukofotni yakunlaydi va taklif qilgan do'stga xabar yuboradi (telegram bo'lsa)
-async function applyReferralAndNotify(inviteeTg, telegram) {
-  const r = await finalizeReferral(inviteeTg);
-  if (r?.rewarded && telegram) {
-    await telegram
-      .sendMessage(r.referrerTg, `🎉 Do'stingiz klubga qo'shildi! Sizga ${r.amount} oltin coin berildi.`)
-      .catch(() => {});
-  }
-  return r;
+// Mukofotni yakunlaydi va taklif qilgan do'stga bir marta xabar yuboradi (telegram bo'lsa)
+async function applyReferralAndNotify(inviteeTg, telegram = null) {
+  const lockKey = lockKeyOf(inviteeTg);
+  if (inFlightNotify.has(lockKey)) return inFlightNotify.get(lockKey);
+  const p = (async () => {
+    const r = await finalizeReferral(lockKey);
+    if (r?.rewarded) {
+      let tgApi = telegram;
+      if (!tgApi) {
+        try { tgApi = require('../bot').getBot()?.telegram; } catch (_) {}
+      }
+      if (tgApi) {
+        await tgApi
+          .sendMessage(r.referrerTg, `🎉 Do'stingiz klubga qo'shildi! Sizga ${r.amount} oltin coin berildi.`)
+          .catch(() => {});
+      }
+    }
+    return r;
+  })().finally(() => inFlightNotify.delete(lockKey));
+  inFlightNotify.set(lockKey, p);
+  return p;
 }
 
-module.exports = { finalizeReferral, applyReferralAndNotify, getReferralReward, getReferralSettings, saveReferralSettings };
+module.exports = {
+  extractReferrerTg,
+  attachPendingReferrerIfEligible,
+  finalizeReferral,
+  applyReferralAndNotify,
+  getReferralReward,
+  getReferralSettings,
+  saveReferralSettings,
+};

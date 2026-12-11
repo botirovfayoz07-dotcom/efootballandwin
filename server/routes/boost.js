@@ -31,4 +31,13 @@ router.post('/apply', asyncHandler(async (req, res) => {
   }));
 }));
 
+router.post('/apply-auto', asyncHandler(async (req, res) => {
+  res.json(await boostService.applyAuto({
+    userId: req.user._id,
+    ownedId: req.body?.ownedId,
+    boostId: req.body?.boostId || null,
+    idempotencyKey: idempotencyKey(req),
+  }));
+}));
+
 module.exports = router;

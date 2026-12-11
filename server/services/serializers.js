@@ -45,6 +45,7 @@ function serializeUser(u) {
     goldCoins: u.goldCoins || 0,
     points: u.points,
     club: serializeClub(u),
+    trophies: Array.isArray(u.trophies) ? u.trophies : [],
   };
 }
 

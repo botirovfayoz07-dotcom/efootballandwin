@@ -80,6 +80,25 @@
         ? `<button type="button" class="mm-btn" id="mmRematchBtn" style="margin-top:6px">🔁 Revanj taklif qilish</button>`
         : '';
 
+      const highlights = (m.events || []).filter((ev) =>
+        ['goal', 'penalty', 'red_card', 'yellow_card', 'save', 'halftime', 'fulltime'].includes(ev.type)
+      );
+      const hlHtml = highlights.length
+        ? `<details style="margin-top:10px">
+            <summary style="cursor:pointer;font-weight:700;font-size:12px">🎬 Match xronikasi / Muhim lahzalar (${highlights.length})</summary>
+            <div class="list" style="margin-top:6px;max-height:220px;overflow:auto">
+              ${highlights.map((ev) => {
+                const ico = ev.type === 'goal' ? '⚽' : ev.type === 'red_card' ? '🟥' : ev.type === 'yellow_card' ? '🟨' : ev.type === 'save' ? '🧤' : ev.type === 'penalty' ? '🎯' : '⏱';
+                const teamLbl = ev.team === 0 || ev.team === 1 ? ` (${esc(names[ev.team] || '')})` : '';
+                const text = ev.text || `${ev.player || ''} ${ev.type}`.trim();
+                return `<div class="row-card" style="padding:6px 8px;font-size:12px">
+                  <span>${ico} <b>${ev.minute || 0}'</b> · ${esc(text)}${teamLbl}</span>
+                </div>`;
+              }).join('')}
+            </div>
+          </details>`
+        : '';
+
       container.innerHTML = `
         <div class="mm-sec-head">
           <span>📝 Match hisoboti</span>
@@ -96,6 +115,7 @@
             <div class="mm-sub-title">⚽ Gol urgan futbolchilar</div>
             <div class="mm-scorers">${scorersHtml}</div>
           </div>
+          ${hlHtml}
           ${rematchHtml}
         </div>`;
     },

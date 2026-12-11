@@ -34,6 +34,14 @@ router.post('/:id/start', asyncHandler(async (req, res) => {
   res.json(await tournamentService.adminStartTournament(req.params.id));
 }));
 
+router.post('/:id/rounds/start', asyncHandler(async (req, res) => {
+  res.json(await tournamentService.adminStartRound(req.params.id, req.body || {}));
+}));
+
+router.post('/:id/rounds/sweep', asyncHandler(async (req, res) => {
+  res.json(await tournamentService.processExpiredRoundDeadlines(req.params.id));
+}));
+
 router.post('/:id/pause', asyncHandler(async (req, res) => {
   res.json(await tournamentService.adminPauseTournament(req.params.id));
 }));

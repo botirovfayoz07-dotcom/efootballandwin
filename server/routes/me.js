@@ -46,7 +46,6 @@ router.get('/me', requireAuth, asyncHandler(async (req, res) => {
     ownedCount,
     invited,
     bonusByCategory,
-    positionTrainers: rw.positionTrainers,
     rewardsClaimable: rw.claimableCount,
     lineupSize: LINEUP_SIZE,
     lineupActive: lineupIsValid(req.user.lineup),
@@ -67,7 +66,7 @@ router.get('/users/:userId/avatar', requireAuth, asyncHandler(async (req, res) =
 // Boshqa user profili (ommaviy): klub nomi, ballar va username
 router.get('/users/:userId/profile', requireAuth, asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.userId)) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
-  const user = await User.findById(req.params.userId).select('username firstName club points').lean();
+  const user = await User.findById(req.params.userId).select('username firstName club points trophies').lean();
   if (!user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
 
   res.json({
@@ -76,6 +75,7 @@ router.get('/users/:userId/profile', requireAuth, asyncHandler(async (req, res) 
     firstName: user.firstName,
     club: serializeClub(user),
     points: user.points,
+    trophies: Array.isArray(user.trophies) ? user.trophies : [],
     telegramLink: user.username ? `https://t.me/${user.username}` : null,
   });
 }));

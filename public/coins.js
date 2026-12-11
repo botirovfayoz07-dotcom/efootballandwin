@@ -7,6 +7,7 @@ const curIcon = (c) => (c === 'gold' ? '🥇' : '🪙');
 function marketChips(active) {
   return `<nav class="chips market-chips">
     <button class="chip ${active === 'players' ? 'on' : ''}" data-coin="tab" data-id="players">O'yinchilar</button>
+    <button class="chip ${active === 'sell' ? 'on' : ''}" data-coin="tab" data-id="sell">Sotuvga qo'yish</button>
     <button class="chip ${active === 'coins' ? 'on' : ''}" data-coin="tab" data-id="coins">Coin sotib olish</button>
     <button class="chip ${active === 'boosts' ? 'on' : ''}" data-coin="tab" data-id="boosts">Training token</button>
   </nav>`;
@@ -14,6 +15,7 @@ function marketChips(active) {
 
 async function renderMarket(sub = 'players') {
   if (sub === 'players') return renderMarketPlayers();
+  if (sub === 'sell') return renderMarketSell();
   if (sub === 'boosts') return renderBoostShop();
 
   await refreshMe();
