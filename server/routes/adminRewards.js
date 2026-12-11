@@ -18,4 +18,8 @@ router.post('/daily-bonus/reset', asyncHandler(async (req, res) => {
   res.json(await rewardsService.resetConfig());
 }));
 
+router.post('/daily-bonus/quests/reset', asyncHandler(async (req, res) => {
+  res.json(await rewardsService.restartAllQuests());
+}));
+
 module.exports = router;

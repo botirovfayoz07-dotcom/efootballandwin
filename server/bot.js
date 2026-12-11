@@ -104,6 +104,36 @@ function createBot() {
   });
 
   require('./services/botPlayerWizard').attach(bot, Markup); // admin: /newplayer (kanal posti orqali)
+
+  // Admin botda to'lov chekini inline tugma orqali tasdiqlash / rad etish
+  bot.action(/^pay_(ok|no):([a-f0-9]{24})$/, async (ctx) => {
+    const adminIds = (process.env.ADMIN_TG_IDS || '').split(',').map((s) => Number(s.trim())).filter(Boolean);
+    const actor = await User.findOne({ telegramId: ctx.from.id }).select('_id role').lean();
+    if (!adminIds.includes(ctx.from.id) && actor?.role !== 'admin') {
+      return ctx.answerCbQuery("Ruxsat yo'q", { show_alert: true }).catch(() => {});
+    }
+    const approve = ctx.match[1] === 'ok';
+    const requestId = ctx.match[2];
+    const coinService = require('./services/coinService');
+    try {
+      if (approve) {
+        await coinService.approvePayment({ actorId: actor?._id, requestId, idempotencyKey: `tg_ok:${requestId}` });
+      } else {
+        await coinService.rejectPayment({ actorId: actor?._id, requestId, idempotencyKey: `tg_no:${requestId}` });
+      }
+      const badge = approve ? '✅ Tasdiqlandi' : '❌ Rad etildi';
+      await ctx.answerCbQuery(badge).catch(() => {});
+      const oldCap = ctx.callbackQuery?.message?.caption || ctx.callbackQuery?.message?.text || '';
+      if (ctx.callbackQuery?.message?.caption !== undefined) {
+        await ctx.editMessageCaption(`${oldCap}\n\n${badge}`, { parse_mode: 'HTML' }).catch(() => {});
+      } else {
+        await ctx.editMessageText(`${oldCap}\n\n${badge}`, { parse_mode: 'HTML' }).catch(() => {});
+      }
+    } catch (err) {
+      await ctx.answerCbQuery(err.message || 'Xato', { show_alert: true }).catch(() => {});
+    }
+  });
+
   return bot;
 }
 

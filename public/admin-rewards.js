@@ -2,6 +2,23 @@
 Object.assign(SECTIONS, { dailyBonus: 'Kunlik bonus' });
 Object.assign(SECTION_RENDER, { dailyBonus: secDailyBonus });
 
+const RW_WEEKDAYS = [
+  [1, 'Dushanba'],
+  [2, 'Seshanba'],
+  [3, 'Chorshanba'],
+  [4, 'Payshanba'],
+  [5, 'Juma'],
+  [6, 'Shanba'],
+  [7, 'Yakshanba'],
+];
+
+function rwWeekdaySelect(name, label, current = 1) {
+  return `<label class="field"><span>${label}</span>
+    <select name="${name}">
+      ${RW_WEEKDAYS.map(([n, t]) => `<option value="${n}" ${Number(current) === n ? 'selected' : ''}>${t}</option>`).join('')}
+    </select></label>`;
+}
+
 function rwPlayerSelect(name, players, currentId = '') {
   return `<label class="field"><span>O'yinchi (ixtiyoriy)</span>
     <select name="${name}">
@@ -46,16 +63,24 @@ async function secDailyBonus() {
     <form class="admin-form" data-admin-form="dailyBonus">
       ${cfg.weekActive === false ? `<div class="row-card" style="border-color:#f59e0b;background:rgba(245,158,11,.14)"><div><b>⚠️ Yangi hafta boshlandi</b><small>O'tgan haftalik bonuslar avtomatik o'chdi. Pastdan yangi hafta bonuslarini qo'yib Saqlash ni bosing.</small></div></div>` : ''}
       <div class="row-card" style="flex-direction:column;align-items:stretch;gap:8px">
-        ${check('enabled', 'Haftalik kirish bonusi (1–7 kun) faol', cfg.enabled)}
-        ${check('expireOnMonday', 'Dushanbada o\'tgan hafta bonuslari avtomatik tugab o\'chsin', cfg.expireOnMonday !== false)}
+        ${check('enabled', 'Haftalik kirish bonusi faol', cfg.enabled)}
+        ${check('expireOnMonday', 'Yangi sikl boshlanganda o\'tgan hafta bonuslari avtomatik tugab o\'chsin', cfg.expireOnMonday !== false)}
+        ${check('notifyOnStart', 'Bonus olish vaqti boshlanganda barcha userlarga botdan xabar yuborilsin', cfg.notifyOnStart !== false)}
         ${check('questsEnabled', 'Kunlik topshiriqlar faol', cfg.questsEnabled)}
         <div class="row">
-          <label class="field"><span>Kun almashish vaqti (Toshkent, HH:MM)</span>
-            <input name="cutoffTime" type="time" value="${val(cfg.cutoffTime || '17:00')}">
-          </label>
-          ${field('positionTrainerPrice', 'Pozitsiya tokeni narxi (coin)', cfg.positionTrainerPrice ?? 1500, 'number')}
+          ${rwWeekdaySelect('startWeekday', 'Qaysi kundan boshlanadi', cfg.startWeekday ?? 1)}
+          ${rwWeekdaySelect('endWeekday', 'Qaysi kungacha davom etadi', cfg.endWeekday ?? 7)}
         </div>
-        <small class="muted">Har kuni shu soatgacha kirgan user joriy kunni oladi, shu soatdan keyin keyingi kunga o'tadi. 1 kun o'tkazib yuborilsa oldinga sakramaydi — 7-kunga faqat 7 kun ketma-ket kirganlar yetadi.</small>
+        <div class="row">
+          <label class="field"><span>Boshlanish soati (Toshkent)</span>
+            <input name="windowStartTime" type="time" value="${val(cfg.windowStartTime || '00:00')}">
+          </label>
+          <label class="field"><span>Tugash soati (Toshkent)</span>
+            <input name="windowEndTime" type="time" value="${val(cfg.windowEndTime || '23:59')}">
+          </label>
+        </div>
+        ${field('positionTrainerPrice', 'Pozitsiya tokeni narxi (coin)', cfg.positionTrainerPrice ?? 1500, 'number')}
+        <small class="muted">Har kuni boshlanish soatidan tugash soatigacha kirgan user bonus oladi. Boshlanish soatida bot foydalanuvchilarga xabar yuboradi. 1 kun kirmasa oldinga sakramaydi — oxirgi kunga faqat barcha kunlarga ketma-ket kirganlar yetadi.</small>
       </div>
 
       <h3 class="section-title">🔥 Joriy hafta (1–7 kun mukofotlari${cfg.weekKey ? ` · ${esc(cfg.weekKey)}` : ''})</h3>
@@ -67,6 +92,13 @@ async function secDailyBonus() {
       </details>
 
       <h3 class="section-title">📋 Kunlik topshiriqlar</h3>
+      <div class="row-card" style="flex-direction:column;align-items:stretch;gap:8px;margin-bottom:8px">
+        <label class="field"><span>Vazifalar yangilanish / dedlayn vaqti (Toshkent, HH:MM)</span>
+          <input name="questResetTime" type="time" value="${val(cfg.questResetTime || '00:00')}">
+        </label>
+        <small class="muted">Har kuni shu soatda kunlik vazifalar avtomatik yangilanadi. Pastdagi tugma esa bajarganlarning ham vazifalarini darhol 0 ga tushiradi.</small>
+        <button class="btn small secondary full" type="button" data-admin="dailyQuestsRestart">🔄 Kunlik vazifalarni qayta boshlash (barcha userlar)</button>
+      </div>
       <div class="list">
         ${(cfg.quests || []).map((q) => `
           <div class="row-card" style="flex-direction:column;align-items:stretch;gap:6px">
@@ -98,6 +130,12 @@ Object.assign(ACTIONS, {
     if (!(await confirmDialog('Kunlik bonus sozlamalari standart holatga qaytarilsinmi?'))) return;
     await api('/admin/daily-bonus/reset', { method: 'POST' });
     toast('Standart holatga qaytarildi ✅');
+    reload();
+  },
+  dailyQuestsRestart: async () => {
+    if (!(await confirmDialog("DIQQAT! Barcha userlarning (hatto bajarganlarning ham) kunlik vazifalari 0 ga tushiriladi. Davom etasizmi?"))) return;
+    const r = await api('/admin/daily-bonus/quests/reset', { method: 'POST' });
+    toast(`Kunlik vazifalar qayta boshlandi (${r.resetCount || 0} ta hisob) ✅`);
     reload();
   },
 });
@@ -136,8 +174,13 @@ Object.assign(FORMS, {
       body: {
         enabled: !!raw.enabled,
         expireOnMonday: !!raw.expireOnMonday,
+        notifyOnStart: !!raw.notifyOnStart,
         questsEnabled: !!raw.questsEnabled,
-        cutoffTime: raw.cutoffTime || '17:00',
+        startWeekday: Number(raw.startWeekday) || 1,
+        endWeekday: Number(raw.endWeekday) || 7,
+        windowStartTime: raw.windowStartTime || '00:00',
+        windowEndTime: raw.windowEndTime || '23:59',
+        questResetTime: raw.questResetTime || '00:00',
         positionTrainerPrice: raw.positionTrainerPrice,
         days,
         nextDays,

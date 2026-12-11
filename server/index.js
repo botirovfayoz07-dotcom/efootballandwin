@@ -52,7 +52,7 @@ app.post(WEBHOOK_PATH, (req, res, next) => {
   next();
 });
 // Qaysi versiya ishlayotganini tekshirish: https://<domen>/api/version
-const BUILD = { version: '79', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
+const BUILD = { version: '81', mediaLinks: true, photoFiles: require('./services/photoStore').FILES_ENABLED };
 app.get('/api/version', (req, res) => res.json(BUILD));
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
@@ -118,15 +118,18 @@ async function dropStaleIndexes() {
   const miniMatchService = require('./services/miniMatchService');
   const newsBroadcast = require('./services/newsBroadcastService');
   const ratingService = require('./services/ratingService');
+  const rewardsService = require('./services/rewardsService');
   await miniMatchService.recoverActiveMatches().catch((e) => console.error('recoverActiveMatches:', e.message));
   await require('./services/tournamentService').sweepBotMatches().catch((e) => console.error('sweepBotMatches:', e.message));
   await ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message));
   setTimeout(() => {
     require('./services/efhubImporter').runOneTimeStartupResync().catch((e) => console.error('runOneTimeStartupResync:', e.message));
+    rewardsService.checkAndNotifyWindowStart().catch((e) => console.error('checkAndNotifyWindowStart:', e.message));
   }, 2500).unref();
   const timers = [
     setInterval(() => newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message)), 60 * 1000),
     setInterval(() => ratingService.processExpiredSeason().catch((e) => console.error('processExpiredSeason:', e.message)), 20 * 1000),
+    setInterval(() => rewardsService.checkAndNotifyWindowStart().catch((e) => console.error('checkAndNotifyWindowStart:', e.message)), 60 * 1000),
   ];
   timers.forEach((t) => t.unref());
   newsBroadcast.resumePending().catch((e) => console.error('resumePending:', e.message));

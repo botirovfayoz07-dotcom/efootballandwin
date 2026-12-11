@@ -11,12 +11,17 @@ const { POSITIONS } = require('../utils/positions');
 const { canon, computePositionRatings, mergePlayerExtraPositions } = require('../utils/efhubEngine');
 
 const SETTINGS_KEY = 'daily_rewards';
+const NOTIFY_STATE_KEY = 'daily_rewards_notified';
 const TTL_MS = 30000;
 let cfgCache = null;
 let cfgCacheAt = 0;
 
 const POSITION_TRAINER_PRICE = 1500;
 const DEFAULT_CUTOFF_TIME = '17:00';
+const DEFAULT_WINDOW_START = '00:00';
+const DEFAULT_WINDOW_END = '23:59';
+const DEFAULT_QUEST_RESET_TIME = '00:00';
+const WEEKDAY_NAMES = ['Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
 
 const DAILY_REWARDS = [
   { day: 1, coins: 1000, goldCoins: 0, trainers: 0, label: '1 000 Coin' },
@@ -34,15 +39,34 @@ const QUEST_DEFS = [
   { id: 'pack_1', title: '1 ta Pack och', field: 'packsOpened', target: 1, coins: 800, goldCoins: 0, trainers: 1 },
 ];
 
-function parseCutoffTime(raw) {
+function parseTimeHm(raw, fallbackStr = DEFAULT_WINDOW_START) {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(raw || '').trim());
-  if (!m) return { str: DEFAULT_CUTOFF_TIME, minutes: 17 * 60 };
-  const hh = Number(m[1]);
-  const mm = Number(m[2]);
-  return { str: `${m[1]}:${m[2]}`, minutes: hh * 60 + mm };
+  if (!m) {
+    const fb = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(fallbackStr) || ['00:00', '00', '00'];
+    return { str: `${fb[1]}:${fb[2]}`, minutes: Number(fb[1]) * 60 + Number(fb[2]) };
+  }
+  return { str: `${m[1]}:${m[2]}`, minutes: Number(m[1]) * 60 + Number(m[2]) };
 }
 
-// O'zbekiston vaqti (UTC+5) va kun almashish soati (masalan 17:00) bo'yicha YYYY-MM-DD davr kaliti
+function parseCutoffTime(raw) {
+  return parseTimeHm(raw, DEFAULT_CUTOFF_TIME);
+}
+
+function addDaysKey(dateKey, deltaDays) {
+  const d = new Date(`${dateKey}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return dateKey;
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+// 1 = Dushanba .. 7 = Yakshanba
+function isoWeekdayOf(dateKey) {
+  const d = new Date(`${dateKey}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return 1;
+  return ((d.getUTCDay() + 6) % 7) + 1;
+}
+
+// O'zbekiston vaqti (UTC+5) va berilgan soat chegarasi bo'yicha YYYY-MM-DD davr kaliti
 function dayKey(date = new Date(), cutoffTime = DEFAULT_CUTOFF_TIME) {
   const { minutes } = parseCutoffTime(cutoffTime);
   const shiftMin = minutes === 0 ? 0 : (1440 - minutes);
@@ -50,12 +74,84 @@ function dayKey(date = new Date(), cutoffTime = DEFAULT_CUTOFF_TIME) {
 }
 
 // Dushanba kunining sanasi (hafta kaliti): shu hafta Dushanba..Yakshanba bir xil weekKey ga tushadi
-function weekKeyOf(periodKey) {
-  const d = new Date(`${periodKey}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return '';
-  const dow = (d.getUTCDay() + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - dow);
-  return d.toISOString().slice(0, 10);
+function weekKeyOf(periodKey, startWeekday = 1) {
+  const w = isoWeekdayOf(periodKey);
+  const offset = (w - (Number(startWeekday) || 1) + 7) % 7;
+  return addDaysKey(periodKey, -offset);
+}
+
+function evaluateScheduleWindow(nowOrPeriod = new Date(), cfg = {}) {
+  const startW = Math.min(7, Math.max(1, Math.floor(Number(cfg.startWeekday) || 1)));
+  const endW = Math.min(7, Math.max(1, Math.floor(Number(cfg.endWeekday) || 7)));
+  const cycleLength = ((endW - startW + 7) % 7) + 1;
+  const startHm = parseTimeHm(cfg.windowStartTime, DEFAULT_WINDOW_START);
+  const endHm = parseTimeHm(cfg.windowEndTime, DEFAULT_WINDOW_END);
+
+  let periodDate;
+  let inTimeWindow = true;
+  let windowStatus = 'open';
+
+  if (typeof nowOrPeriod === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(nowOrPeriod)) {
+    periodDate = nowOrPeriod;
+  } else {
+    const tLocal = new Date(new Date(nowOrPeriod).getTime() + 5 * 3600 * 1000);
+    const calDate = tLocal.toISOString().slice(0, 10);
+    const minuteOfDay = tLocal.getUTCHours() * 60 + tLocal.getUTCMinutes();
+    if (startHm.minutes === endHm.minutes) {
+      periodDate = dayKey(nowOrPeriod, endHm.str);
+      inTimeWindow = true;
+      windowStatus = 'open';
+    } else if (startHm.minutes < endHm.minutes) {
+      periodDate = calDate;
+      const endOk = endHm.minutes === 1439 ? minuteOfDay <= 1439 : minuteOfDay < endHm.minutes;
+      if (minuteOfDay < startHm.minutes) {
+        inTimeWindow = false;
+        windowStatus = 'before_start';
+      } else if (endOk) {
+        inTimeWindow = true;
+        windowStatus = 'open';
+      } else {
+        inTimeWindow = false;
+        windowStatus = 'after_end';
+      }
+    } else {
+      // Tungi oraliq (masalan 17:00 -> 10:00)
+      if (minuteOfDay >= startHm.minutes) {
+        periodDate = calDate;
+        inTimeWindow = true;
+        windowStatus = 'open';
+      } else if (minuteOfDay < endHm.minutes) {
+        periodDate = addDaysKey(calDate, -1);
+        inTimeWindow = true;
+        windowStatus = 'open';
+      } else {
+        periodDate = calDate;
+        inTimeWindow = false;
+        windowStatus = 'before_start';
+      }
+    }
+  }
+
+  const weekday = isoWeekdayOf(periodDate);
+  const offset = (weekday - startW + 7) % 7;
+  const cycleKey = addDaysKey(periodDate, -offset);
+  const inWeekdayRange = offset < cycleLength;
+
+  return {
+    periodDate,
+    cycleKey,
+    weekday,
+    offset,
+    cycleLength,
+    startWeekday: startW,
+    endWeekday: endW,
+    windowStartTime: startHm.str,
+    windowEndTime: endHm.str,
+    inTimeWindow,
+    windowStatus,
+    inWeekdayRange,
+    isOpen: inWeekdayRange && inTimeWindow,
+  };
 }
 
 function emptyDays() {
@@ -87,12 +183,20 @@ function buildRewardLabel({ coins = 0, goldCoins = 0, trainers = 0, packId = '',
 }
 
 function defaultConfig(now = new Date()) {
-  const curWeek = weekKeyOf(dayKey(now, DEFAULT_CUTOFF_TIME));
+  const startWeekday = 1;
+  const endWeekday = 7;
+  const curWeek = weekKeyOf(dayKey(now, DEFAULT_WINDOW_END), startWeekday);
   return {
     enabled: true,
     questsEnabled: true,
-    cutoffTime: DEFAULT_CUTOFF_TIME,
+    startWeekday,
+    endWeekday,
+    windowStartTime: DEFAULT_WINDOW_START,
+    windowEndTime: DEFAULT_WINDOW_END,
+    cutoffTime: DEFAULT_WINDOW_END,
+    questResetTime: DEFAULT_QUEST_RESET_TIME,
     expireOnMonday: true,
+    notifyOnStart: true,
     weekActive: true,
     weekKey: curWeek,
     positionTrainerPrice: POSITION_TRAINER_PRICE,
@@ -133,12 +237,27 @@ function normalizeConfig(raw = {}) {
   const def = defaultConfig();
   const enabled = raw.enabled !== undefined ? !!raw.enabled : def.enabled;
   const questsEnabled = raw.questsEnabled !== undefined ? !!raw.questsEnabled : def.questsEnabled;
-  const cutoffTime = parseCutoffTime(raw.cutoffTime ?? def.cutoffTime).str;
-  const expireOnMonday = raw.expireOnMonday !== undefined ? !!raw.expireOnMonday : def.expireOnMonday;
   const clampInt = (v, min, max, fallback) => {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
   };
+  const startWeekday = clampInt(raw.startWeekday, 1, 7, def.startWeekday);
+  const endWeekday = clampInt(raw.endWeekday, 1, 7, def.endWeekday);
+
+  let windowStartTime = def.windowStartTime;
+  let windowEndTime = def.windowEndTime;
+  if (raw.windowStartTime !== undefined || raw.windowEndTime !== undefined) {
+    windowStartTime = parseTimeHm(raw.windowStartTime, def.windowStartTime).str;
+    windowEndTime = parseTimeHm(raw.windowEndTime, def.windowEndTime).str;
+  } else if (raw.cutoffTime !== undefined) {
+    const c = parseTimeHm(raw.cutoffTime, DEFAULT_CUTOFF_TIME).str;
+    windowStartTime = c;
+    windowEndTime = c;
+  }
+  const cutoffTime = windowEndTime;
+  const questResetTime = parseTimeHm(raw.questResetTime, def.questResetTime).str;
+  const expireOnMonday = raw.expireOnMonday !== undefined ? !!raw.expireOnMonday : def.expireOnMonday;
+  const notifyOnStart = raw.notifyOnStart !== undefined ? !!raw.notifyOnStart : def.notifyOnStart;
   const positionTrainerPrice = clampInt(raw.positionTrainerPrice, 0, 1000000, def.positionTrainerPrice);
 
   const days = normalizeDaysList(raw.days, def.days);
@@ -163,8 +282,14 @@ function normalizeConfig(raw = {}) {
   return {
     enabled,
     questsEnabled,
+    startWeekday,
+    endWeekday,
+    windowStartTime,
+    windowEndTime,
     cutoffTime,
+    questResetTime,
     expireOnMonday,
+    notifyOnStart,
     weekActive,
     weekKey,
     positionTrainerPrice,
@@ -188,14 +313,15 @@ async function persistWeeklyConfig(next) {
 }
 
 async function rollWeekIfNeeded(conf, now = new Date()) {
-  const curWeek = weekKeyOf(dayKey(now, conf.cutoffTime));
+  const win = evaluateScheduleWindow(now, conf);
+  const curWeek = win.cycleKey;
   if (!curWeek) return conf;
   if (!conf.weekKey) {
     return persistWeeklyConfig({ ...conf, weekKey: curWeek, weekActive: hasAnyReward(conf.days) });
   }
   if (conf.weekKey === curWeek) return conf;
 
-  // Yangi Dushanba boshlandi: agar keyingi hafta navbati bo'lsa o'tkazamiz, aks holda avtomatik yopiladi
+  // Yangi haftalik sikl boshlandi: agar keyingi hafta navbati bo'lsa o'tkazamiz, aks holda avtomatik yopiladi
   if (hasAnyReward(conf.nextDays)) {
     const promoted = normalizeConfig({
       ...conf,
@@ -221,7 +347,7 @@ async function rollWeekIfNeeded(conf, now = new Date()) {
 
 async function getConfig(now = new Date()) {
   if (cfgCache && Date.now() - cfgCacheAt < TTL_MS) {
-    const curWeek = weekKeyOf(dayKey(now, cfgCache.cutoffTime));
+    const curWeek = evaluateScheduleWindow(now, cfgCache).cycleKey;
     if (!cfgCache.weekKey || cfgCache.weekKey === curWeek) return cfgCache;
   }
   try {
@@ -239,7 +365,7 @@ async function getConfig(now = new Date()) {
 
 async function saveConfig(body = {}, now = new Date()) {
   const next = normalizeConfig(body);
-  next.weekKey = weekKeyOf(dayKey(now, next.cutoffTime));
+  next.weekKey = evaluateScheduleWindow(now, next).cycleKey;
   next.weekActive = body.weekActive !== undefined ? !!body.weekActive : hasAnyReward(next.days);
   return persistWeeklyConfig(next);
 }
@@ -270,25 +396,30 @@ function releasePriceFor(player, ratingBonus = 0) {
   return Math.round(base * mult);
 }
 
-function computeStatusSnapshot(user, periodDay = undefined, cfg = defaultConfig()) {
+function computeStatusSnapshot(user, nowOrPeriod = new Date(), cfg = defaultConfig()) {
   const conf = normalizeConfig(cfg);
-  const today = periodDay || dayKey(new Date(), conf.cutoffTime);
-  const wKey = weekKeyOf(today);
+  const win = evaluateScheduleWindow(nowOrPeriod, conf);
+  const today = win.periodDate;
+  const wKey = win.cycleKey;
+  const totalDays = win.cycleLength;
   const streak = user?.dailyStreak || {};
   const isSameWeek = streak.weekKey
     ? streak.weekKey === wKey
-    : (streak.lastClaimDay ? weekKeyOf(streak.lastClaimDay) === wKey : false);
-  const activeCount = isSameWeek ? Math.min(7, Math.max(0, Number(streak.count) || 0)) : 0;
+    : (streak.lastClaimDay ? weekKeyOf(streak.lastClaimDay, conf.startWeekday) === wKey : false);
+  const activeCount = isSameWeek ? Math.min(totalDays, Math.max(0, Number(streak.count) || 0)) : 0;
   const claimedToday = isSameWeek && streak.lastClaimDay === today;
-  const weekCompleted = activeCount >= 7;
-  const nextDay = claimedToday ? Math.max(1, activeCount) : Math.min(7, activeCount + 1);
+  const weekCompleted = activeCount >= totalDays;
+  const nextDay = claimedToday ? Math.max(1, activeCount) : Math.min(totalDays, activeCount + 1);
 
-  const dObj = new Date(`${today}T00:00:00Z`);
-  const dow = Number.isNaN(dObj.getTime()) ? 0 : ((dObj.getUTCDay() + 6) % 7); // Du=0..Ya=6
-  const remainingClaimsInWeek = Math.max(0, 7 - dow - (claimedToday ? 1 : 0));
-  const maxReachableDay = Math.min(7, activeCount + remainingClaimsInWeek);
+  const remainingClaimsInWeek = win.inWeekdayRange
+    ? Math.max(0, totalDays - win.offset - (claimedToday ? 1 : 0))
+    : 0;
+  const maxReachableDay = Math.min(totalDays, activeCount + remainingClaimsInWeek);
 
-  const qRaw = user?.dailyQuests?.day === today ? user.dailyQuests : {};
+  const questDay = (typeof nowOrPeriod === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(nowOrPeriod))
+    ? nowOrPeriod
+    : dayKey(nowOrPeriod, conf.questResetTime);
+  const qRaw = user?.dailyQuests?.day === questDay ? user.dailyQuests : {};
   const claimedSet = new Set(Array.isArray(qRaw.claimed) ? qRaw.claimed : []);
   const quests = conf.quests.map((q) => {
     const progress = Math.min(q.target, Number(qRaw[q.field]) || 0);
@@ -308,25 +439,39 @@ function computeStatusSnapshot(user, periodDay = undefined, cfg = defaultConfig(
     };
   });
 
-  const dailyReady = (conf.enabled && conf.weekActive !== false && !claimedToday && !weekCompleted) ? 1 : 0;
+  const canClaimNow = conf.enabled && conf.weekActive !== false && win.isOpen && !claimedToday && !weekCompleted;
+  const dailyReady = canClaimNow ? 1 : 0;
   const questsReady = conf.questsEnabled ? quests.filter((q) => q.done && !q.claimed).length : 0;
 
   return {
     today,
+    questDay,
+    questResetTime: conf.questResetTime,
     weekKey: wKey,
     questsEnabled: conf.questsEnabled,
     daily: {
       enabled: conf.enabled,
       weekActive: conf.weekActive !== false,
       weekKey: wKey,
+      startWeekday: win.startWeekday,
+      endWeekday: win.endWeekday,
+      totalDays,
+      windowStartTime: win.windowStartTime,
+      windowEndTime: win.windowEndTime,
       cutoffTime: conf.cutoffTime,
       expireOnMonday: conf.expireOnMonday,
+      notifyOnStart: conf.notifyOnStart,
+      inWeekdayRange: win.inWeekdayRange,
+      inTimeWindow: win.inTimeWindow,
+      windowStatus: win.windowStatus,
+      isOpen: win.isOpen,
+      canClaimNow,
       claimedToday,
       weekCompleted,
       streakCount: activeCount,
       nextDay,
       maxReachableDay,
-      days: conf.days,
+      days: conf.days.slice(0, totalDays),
     },
     quests,
     claimableCount: dailyReady + questsReady,
@@ -408,8 +553,7 @@ async function getStatus(userId, now = new Date()) {
     getConfig(now),
   ]);
   if (!user) throw new AppError(404, 'Foydalanuvchi topilmadi');
-  const today = dayKey(now, cfg.cutoffTime);
-  const snap = computeStatusSnapshot(user, today, cfg);
+  const snap = computeStatusSnapshot(user, now, cfg);
   const [pMap, packMap] = await Promise.all([loadRewardPlayersMap(cfg), loadRewardPacksMap(cfg)]);
   snap.daily.days = snap.daily.days.map((d) => ({
     ...d,
@@ -430,8 +574,21 @@ async function claimDaily({ userId, idempotencyKey, now = new Date() }) {
   if (cfg.weekActive === false) {
     throw new AppError(403, "Bu hafta uchun bonuslar yakunlangan. Admin yangi hafta bonuslarini qo'yguncha kuting");
   }
-  const today = dayKey(now, cfg.cutoffTime);
-  const wKey = weekKeyOf(today);
+  const win = evaluateScheduleWindow(now, cfg);
+  if (!win.inWeekdayRange) {
+    throw new AppError(403, `Bonus faqat ${WEEKDAY_NAMES[win.startWeekday - 1]}–${WEEKDAY_NAMES[win.endWeekday - 1]} kunlari olinadi`);
+  }
+  if (!win.inTimeWindow) {
+    throw new AppError(
+      403,
+      win.windowStatus === 'before_start'
+        ? `Bugungi bonus olish vaqti soat ${win.windowStartTime} da boshlanadi`
+        : `Bugungi bonus olish vaqti (${win.windowEndTime}) tugadi`
+    );
+  }
+  const today = win.periodDate;
+  const wKey = win.cycleKey;
+  const totalDays = win.cycleLength;
 
   return runIdempotent({
     key: idempotencyKey,
@@ -444,17 +601,16 @@ async function claimDaily({ userId, idempotencyKey, now = new Date() }) {
       const streak = user.dailyStreak || {};
       const isSameWeek = streak.weekKey
         ? streak.weekKey === wKey
-        : (streak.lastClaimDay ? weekKeyOf(streak.lastClaimDay) === wKey : false);
-      const prevCount = isSameWeek ? Math.min(7, Math.max(0, Number(streak.count) || 0)) : 0;
+        : (streak.lastClaimDay ? weekKeyOf(streak.lastClaimDay, cfg.startWeekday) === wKey : false);
+      const prevCount = isSameWeek ? Math.min(totalDays, Math.max(0, Number(streak.count) || 0)) : 0;
 
       if (isSameWeek && streak.lastClaimDay === today) {
         throw new AppError(409, 'Bugungi kunlik bonus allaqachon olingan');
       }
-      if (prevCount >= 7) {
-        throw new AppError(409, 'Bu haftalik barcha 7 ta bonus olingan');
+      if (prevCount >= totalDays) {
+        throw new AppError(409, `Bu haftalik barcha ${totalDays} ta bonus olingan`);
       }
 
-      // Ketma-ket kun o'tkazib yuborilsa ham oldinga sakramaydi (masalan: Dushanba=1, Seshanba o'tkazilsa -> Chorshanba=2)
       const nextCount = prevCount + 1;
       const reward = cfg.days[nextCount - 1] || cfg.days[0];
 
@@ -501,7 +657,7 @@ async function claimQuest({ userId, questId, idempotencyKey, now = new Date() })
   if (!cfg.questsEnabled) throw new AppError(403, "Kunlik topshiriqlar hozircha o'chirilgan");
   const def = cfg.quests.find((q) => q.id === questId);
   if (!def) throw new AppError(404, 'Topshiriq topilmadi');
-  const today = dayKey(now, cfg.cutoffTime);
+  const today = dayKey(now, cfg.questResetTime);
 
   return runIdempotent({
     key: idempotencyKey,
@@ -725,7 +881,7 @@ async function ensureQuestDay(userId, today) {
 async function recordPackOpen(userId, count = 1) {
   if (!userId || typeof User?.updateOne !== 'function') return;
   const cfg = await getConfig().catch(() => defaultConfig());
-  const today = dayKey(new Date(), cfg.cutoffTime);
+  const today = dayKey(new Date(), cfg.questResetTime);
   await ensureQuestDay(userId, today);
   await User.updateOne(
     { _id: userId, 'dailyQuests.day': today },
@@ -736,7 +892,7 @@ async function recordPackOpen(userId, count = 1) {
 async function recordMatchProgress(userId, { played = 1, goals = 0 } = {}) {
   if (!userId || typeof User?.updateOne !== 'function') return;
   const cfg = await getConfig().catch(() => defaultConfig());
-  const today = dayKey(new Date(), cfg.cutoffTime);
+  const today = dayKey(new Date(), cfg.questResetTime);
   await ensureQuestDay(userId, today);
   const inc = {};
   if (played > 0) inc['dailyQuests.matchesPlayed'] = played;
@@ -746,9 +902,63 @@ async function recordMatchProgress(userId, { played = 1, goals = 0 } = {}) {
   }
 }
 
+// Barcha foydalanuvchilarning kunlik vazifalarini nolga tushirish (bajarganlar ham qayta bajaradi)
+async function restartAllQuests() {
+  if (typeof User?.updateMany !== 'function') return { resetCount: 0 };
+  const res = await User.updateMany(
+    {},
+    {
+      $set: {
+        dailyQuests: { day: '', matchesPlayed: 0, goalsScored: 0, packsOpened: 0, claimed: [] },
+      },
+    }
+  );
+  return { resetCount: res?.modifiedCount ?? res?.matchedCount ?? 0 };
+}
+
+async function checkAndNotifyWindowStart(now = new Date()) {
+  const cfg = await getConfig(now);
+  if (!cfg.enabled || cfg.weekActive === false || cfg.notifyOnStart === false) return { sent: 0, reason: 'disabled' };
+  const win = evaluateScheduleWindow(now, cfg);
+  if (!win.inWeekdayRange || !win.inTimeWindow) return { sent: 0, reason: 'outside_window' };
+  if (typeof Settings?.findOne !== 'function' || typeof User?.find !== 'function') return { sent: 0, reason: 'no_db' };
+
+  const prev = await Settings.findOne({ key: NOTIFY_STATE_KEY }).lean();
+  if (prev?.values?.periodKey === win.periodDate) return { sent: 0, reason: 'already_notified' };
+
+  await Settings.updateOne(
+    { key: NOTIFY_STATE_KEY },
+    { $set: { key: NOTIFY_STATE_KEY, values: { periodKey: win.periodDate, sentAt: new Date(now).toISOString() } } },
+    { upsert: true }
+  );
+
+  const users = await User.find({
+    isBot: { $ne: true },
+    suspended: { $ne: true },
+    telegramId: { $gt: 0 },
+    'dailyStreak.lastClaimDay': { $ne: win.periodDate },
+  }).select('telegramId').lean();
+  const tgIds = users.map((u) => u.telegramId).filter(Boolean);
+  if (tgIds.length) {
+    const notify = require('./notifyService');
+    const timeText = win.windowStartTime === win.windowEndTime
+      ? `Keyingi yangilanish: soat <b>${win.windowEndTime}</b> gacha.`
+      : `Vaqt: <b>${win.windowStartTime} – ${win.windowEndTime}</b> gacha.`;
+    notify.notifyMany(
+      tgIds,
+      `🎁 <b>Haftalik bonus olish vaqti boshlandi!</b>\n⏰ ${timeText}\n🔥 Ilovaga kirib bugungi bonusingizni oling!`
+    );
+  }
+  return { sent: tgIds.length, periodDate: win.periodDate };
+}
+
 module.exports = {
   POSITION_TRAINER_PRICE,
   DEFAULT_CUTOFF_TIME,
+  DEFAULT_WINDOW_START,
+  DEFAULT_WINDOW_END,
+  DEFAULT_QUEST_RESET_TIME,
+  WEEKDAY_NAMES,
   DAILY_REWARDS,
   QUEST_DEFS,
   defaultConfig,
@@ -756,7 +966,9 @@ module.exports = {
   getConfig,
   saveConfig,
   resetConfig,
+  parseTimeHm,
   parseCutoffTime,
+  evaluateScheduleWindow,
   dayKey,
   weekKeyOf,
   prevDayKey,
@@ -771,4 +983,6 @@ module.exports = {
   releaseBulk,
   recordPackOpen,
   recordMatchProgress,
+  restartAllQuests,
+  checkAndNotifyWindowStart,
 };

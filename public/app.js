@@ -465,10 +465,33 @@ async function renderProfile() {
     </section>`);
 }
 
+const WEEKDAY_UZ = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
+
 async function renderRewards() {
   await refreshMe();
   const rw = await api('/rewards');
   const { daily, quests } = rw;
+  const totalDays = daily.totalDays || daily.days?.length || 7;
+  const wStart = WEEKDAY_UZ[daily.startWeekday || 1] || 'Dushanba';
+  const wEnd = WEEKDAY_UZ[daily.endWeekday || 7] || 'Yakshanba';
+  const tStart = daily.windowStartTime || '00:00';
+  const tEnd = daily.windowEndTime || '23:59';
+  const timeInfo = tStart === tEnd ? `har kuni soat ${tEnd} gacha` : `${tStart} – ${tEnd} gacha`;
+  const claimDisabled = daily.claimedToday || daily.enabled === false || daily.weekActive === false || daily.weekCompleted || daily.inWeekdayRange === false || daily.inTimeWindow === false;
+  let btnLabel;
+  if (daily.enabled === false) btnLabel = "⏸ Haftalik bonus vaqtincha o'chirilgan";
+  else if (daily.weekActive === false) btnLabel = "⏳ Yangi hafta bonuslari tez orada qo'yiladi";
+  else if (daily.weekCompleted) btnLabel = `🏆 Barcha ${totalDays} ta bonus olindi!`;
+  else if (daily.claimedToday) btnLabel = '✅ Bugungi bonus olingan';
+  else if (daily.inWeekdayRange === false) btnLabel = `📅 Bonus kunlari: ${wStart} – ${wEnd}`;
+  else if (daily.inTimeWindow === false) {
+    btnLabel = daily.windowStatus === 'before_start'
+      ? `⏰ Soat ${tStart} da boshlanadi`
+      : `⏰ Bugungi bonus vaqti (${tEnd}) tugadi`;
+  } else {
+    btnLabel = `🎁 ${daily.nextDay}-kun bonusini olish`;
+  }
+
   setView(`
     <header class="page-head">
       <button class="back" data-action="back">‹</button>
@@ -478,16 +501,16 @@ async function renderRewards() {
 
     <div class="rw-card">
       <div class="rw-head">
-        <b>🔥 Haftalik bonus (${daily.streakCount}/7 kun)</b>
+        <b>🔥 Haftalik bonus (${daily.streakCount}/${totalDays} kun)</b>
         <span class="muted">📍 Poz. token: <b>${rw.positionTrainers}</b></span>
       </div>
-      <div class="muted" style="font-size:11px;margin-bottom:8px">⏰ Kun almashishi: soat ${esc(daily.cutoffTime || '17:00')} gacha · 1 kun kirmasangiz 7-kunga yetilmaydi (bu hafta maks: ${daily.maxReachableDay || 7}-kun)</div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">📅 ${wStart}–${wEnd} · ⏰ ${timeInfo} · 1 kun kirmasangiz oxirgi kunga yetilmaydi (maks: ${daily.maxReachableDay || totalDays}-kun)</div>
       <div class="rw-days">
         ${daily.days.map((d) => {
           const isCur = d.day === daily.nextDay && !daily.weekCompleted;
           const isDone = d.day <= (daily.streakCount || 0);
           const lockedOut = !isDone && daily.maxReachableDay && d.day > daily.maxReachableDay;
-          return `<div class="rw-day ${isDone ? 'done' : ''} ${isCur && !daily.claimedToday && daily.weekActive !== false ? 'cur' : ''}" ${lockedOut ? 'style="opacity:.45" title="O\'tkazib yuborilgan kun sabab bu hafta yetib bo\'lmaydi"' : ''}>
+          return `<div class="rw-day ${isDone ? 'done' : ''} ${isCur && daily.canClaimNow ? 'cur' : ''}" ${lockedOut ? 'style="opacity:.45" title="O\'tkazib yuborilgan kun sabab bu hafta yetib bo\'lmaydi"' : ''}>
             <small>${d.day}-kun</small>
             <b>${d.goldCoins ? `🥇${d.goldCoins}` : d.coins ? `🪙${d.coins}` : d.pack ? '🎁Free' : '—'}</b>
             ${d.trainers ? `<span>📍+${d.trainers}</span>` : d.goldCoins && d.coins ? `<span>🪙${d.coins}</span>` : ''}
@@ -496,20 +519,13 @@ async function renderRewards() {
           </div>`;
         }).join('')}
       </div>
-      <button class="btn full" data-action="claimDaily" ${daily.claimedToday || daily.enabled === false || daily.weekActive === false || daily.weekCompleted ? 'disabled' : ''}>
-        ${daily.enabled === false
-          ? "⏸ Haftalik bonus vaqtincha o'chirilgan"
-          : daily.weekActive === false
-            ? '⏳ Yangi hafta bonuslari tez orada qo\'yiladi'
-            : daily.weekCompleted
-              ? '🏆 Haftalik barcha 7 bonus olindi!'
-              : daily.claimedToday
-                ? '✅ Bugungi bonus olingan'
-                : `🎁 ${daily.nextDay}-kun bonusini olish`}
+      <button class="btn full" data-action="claimDaily" ${claimDisabled ? 'disabled' : ''}>
+        ${btnLabel}
       </button>
     </div>
 
     <h3 class="section-title">📋 Kunlik topshiriqlar</h3>
+    <div class="muted" style="font-size:11px;margin:-4px 0 8px">⏰ Har kuni soat <b>${esc(rw.questResetTime || '00:00')}</b> da avtomatik yangilanadi</div>
     ${rw.questsEnabled === false
       ? '<div class="empty">Kunlik topshiriqlar vaqtincha o\'chirilgan</div>'
       : `<div class="list">

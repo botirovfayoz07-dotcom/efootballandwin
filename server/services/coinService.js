@@ -5,6 +5,7 @@ const User = require('../models/User');
 const { AppError } = require('../errors');
 const { runIdempotent } = require('./idempotency');
 const { credit } = require('./currency');
+const notify = require('./notifyService');
 
 const PAYMENT_KEY = 'payment';
 const PROOF_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -84,6 +85,20 @@ async function attachProof({ userId, requestId, image }) {
     { new: true }
   );
   if (!request) throw new AppError(404, "So'rov topilmadi yoki yopilgan");
+
+  const pkg = request.package
+    ? await CoinPackage.findById(request.package).select('title').lean().catch(() => null)
+    : null;
+  notify.notifyAdminPaymentProof({
+    requestId: String(request._id),
+    userId,
+    coins: request.coins,
+    currency: request.currency || 'coin',
+    amount: request.amount,
+    packageTitle: pkg?.title || '',
+    imageDataUrl: image,
+  }).catch(() => {});
+
   return { ok: true };
 }
 
@@ -123,7 +138,7 @@ async function listPayments(status = 'pending') {
 
 // Tasdiqlash atomik: pending bo'lsagina approved bo'ladi — ikki marta coin qo'shilmaydi
 async function approvePayment({ actorId, requestId, idempotencyKey }) {
-  return runIdempotent({
+  const res = await runIdempotent({
     key: idempotencyKey,
     type: 'coin_approve',
     userId: actorId,
@@ -143,14 +158,16 @@ async function approvePayment({ actorId, requestId, idempotencyKey }) {
       return {
         coinsDelta: cur === 'coin' ? request.coins : 0,
         meta: { requestId: String(request._id), targetId: String(request.user), currency: cur },
-        result: { status: 'approved', userCoins: user.coins, userGoldCoins: user.goldCoins || 0 },
+        result: { status: 'approved', userCoins: user.coins, userGoldCoins: user.goldCoins || 0, userId: String(request.user), coins: request.coins, currency: cur },
       };
     },
   });
+  if (res?.userId) notify.notifyPaymentResult(res.userId, { approved: true, coins: res.coins, currency: res.currency });
+  return res;
 }
 
 async function rejectPayment({ actorId, requestId, idempotencyKey }) {
-  return runIdempotent({
+  const res = await runIdempotent({
     key: idempotencyKey,
     type: 'coin_reject',
     userId: actorId,
@@ -161,9 +178,14 @@ async function rejectPayment({ actorId, requestId, idempotencyKey }) {
         { new: false, session }
       );
       if (!request) throw new AppError(409, "So'rov topilmadi yoki allaqachon ko'rib chiqilgan");
-      return { meta: { requestId: String(request._id) }, result: { status: 'rejected' } };
+      return {
+        meta: { requestId: String(request._id) },
+        result: { status: 'rejected', userId: String(request.user), coins: request.coins, currency: request.currency || 'coin' },
+      };
     },
   });
+  if (res?.userId) notify.notifyPaymentResult(res.userId, { approved: false, coins: res.coins, currency: res.currency });
+  return res;
 }
 
 module.exports = {

@@ -74,6 +74,90 @@ function notifyPlayerGiftAll(telegramIds = [], playerName) {
   notifyMany(telegramIds, `🎁 Sizga admin tomonidan o'yinchi sovg'a qilindi: <b>${escHtml(playerName)}</b>`);
 }
 
+async function getAdminTelegramIds() {
+  const ids = new Set(
+    String(process.env.ADMIN_TG_IDS || '')
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  );
+  if (typeof User?.find === 'function') {
+    const admins = await User.find({ role: 'admin', isBot: { $ne: true }, telegramId: { $gt: 0 } })
+      .select('telegramId')
+      .lean();
+    for (const a of admins) {
+      if (a?.telegramId > 0) ids.add(Number(a.telegramId));
+    }
+  }
+  return [...ids];
+}
+
+// Coin/Gold sotib olishda chek rasmi va miqdorini adminlarga bot orqali yuborish
+async function notifyAdminPaymentProof({ requestId, userId, coins = 0, currency = 'coin', amount = 0, packageTitle = '', imageDataUrl = '' }) {
+  try {
+    const bot = getBot();
+    if (!bot) return 0;
+    const [adminIds, buyer] = await Promise.all([
+      getAdminTelegramIds(),
+      User.findById(userId).select('firstName lastName username telegramId').lean(),
+    ]);
+    if (!adminIds.length) return 0;
+
+    const fullName = [buyer?.firstName, buyer?.lastName].filter(Boolean).join(' ').trim() || 'Foydalanuvchi';
+    const curLabel = currency === 'gold' ? 'Oltin coin 🥇' : 'Coin 🪙';
+    const caption = [
+      `💳 <b>Yangi to'lov cheki!</b>`,
+      `👤 User: <b>${escHtml(fullName)}</b>${buyer?.username ? ` (@${escHtml(buyer.username)})` : ''} · ID: <code>${buyer?.telegramId || '-'}</code>`,
+      `💰 Miqdor: <b>${fmt(coins)} ${curLabel}</b>`,
+      `💵 Summa: <b>${fmt(amount)} so'm</b>`,
+      packageTitle ? `📦 Paket: <b>${escHtml(packageTitle)}</b>` : '',
+      `🆔 So'rov: <code>${escHtml(String(requestId || ''))}</code>`,
+    ].filter(Boolean).join('\n');
+
+    const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(imageDataUrl || ''));
+    const buf = m ? Buffer.from(m[2], 'base64') : null;
+    const ext = m?.[1] === 'png' ? 'png' : m?.[1] === 'webp' ? 'webp' : 'jpg';
+    const kb = requestId
+      ? {
+          inline_keyboard: [[
+            { text: '✅ Tasdiqlash', callback_data: `pay_ok:${requestId}` },
+            { text: '❌ Rad etish', callback_data: `pay_no:${requestId}` },
+          ]],
+        }
+      : undefined;
+
+    let sent = 0;
+    for (const tgId of adminIds) {
+      try {
+        if (buf) {
+          await bot.telegram.sendPhoto(tgId, { source: buf, filename: `chek.${ext}` }, {
+            caption,
+            parse_mode: 'HTML',
+            reply_markup: kb,
+          });
+        } else {
+          await bot.telegram.sendMessage(tgId, caption, { parse_mode: 'HTML', reply_markup: kb });
+        }
+        sent += 1;
+      } catch (err) {
+        console.error('Admin to‘lov xabari yuborilmadi:', err.message);
+      }
+    }
+    return sent;
+  } catch (err) {
+    console.error('notifyAdminPaymentProof:', err.message);
+    return 0;
+  }
+}
+
+function notifyPaymentResult(userId, { approved, coins = 0, currency = 'coin' }) {
+  const curLabel = currency === 'gold' ? 'oltin coin 🥇' : 'coin 🪙';
+  if (approved) {
+    return notifyUser(userId, `✅ To'lovingiz tasdiqlandi! Balansingizga <b>${fmt(coins)} ${curLabel}</b> qo'shildi.`);
+  }
+  return notifyUser(userId, `❌ To'lov so'rovingiz (${fmt(coins)} ${curLabel}) admin tomonidan rad etildi.`);
+}
+
 module.exports = {
   notifyUser,
   notifyMany,
@@ -83,4 +167,7 @@ module.exports = {
   notifyPackGiftAll,
   notifyCoinGiftAll,
   notifyPlayerGiftAll,
+  getAdminTelegramIds,
+  notifyAdminPaymentProof,
+  notifyPaymentResult,
 };
